@@ -1,0 +1,17 @@
+model Plan {
+    id            String       @id @default(uuid())
+    name          String // e.g. "Starter", "Pro", "Enterprise"
+    code          String       @unique
+    priceCents    Int
+    currency      String       @default("BDT")
+    interval      PlanInterval @default(MONTHLY)
+    seatLimit     Int? // null = unlimited
+    campaignLimit Int?
+    contactLimit  Int?
+    isActive      Boolean      @default(true)
+    createdAt     DateTime     @default(now())
+
+    subscriptions Subscription[]
+
+    @@map("plan")
+}

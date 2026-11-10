@@ -1,0 +1,73 @@
+model User {
+    id            String     @id @default(uuid())
+    email         String     @unique
+    name          String
+    emailVerified Boolean    @default(false)
+    image         String?
+    status        UserStatus @default(ACTIVE)
+    isDeleted     Boolean    @default(false)
+    timezone      String?
+    country       String?
+    lastLogin     DateTime?
+    createdAt     DateTime   @default(now())
+    updatedAt     DateTime   @updatedAt
+
+    accountType  AccountType   @default(CUSTOMER)
+    platformRole PlatformRole?
+
+    memberships     Membership[]
+    sessions        Session[]
+    accounts        Account[]
+    invitationsSent Invitation[]   @relation("InvitedBy")
+    // auditLogs       AuditLog[]
+    notifications   Notification[]
+    mailboxesCreated Mailbox[]     @relation("MailboxCreator")
+
+    @@map("user")
+}
+
+model Session {
+    id        String   @id @default(cuid())
+    expiresAt DateTime
+    token     String   @unique
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+    ipAddress String?
+    userAgent String?
+
+    userId String
+    user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@map("session")
+}
+
+model Account {
+    id                    String    @id @default(cuid())
+    accountId             String
+    providerId            String
+    accessToken           String?
+    refreshToken          String?
+    idToken               String?
+    accessTokenExpiresAt  DateTime?
+    refreshTokenExpiresAt DateTime?
+    scope                 String?
+    password              String?
+    createdAt             DateTime  @default(now())
+    updatedAt             DateTime  @updatedAt
+
+    userId String
+    user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@map("account")
+}
+
+model Verification {
+    id         String   @id @default(cuid())
+    identifier String
+    value      String
+    expiresAt  DateTime
+    createdAt  DateTime @default(now())
+    updatedAt  DateTime @updatedAt
+
+    @@map("verification")
+}

@@ -1,0 +1,17 @@
+model Organization {
+    id        String   @id @default(uuid())
+    name      String
+    slug      String?  @unique
+    logoUrl   String?
+    isDeleted Boolean  @default(false)
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    members      Membership[]
+    invitations  Invitation[]
+    subscription Subscription?
+    campaigns    Campaign[]
+    mailboxes    Mailbox[]
+
+    @@map("organization")
+}

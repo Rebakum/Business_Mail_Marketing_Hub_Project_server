@@ -1,0 +1,13 @@
+model EmailTemplate {
+    id             String   @id @default(uuid())
+    organizationId String
+    name           String
+    subject        String
+    bodyHtml       String
+    isAiGenerated  Boolean  @default(false)
+    createdAt      DateTime @default(now())
+
+    campaigns Campaign[]
+
+    @@map("email_template")
+}

@@ -1,0 +1,76 @@
+enum AccountType {
+    STAFF
+    CUSTOMER
+}
+
+enum PlatformRole {
+    SUPER_ADMIN
+    EXECUTIVE_ADMIN
+    EMPLOYEE
+}
+
+enum UserStatus {
+    ACTIVE
+    SUSPENDED
+    DEACTIVATED
+    PENDING_ACTIVATION
+}
+
+enum OrgRole {
+    OWNER
+    MEMBER
+}
+
+enum InvitationStatus {
+    PENDING
+    ACCEPTED
+    EXPIRED
+    REVOKED
+}
+
+enum PlanInterval {
+    MONTHLY
+    YEARLY
+}
+
+enum SubscriptionStatus {
+    TRIALING
+    ACTIVE
+    PAST_DUE
+    CANCELLED
+    EXPIRED
+}
+
+enum CampaignStatus {
+    DRAFT
+    SCHEDULED
+    RUNNING
+    PAUSED
+    COMPLETED
+    FAILED
+}
+
+enum RecipientStatus {
+    PENDING
+    SENT
+    OPENED
+    CLICKED
+    REPLIED
+    BOUNCED
+    UNSUBSCRIBED
+}
+
+enum MailboxConnectionStatus {
+    UNCONFIGURED
+    CONNECTED
+    AUTH_FAILED
+    DISCONNECTED
+    ERROR
+}
+
+enum MailboxSyncStatus {
+    IDLE
+    SYNCING
+    SYNCED
+    ERROR
+}

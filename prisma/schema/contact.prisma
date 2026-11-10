@@ -1,0 +1,15 @@
+model Contact {
+    id             String   @id @default(uuid())
+    organizationId String
+    email          String
+    name           String?
+    company        String?
+    jobTitle       String?
+    source         String? // e.g. "manual", "csv-import", "scraped"
+    createdAt      DateTime @default(now())
+
+    campaignLinks CampaignRecipient[]
+
+    @@unique([organizationId, email])
+    @@map("contact")
+}

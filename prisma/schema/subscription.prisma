@@ -1,0 +1,19 @@
+model Subscription {
+    id                   String             @id @default(uuid())
+    organizationId       String             @unique
+    planId               String
+    status               SubscriptionStatus @default(TRIALING)
+    startDate            DateTime           @default(now())
+    currentPeriodEnd     DateTime?
+    cancelledAt          DateTime?
+    trialEndsAt          DateTime?
+    stripeCustomerId     String?
+    stripeSubscriptionId String?
+    createdAt            DateTime           @default(now())
+    updatedAt            DateTime           @updatedAt
+
+    organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+    plan         Plan         @relation(fields: [planId], references: [id])
+
+    @@map("subscription")
+}

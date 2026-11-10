@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Request, Response } from "express";
+import { createAuthRateLimiter } from "../src/app/middleware/authRateLimiter";
+
+function responseDouble() {
+    const headers = new Map<string, string>();
+    let statusCode = 200;
+    let body: unknown;
+
+    const response = {
+        setHeader(name: string, value: string) {
+            headers.set(name.toLowerCase(), value);
+            return response;
+        },
+        status(code: number) {
+            statusCode = code;
+            return response;
+        },
+        json(value: unknown) {
+            body = value;
+            return response;
+        },
+    } as unknown as Response;
+
+    return { response, headers, get statusCode() { return statusCode; }, get body() { return body; } };
+}
+
+test("authentication limiter allows the configured number then returns 429 with rate-limit headers", () => {
+    const limiter = createAuthRateLimiter({
+        max: 2,
+        windowMs: 60_000,
+        message: "Too many attempts",
+    });
+
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+        const res = responseDouble();
+        let nextCalled = false;
+        limiter(
+            { ip: "192.0.2.10", socket: { remoteAddress: "192.0.2.10" } } as Request,
+            res.response,
+            () => { nextCalled = true; },
+        );
+        assert.equal(nextCalled, true);
+        assert.equal(res.headers.get("ratelimit-limit"), "2");
+        assert.equal(res.headers.get("ratelimit-remaining"), String(2 - attempt));
+        assert.ok(Number(res.headers.get("ratelimit-reset")) > 0);
+    }
+
+    const rejected = responseDouble();
+    let nextCalled = false;
+    limiter(
+        { ip: "192.0.2.10", socket: { remoteAddress: "192.0.2.10" } } as Request,
+        rejected.response,
+        () => { nextCalled = true; },
+    );
+
+    assert.equal(nextCalled, false);
+    assert.equal(rejected.statusCode, 429);
+    assert.equal(rejected.headers.get("ratelimit-limit"), "2");
+    assert.equal(rejected.headers.get("ratelimit-remaining"), "0");
+    assert.ok(Number(rejected.headers.get("retry-after")) > 0);
+    assert.equal((rejected.body as { error: { code: string } }).error.code, "RATE_LIMITED");
+});
+
+test("authentication limiter keeps counters isolated by client IP", () => {
+    const limiter = createAuthRateLimiter({ max: 1, windowMs: 60_000, message: "Too many attempts" });
+    const firstIp = responseDouble();
+    const secondIp = responseDouble();
+
+    limiter({ ip: "192.0.2.1" } as Request, firstIp.response, () => undefined);
+    limiter({ ip: "192.0.2.2" } as Request, secondIp.response, () => undefined);
+
+    assert.equal(firstIp.statusCode, 200);
+    assert.equal(secondIp.statusCode, 200);
+});

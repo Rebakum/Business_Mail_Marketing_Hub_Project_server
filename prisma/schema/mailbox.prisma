@@ -1,0 +1,28 @@
+model Mailbox {
+    id                   String                  @id @default(uuid())
+    organizationId       String
+    createdById          String
+    email                String
+    provider             String
+    connectionConfig     Json
+    credentialCiphertext Bytes?
+    credentialNonce      Bytes?
+    credentialAuthTag    Bytes?
+    credentialKeyVersion String?
+    connectionStatus     MailboxConnectionStatus @default(UNCONFIGURED)
+    syncStatus           MailboxSyncStatus       @default(IDLE)
+    lastVerifiedAt       DateTime?
+    lastSyncAt            DateTime?
+    lastErrorCode         String?
+    createdAt             DateTime                @default(now())
+    updatedAt             DateTime                @updatedAt
+
+    organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+    createdBy    User         @relation("MailboxCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+    @@unique([organizationId, email])
+    @@unique([id, organizationId])
+    @@index([organizationId, connectionStatus])
+    @@index([organizationId, syncStatus])
+    @@map("mailbox")
+}

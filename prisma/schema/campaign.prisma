@@ -1,0 +1,21 @@
+model Campaign {
+    id             String         @id @default(uuid())
+    organizationId String
+    createdById    String
+    name           String
+    subjectLine    String?
+    status         CampaignStatus @default(DRAFT)
+    scheduledAt    DateTime?
+    startedAt      DateTime?
+    completedAt    DateTime?
+    createdAt      DateTime       @default(now())
+    updatedAt      DateTime       @updatedAt
+
+    organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+    emailTemplate   EmailTemplate?      @relation(fields: [emailTemplateId], references: [id])
+    emailTemplateId String?
+    recipients      CampaignRecipient[]
+
+    @@index([organizationId])
+    @@map("campaign")
+}

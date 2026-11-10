@@ -1,0 +1,15 @@
+model CampaignRecipient {
+    id         String          @id @default(uuid())
+    campaignId String
+    contactId  String
+    status     RecipientStatus @default(PENDING)
+    sentAt     DateTime?
+    openedAt   DateTime?
+    repliedAt  DateTime?
+
+    campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+    contact  Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+    @@unique([campaignId, contactId])
+    @@map("campaign_recipient")
+}

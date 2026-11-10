@@ -1,0 +1,14 @@
+process.env.NODE_ENV = "production";
+process.env.PORT = "5000";
+process.env.DATABASE_URL = "postgresql://test:test@127.0.0.1:5432/resurpass_test";
+process.env.BETTER_AUTH_SECRET = "test-only-better-auth-secret-32-characters";
+process.env.BETTER_AUTH_URL = "http://localhost:5000";
+process.env.FRONTEND_URL = "http://localhost:3000";
+process.env.CORS_ALLOWED_ORIGINS = "https://test-frontend.example.invalid";
+process.env.ACCESS_TOKEN_SECRET = "test-only-access-token-secret";
+process.env.REFRESH_TOKEN_SECRET = "test-only-refresh-token-secret";
+process.env.ACCESS_TOKEN_EXPIRES_IN = "5m";
+process.env.REFRESH_TOKEN_EXPIRES_IN = "10m";
+process.env.SUPER_ADMIN_EMAIL = "test-admin@example.invalid";
+process.env.SUPER_ADMIN_PASSWORD = "test-only-password";
+process.env.SUPER_ADMIN_NAME = "Test Admin";
