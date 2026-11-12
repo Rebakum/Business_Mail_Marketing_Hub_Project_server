@@ -1,0 +1,37 @@
+model Suppression {
+    id             String           @id @default(uuid())
+    organizationId String
+    contactId      String?
+    email          String
+    reason         SuppressionReason
+    source         String?
+    createdAt      DateTime         @default(now())
+
+    organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+    contact      Contact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+    @@unique([organizationId, email])
+    @@index([organizationId, reason])
+    @@map("suppression")
+}
+
+model UnsubscribeToken {
+    id                  String   @id @default(uuid())
+    organizationId      String
+    contactId           String
+    campaignRecipientId String   @unique
+    tokenHash           String   @unique
+    tokenCiphertext     Bytes
+    tokenNonce          Bytes
+    tokenAuthTag        Bytes
+    expiresAt           DateTime
+    usedAt              DateTime?
+    createdAt           DateTime @default(now())
+
+    organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+    contact           Contact           @relation(fields: [contactId], references: [id], onDelete: Cascade)
+    campaignRecipient CampaignRecipient @relation(fields: [campaignRecipientId], references: [id], onDelete: Cascade)
+
+    @@index([organizationId, contactId])
+    @@map("unsubscribe_token")
+}

@@ -19,6 +19,7 @@ model Mailbox {
 
     organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
     createdBy    User         @relation("MailboxCreator", fields: [createdById], references: [id], onDelete: Restrict)
+    campaigns    Campaign[]
 
     @@unique([organizationId, email])
     @@unique([id, organizationId])

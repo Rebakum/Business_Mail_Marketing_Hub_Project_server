@@ -17,8 +17,10 @@
   "scripts": {
     "test": "node --import tsx --import ./test/setup.ts --test test/*.test.ts",
     "start": "cross-env NODE_OPTIONS=--no-warnings tsx src/server.ts",
+    "start:campaign-worker": "cross-env NODE_OPTIONS=--no-warnings tsx src/workers/mailMarketingWorker.ts",
+    "predev": "npm run seed:admin",
     "dev": "cross-env NODE_OPTIONS=--no-warnings tsx watch src/server.ts",
-    "seed:admin": "cross-env NODE_OPTIONS=--no-warnings tsx src/app/scripts/runSeedSuperAdmin.ts",
+    "seed:admin": "cross-env NODE_OPTIONS=--no-warnings tsx prisma/seed-admin.ts",
     "build": "npx prisma generate"
   },
   "dependencies": {
@@ -30,18 +32,22 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.1.1",
     "@types/pg": "^8.20.0",
-    "better-auth": "^1.6.24",
+    "better-auth": "^1.7.20",
+    "bullmq": "^6.7.4",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "cross-env": "^10.1.0",
+    "csv-parse": "^7.0.3",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "http-status": "^2.1.0",
     "httpstatus": "^1.0.0",
     "imapflow": "^2.11.0",
+    "ioredis": "^6.0.0",
     "ipaddr.js": "^2.5.0",
     "jsonwebtoken": "^9.0.3",
     "mailparser": "^3.14.3",
+    "nodemailer": "^10.5.0",
     "pg": "^8.22.0",
     "prisma": "^7.9.0",
     "sanitize-html": "^2.18.1",
@@ -50,6 +56,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@types/nodemailer": "^8.0.2",
     "@types/sanitize-html": "^2.16.2"
   }
 }

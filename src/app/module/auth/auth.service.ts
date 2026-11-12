@@ -181,6 +181,7 @@ export const AuthService = {
                 email: existingUser.email,
                 accountType: existingUser.accountType,
                 platformRole: existingUser.platformRole,
+                status: existingUser.status,
             },
             ...tokens,
             token: authData.token, // Better-Auth's own session token, if you still want to set that cookie too

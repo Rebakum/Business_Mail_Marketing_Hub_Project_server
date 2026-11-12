@@ -67,6 +67,11 @@ export type Verification = Prisma.VerificationModel
  */
 export type Campaign = Prisma.CampaignModel
 /**
+ * Model CampaignOutbox
+ * 
+ */
+export type CampaignOutbox = Prisma.CampaignOutboxModel
+/**
  * Model CampaignRecipient
  * 
  */
@@ -76,6 +81,21 @@ export type CampaignRecipient = Prisma.CampaignRecipientModel
  * 
  */
 export type Contact = Prisma.ContactModel
+/**
+ * Model ContactList
+ * 
+ */
+export type ContactList = Prisma.ContactListModel
+/**
+ * Model ContactListMember
+ * 
+ */
+export type ContactListMember = Prisma.ContactListMemberModel
+/**
+ * Model CampaignListSelection
+ * 
+ */
+export type CampaignListSelection = Prisma.CampaignListSelectionModel
 /**
  * Model EmailTemplate
  * 
@@ -116,3 +136,13 @@ export type Plan = Prisma.PlanModel
  * 
  */
 export type Subscription = Prisma.SubscriptionModel
+/**
+ * Model Suppression
+ * 
+ */
+export type Suppression = Prisma.SuppressionModel
+/**
+ * Model UnsubscribeToken
+ * 
+ */
+export type UnsubscribeToken = Prisma.UnsubscribeTokenModel

@@ -56,8 +56,12 @@ export const ModelName = {
   Account: 'Account',
   Verification: 'Verification',
   Campaign: 'Campaign',
+  CampaignOutbox: 'CampaignOutbox',
   CampaignRecipient: 'CampaignRecipient',
   Contact: 'Contact',
+  ContactList: 'ContactList',
+  ContactListMember: 'ContactListMember',
+  CampaignListSelection: 'CampaignListSelection',
   EmailTemplate: 'EmailTemplate',
   Invitation: 'Invitation',
   Mailbox: 'Mailbox',
@@ -65,7 +69,9 @@ export const ModelName = {
   Notification: 'Notification',
   Organization: 'Organization',
   Plan: 'Plan',
-  Subscription: 'Subscription'
+  Subscription: 'Subscription',
+  Suppression: 'Suppression',
+  UnsubscribeToken: 'UnsubscribeToken'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -159,12 +165,31 @@ export const CampaignScalarFieldEnum = {
   scheduledAt: 'scheduledAt',
   startedAt: 'startedAt',
   completedAt: 'completedAt',
+  mailboxId: 'mailboxId',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
   emailTemplateId: 'emailTemplateId'
 } as const
 
 export type CampaignScalarFieldEnum = (typeof CampaignScalarFieldEnum)[keyof typeof CampaignScalarFieldEnum]
+
+
+export const CampaignOutboxScalarFieldEnum = {
+  id: 'id',
+  campaignId: 'campaignId',
+  recipientId: 'recipientId',
+  idempotencyKey: 'idempotencyKey',
+  type: 'type',
+  status: 'status',
+  availableAt: 'availableAt',
+  publishedAt: 'publishedAt',
+  attempts: 'attempts',
+  lastErrorCode: 'lastErrorCode',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type CampaignOutboxScalarFieldEnum = (typeof CampaignOutboxScalarFieldEnum)[keyof typeof CampaignOutboxScalarFieldEnum]
 
 
 export const CampaignRecipientScalarFieldEnum = {
@@ -174,7 +199,12 @@ export const CampaignRecipientScalarFieldEnum = {
   status: 'status',
   sentAt: 'sentAt',
   openedAt: 'openedAt',
-  repliedAt: 'repliedAt'
+  repliedAt: 'repliedAt',
+  queuedAt: 'queuedAt',
+  startedAt: 'startedAt',
+  attemptCount: 'attemptCount',
+  lastErrorCode: 'lastErrorCode',
+  providerMessageId: 'providerMessageId'
 } as const
 
 export type CampaignRecipientScalarFieldEnum = (typeof CampaignRecipientScalarFieldEnum)[keyof typeof CampaignRecipientScalarFieldEnum]
@@ -188,10 +218,44 @@ export const ContactScalarFieldEnum = {
   company: 'company',
   jobTitle: 'jobTitle',
   source: 'source',
+  status: 'status',
+  marketingConsentAt: 'marketingConsentAt',
+  consentSource: 'consentSource',
   createdAt: 'createdAt'
 } as const
 
 export type ContactScalarFieldEnum = (typeof ContactScalarFieldEnum)[keyof typeof ContactScalarFieldEnum]
+
+
+export const ContactListScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  name: 'name',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ContactListScalarFieldEnum = (typeof ContactListScalarFieldEnum)[keyof typeof ContactListScalarFieldEnum]
+
+
+export const ContactListMemberScalarFieldEnum = {
+  id: 'id',
+  listId: 'listId',
+  contactId: 'contactId',
+  createdAt: 'createdAt'
+} as const
+
+export type ContactListMemberScalarFieldEnum = (typeof ContactListMemberScalarFieldEnum)[keyof typeof ContactListMemberScalarFieldEnum]
+
+
+export const CampaignListSelectionScalarFieldEnum = {
+  id: 'id',
+  campaignId: 'campaignId',
+  listId: 'listId',
+  createdAt: 'createdAt'
+} as const
+
+export type CampaignListSelectionScalarFieldEnum = (typeof CampaignListSelectionScalarFieldEnum)[keyof typeof CampaignListSelectionScalarFieldEnum]
 
 
 export const EmailTemplateScalarFieldEnum = {
@@ -200,6 +264,7 @@ export const EmailTemplateScalarFieldEnum = {
   name: 'name',
   subject: 'subject',
   bodyHtml: 'bodyHtml',
+  bodyText: 'bodyText',
   isAiGenerated: 'isAiGenerated',
   createdAt: 'createdAt'
 } as const
@@ -317,6 +382,36 @@ export const SubscriptionScalarFieldEnum = {
 } as const
 
 export type SubscriptionScalarFieldEnum = (typeof SubscriptionScalarFieldEnum)[keyof typeof SubscriptionScalarFieldEnum]
+
+
+export const SuppressionScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  contactId: 'contactId',
+  email: 'email',
+  reason: 'reason',
+  source: 'source',
+  createdAt: 'createdAt'
+} as const
+
+export type SuppressionScalarFieldEnum = (typeof SuppressionScalarFieldEnum)[keyof typeof SuppressionScalarFieldEnum]
+
+
+export const UnsubscribeTokenScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  contactId: 'contactId',
+  campaignRecipientId: 'campaignRecipientId',
+  tokenHash: 'tokenHash',
+  tokenCiphertext: 'tokenCiphertext',
+  tokenNonce: 'tokenNonce',
+  tokenAuthTag: 'tokenAuthTag',
+  expiresAt: 'expiresAt',
+  usedAt: 'usedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type UnsubscribeTokenScalarFieldEnum = (typeof UnsubscribeTokenScalarFieldEnum)[keyof typeof UnsubscribeTokenScalarFieldEnum]
 
 
 export const SortOrder = {

@@ -1,10 +1,12 @@
 import status from "http-status";
+import { randomUUID } from "node:crypto";
 import { Prisma } from "../../../../prisma/generated/prisma/client";
 import { AppError } from "@/app/errorHelpers/AppError";
 import { prisma } from "@/app/lib/prisma";
 import {
     MailboxCredentialEncryptionError,
     createMailboxCredentialCipher,
+    type MailboxCredentialContext,
     type MailboxCredentialEnvelope,
 } from "@/app/lib/mailboxCredentials";
 import {
@@ -36,6 +38,7 @@ export type MailboxConfiguration = Omit<MailboxRecord, "connectionConfig"> & {
 };
 
 interface MailboxCreateData {
+    id: string;
     organizationId: string;
     createdById: string;
     email: string;
@@ -53,6 +56,7 @@ interface MailboxUpdateData {
 
 export interface MailboxRepository {
     organizationExists(organizationId: string): Promise<boolean>;
+    listOrganizations(): Promise<Array<{ id: string; name: string }>>;
     create(data: MailboxCreateData): Promise<MailboxRecord>;
     list(organizationId: string): Promise<MailboxRecord[]>;
     find(organizationId: string, mailboxId: string): Promise<MailboxRecord | null>;
@@ -90,7 +94,10 @@ function toSafeDatabaseError(error: unknown): never {
 
 export function createMailboxService(
     repository: MailboxRepository,
-    encryptCredential: (credential: string) => MailboxCredentialEnvelope =
+    encryptCredential: (
+        credential: string,
+        context?: MailboxCredentialContext,
+    ) => MailboxCredentialEnvelope =
         createMailboxCredentialCipher().encrypt,
 ) {
     async function requireOrganization(organizationId: string): Promise<void> {
@@ -110,9 +117,12 @@ export function createMailboxService(
         }
     }
 
-    function encrypt(credential: string): MailboxCredentialEnvelope {
+    function encrypt(
+        credential: string,
+        context: MailboxCredentialContext,
+    ): MailboxCredentialEnvelope {
         try {
-            return encryptCredential(credential);
+            return encryptCredential(credential, context);
         } catch (error) {
             if (error instanceof MailboxCredentialEncryptionError) {
                 throw new AppError(status.SERVICE_UNAVAILABLE, "Mailbox credential encryption is unavailable.");
@@ -122,6 +132,14 @@ export function createMailboxService(
     }
 
     return {
+        async listOrganizations(): Promise<Array<{ id: string; name: string }>> {
+            try {
+                return await repository.listOrganizations();
+            } catch {
+                throw new AppError(status.INTERNAL_SERVER_ERROR, "Organizations could not be retrieved.");
+            }
+        },
+
         async create(
             organizationId: string,
             createdById: string,
@@ -130,8 +148,11 @@ export function createMailboxService(
             try {
                 await requireOrganization(organizationId);
                 const connectionConfig = validateConfig(input.connectionConfig);
-                const credentialEnvelope = encrypt(input.credential);
+                const id = randomUUID();
+                const context = { organizationId, mailboxId: id };
+                const credentialEnvelope = encrypt(input.credential, context);
                 const record = await repository.create({
+                    id,
                     organizationId,
                     createdById,
                     email: input.email,
@@ -186,7 +207,7 @@ export function createMailboxService(
                     data.connectionConfig = validateConfig(input.connectionConfig);
                 }
                 if (input.credential !== undefined) {
-                    data.credentialEnvelope = encrypt(input.credential);
+                    data.credentialEnvelope = encrypt(input.credential, { organizationId, mailboxId });
                 }
 
                 const updatedCount = await repository.update(organizationId, mailboxId, data);
@@ -226,9 +247,17 @@ const prismaMailboxRepository: MailboxRepository = {
         });
         return organization !== null;
     },
+    listOrganizations() {
+        return prisma.organization.findMany({
+            where: { isDeleted: false },
+            orderBy: { name: "asc" },
+            select: { id: true, name: true },
+        });
+    },
     create(data) {
         return prisma.mailbox.create({
             data: {
+                id: data.id,
                 organizationId: data.organizationId,
                 createdById: data.createdById,
                 email: data.email,

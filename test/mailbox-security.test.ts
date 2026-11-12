@@ -104,6 +104,51 @@ test("previous key versions remain decryptable during key rotation", () => {
     assert.equal(newCipher.encrypt("new-secret").credentialKeyVersion, "v2");
 });
 
+test("mailbox-bound AAD prevents moving ciphertext between organizations or mailboxes", () => {
+    const cipher = createMailboxCredentialCipher(() => environment());
+    const context = {
+        organizationId: "organization-a",
+        mailboxId: "mailbox-a",
+    };
+    const envelope = cipher.encrypt("bound-secret", context);
+
+    assert.equal(envelope.credentialKeyVersion, "aad1:v1");
+    assert.equal(cipher.decrypt(envelope, context), "bound-secret");
+    assert.throws(
+        () => cipher.decrypt(envelope, { ...context, organizationId: "organization-b" }),
+        /could not be decrypted/,
+    );
+    assert.throws(
+        () => cipher.decrypt(envelope, { ...context, mailboxId: "mailbox-b" }),
+        /could not be decrypted/,
+    );
+    assert.throws(() => cipher.decrypt(envelope), /identity is required/);
+});
+
+test("mailbox-bound credentials remain decryptable across key rotation", () => {
+    const oldCipher = createMailboxCredentialCipher(() => environment());
+    const context = { organizationId: "organization-a", mailboxId: "mailbox-a" };
+    const envelope = oldCipher.encrypt("bound-rotating-secret", context);
+    const rotatedCipher = createMailboxCredentialCipher(() => environment({
+        MAILHUB_ENCRYPTION_KEY: "b".repeat(64),
+        MAILHUB_ENCRYPTION_KEY_VERSION: "v2",
+        MAILHUB_PREVIOUS_ENCRYPTION_KEYS: JSON.stringify({ v1: validKey }),
+    }));
+
+    assert.equal(rotatedCipher.decrypt(envelope, context), "bound-rotating-secret");
+    assert.equal(rotatedCipher.encrypt("new-bound-secret", context).credentialKeyVersion, "aad1:v2");
+});
+
+test("legacy unbound credential envelopes remain decryptable during rollout", () => {
+    const cipher = createMailboxCredentialCipher(() => environment());
+    const legacyEnvelope = cipher.encrypt("legacy-secret");
+
+    assert.equal(cipher.decrypt(legacyEnvelope, {
+        organizationId: "organization-a",
+        mailboxId: "mailbox-a",
+    }), "legacy-secret");
+});
+
 test("mailbox connection configuration validates host, port, secure setting and username", () => {
     assert.deepEqual(
         validateMailboxConnectionConfig({
@@ -143,6 +188,46 @@ test("mailbox connection configuration validates host, port, secure setting and 
             MailboxConfigurationError,
         );
     }
+
+    assert.deepEqual(
+        validateMailboxConnectionConfig({
+            host: "imap.example.com",
+            port: 993,
+            secure: true,
+            username: "support@example.com",
+            smtp: {
+                host: "SMTP.Example.com",
+                port: 465,
+                secure: true,
+            },
+        }),
+        {
+            host: "imap.example.com",
+            port: 993,
+            secure: true,
+            username: "support@example.com",
+            smtp: {
+                host: "smtp.example.com",
+                port: 465,
+                secure: true,
+            },
+        },
+    );
+    assert.throws(
+        () => validateMailboxConnectionConfig({
+            host: "imap.example.com",
+            port: 993,
+            secure: true,
+            username: "support@example.com",
+            smtp: {
+                host: "smtp.example.com",
+                port: 465,
+                secure: true,
+                password: "plaintext-smtp-password",
+            },
+        }),
+        MailboxConfigurationError,
+    );
 });
 
 test("plaintext secrets and unknown properties are rejected without echoing values", () => {

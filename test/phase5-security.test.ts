@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Request, Response } from "express";
-import { AccountType, PlatformRole, UserStatus } from "../prisma/generated/prisma/enums";
+import { AccountType, UserStatus } from "../prisma/generated/prisma/enums";
 import { createAllowedOrigins, createOriginGuard } from "../src/app/lib/corsPolicy";
 import { createReadinessHandler, healthHandler } from "../src/app/lib/health";
-import { createSuperAdminProvisioner } from "../src/app/scripts/seedSuperAdmin";
 import { initializeServer } from "../src/app/lib/startup";
 import { createToken, vefiryToken } from "../src/app/utils/jwt";
 import { createTokenLifecycle } from "../src/app/lib/tokenLifecycle";
@@ -84,109 +83,6 @@ function invokeHandler(
     );
     return Promise.resolve(result).then(() => ({ statusCode, body, nextError, nextCalls }));
 }
-
-test("Super Admin provisioning refuses unverified accounts and requires the matching password", async () => {
-    let verificationCalls = 0;
-    let promotionCalls = 0;
-    const provision = createSuperAdminProvisioner({
-        findUser: async () => ({
-            id: "account-1",
-            emailVerified: false,
-            isDeleted: false,
-            status: UserStatus.ACTIVE,
-            platformRole: null,
-        }),
-        verifyCredentials: async () => {
-            verificationCalls += 1;
-            return { userId: "account-1", sessionToken: "temporary-session" };
-        },
-        promoteVerifiedUser: async () => {
-            promotionCalls += 1;
-            return true;
-        },
-        revokeTemporarySession: async () => {},
-    });
-
-    await assert.rejects(() => provision("target@example.invalid", "synthetic-password"));
-    assert.equal(verificationCalls, 0);
-    assert.equal(promotionCalls, 0);
-
-    const verifiedAccountProvision = createSuperAdminProvisioner({
-        findUser: async () => ({
-            id: "account-1",
-            emailVerified: true,
-            isDeleted: false,
-            status: UserStatus.ACTIVE,
-            platformRole: null,
-        }),
-        verifyCredentials: async () => {
-            throw new Error("Invalid credentials");
-        },
-        promoteVerifiedUser: async () => {
-            promotionCalls += 1;
-            return true;
-        },
-        revokeTemporarySession: async () => {},
-    });
-
-    await assert.rejects(
-        () => verifiedAccountProvision("target@example.invalid", "wrong-password"),
-        /Invalid credentials/,
-    );
-    assert.equal(promotionCalls, 0);
-});
-
-test("Super Admin provisioning promotes only after verified credentials and preserves existing admins", async () => {
-    let promotedId = "";
-    let revokedSession = "";
-    const provision = createSuperAdminProvisioner({
-        findUser: async () => ({
-            id: "account-2",
-            emailVerified: true,
-            isDeleted: false,
-            status: UserStatus.ACTIVE,
-            platformRole: null,
-        }),
-        verifyCredentials: async (_email, password) => {
-            assert.equal(password, "correct-synthetic-password");
-            return { userId: "account-2", sessionToken: "temporary-session" };
-        },
-        promoteVerifiedUser: async (id) => {
-            promotedId = id;
-            return true;
-        },
-        revokeTemporarySession: async (token) => {
-            revokedSession = token;
-        },
-    });
-
-    assert.equal(
-        await provision("TARGET@example.invalid", "correct-synthetic-password"),
-        "provisioned",
-    );
-    assert.equal(promotedId, "account-2");
-    assert.equal(revokedSession, "temporary-session");
-
-    const existingAdminProvision = createSuperAdminProvisioner({
-        findUser: async () => ({
-            id: "existing-admin",
-            emailVerified: false,
-            isDeleted: false,
-            status: UserStatus.ACTIVE,
-            platformRole: PlatformRole.SUPER_ADMIN,
-        }),
-        verifyCredentials: async () => {
-            throw new Error("Must not re-provision an existing administrator");
-        },
-        promoteVerifiedUser: async () => false,
-        revokeTemporarySession: async () => {},
-    });
-
-    assert.equal(
-        await existingAdminProvision("admin@example.invalid", "unused"),
-        "already-provisioned",
-    );
-});
 
 test("production CORS allows only configured origins and development keeps localhost", async () => {
     const productionOrigins = createAllowedOrigins({

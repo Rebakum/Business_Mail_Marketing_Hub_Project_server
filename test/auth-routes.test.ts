@@ -81,6 +81,9 @@ test("health endpoint and custom authentication route limits are wired", async (
     });
     assert.equal(refreshWithoutCookie.status, 401);
 
+    const meWithoutCookie = await fetch(`${baseUrl}/api/v1/auth/me`);
+    assert.equal(meWithoutCookie.status, 401);
+
     const logout = await fetch(`${baseUrl}/api/v1/auth/logout`, { method: "POST" });
     assert.equal(logout.status, 200);
 
@@ -132,6 +135,59 @@ test("unauthenticated admin route returns 401", async () => {
     );
     await mailboxResponse.arrayBuffer();
     assert.equal(mailboxResponse.status, 401);
+
+    const mailboxId = "00000000-0000-4000-8000-000000000003";
+    const organizationId = "00000000-0000-4000-8000-000000000001";
+    const mailboxOperations = [
+        {
+            path: `/api/v1/mail-hub/organizations/${organizationId}/mailboxes/${mailboxId}/test-smtp`,
+            method: "POST",
+        },
+        {
+            path: `/api/v1/mail-hub/organizations/${organizationId}/mailboxes/${mailboxId}/send`,
+            method: "POST",
+            body: JSON.stringify({
+                to: ["recipient@example.invalid"],
+                subject: "Unauthorized",
+                text: "This must not be sent.",
+            }),
+        },
+        {
+            path: `/api/v1/mail-hub/organizations/${organizationId}/mailboxes/${mailboxId}/folders/INBOX/messages/1/read`,
+            method: "PATCH",
+        },
+        {
+            path: `/api/v1/mail-hub/organizations/${organizationId}/mailboxes/${mailboxId}/folders/INBOX/messages/1/unread`,
+            method: "PATCH",
+        },
+        {
+            path: `/api/v1/mail-hub/organizations/${organizationId}/mailboxes/${mailboxId}/folders/INBOX/messages/1/move`,
+            method: "POST",
+            body: JSON.stringify({ destination: "Archive" }),
+        },
+        {
+            path: `/api/v1/mail-hub/organizations/${organizationId}/mailboxes/${mailboxId}/folders/INBOX/messages/1/attachments/0`,
+            method: "GET",
+        },
+        {
+            path: `/api/v1/mail-hub/organizations/${organizationId}/mailboxes/${mailboxId}/folders/INBOX/messages/1`,
+            method: "DELETE",
+        },
+    ];
+
+    for (const operation of mailboxOperations) {
+        const response = await fetch(`${baseUrl}${operation.path}`, {
+            method: operation.method,
+            ...(operation.body
+                ? {
+                    headers: { "content-type": "application/json" },
+                    body: operation.body,
+                }
+                : {}),
+        });
+        await response.arrayBuffer();
+        assert.equal(response.status, 401, `${operation.method} ${operation.path} must require authentication`);
+    }
 
     const inboxResponse = await fetch(
         `${baseUrl}/api/v1/mail-hub/organizations/00000000-0000-4000-8000-000000000001/mailboxes/00000000-0000-4000-8000-000000000003/folders/INBOX/messages`,

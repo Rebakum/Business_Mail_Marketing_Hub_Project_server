@@ -4,8 +4,11 @@ import { prisma } from "./prisma";
 // import { bearer, emailOTP } from "better-auth/plugins";
 import { envVars } from "../config/env";
 import { createAllowedOrigins } from "./corsPolicy";
+import { getAuthRateLimitConfig } from "./authRateLimitConfig";
 // import { UserRole } from "../../../prisma/generated/prisma/enums";
 // import { sendEmail } from "../utils/email";
+
+const authRateLimits = getAuthRateLimitConfig(envVars.NODE_ENV);
 
 export const auth = betterAuth({
 
@@ -74,10 +77,18 @@ export const auth = betterAuth({
         max: 100,
         storage: "memory",
         customRules: {
-            "/sign-in/email": { window: 15 * 60, max: 5 },
-            "/sign-up/email": { window: 60 * 60, max: 3 },
-            "/request-password-reset": { window: 60 * 60, max: 3 },
-            "/send-verification-email": { window: 60 * 60, max: 3 },
+            "/sign-in/email": {
+                ...authRateLimits.login,
+            },
+            "/sign-up/email": {
+                ...authRateLimits.registration,
+            },
+            "/request-password-reset": {
+                ...authRateLimits.passwordReset,
+            },
+            "/send-verification-email": {
+                ...authRateLimits.verificationEmail,
+            },
             "/reset-password": { window: 15 * 60, max: 5 },
             "/reset-password/*": { window: 60 * 60, max: 10 },
             "/verify-email": { window: 60 * 60, max: 10 },

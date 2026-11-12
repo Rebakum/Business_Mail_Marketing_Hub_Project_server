@@ -5,6 +5,8 @@ const AES_GCM_NONCE_BYTES = 12;
 const AES_GCM_TAG_BYTES = 16;
 const HEX_KEY_PATTERN = /^[0-9a-fA-F]{64}$/;
 const KEY_VERSION_PATTERN = /^[a-zA-Z0-9._-]{1,64}$/;
+const ENVELOPE_KEY_VERSION_PATTERN = /^(?:aad1:)?[a-zA-Z0-9._-]{1,64}$/;
+const AAD_VERSION_PREFIX = "aad1:";
 
 export interface MailboxCredentialEnvelope {
     credentialCiphertext: Uint8Array;
@@ -24,6 +26,11 @@ export interface MailboxEncryptionEnvironment {
     MAILHUB_ENCRYPTION_KEY?: string;
     MAILHUB_ENCRYPTION_KEY_VERSION?: string;
     MAILHUB_PREVIOUS_ENCRYPTION_KEYS?: string;
+}
+
+export interface MailboxCredentialContext {
+    organizationId: string;
+    mailboxId: string;
 }
 
 export class MailboxCredentialEncryptionError extends Error {
@@ -131,7 +138,7 @@ function validateEnvelope(
         !(envelope.credentialAuthTag instanceof Uint8Array) ||
         envelope.credentialAuthTag.length !== AES_GCM_TAG_BYTES ||
         typeof envelope.credentialKeyVersion !== "string" ||
-        !KEY_VERSION_PATTERN.test(envelope.credentialKeyVersion)
+        !ENVELOPE_KEY_VERSION_PATTERN.test(envelope.credentialKeyVersion)
     ) {
         throw new MailboxCredentialEncryptionError(
             "Mailbox credential encryption data is invalid.",
@@ -142,8 +149,20 @@ function validateEnvelope(
 export function createMailboxCredentialCipher(
     getEnvironment: () => MailboxEncryptionEnvironment = () => process.env,
 ) {
+    function associatedData(context: MailboxCredentialContext): Buffer {
+        return Buffer.from(JSON.stringify([
+            "resurpass-mailbox-credential",
+            1,
+            context.organizationId,
+            context.mailboxId,
+        ]), "utf8");
+    }
+
     return {
-        encrypt(plaintext: string): MailboxCredentialEnvelope {
+        encrypt(
+            plaintext: string,
+            context?: MailboxCredentialContext,
+        ): MailboxCredentialEnvelope {
             if (typeof plaintext !== "string" || plaintext.length === 0) {
                 throw new MailboxCredentialEncryptionError(
                     "Mailbox credential must be a non-empty string.",
@@ -157,6 +176,7 @@ export function createMailboxCredentialCipher(
                 configuration.keysByVersion.get(configuration.activeVersion)!,
                 nonce,
             );
+            if (context) cipher.setAAD(associatedData(context));
             const ciphertext = Buffer.concat([
                 cipher.update(plaintext, "utf8"),
                 cipher.final(),
@@ -166,14 +186,28 @@ export function createMailboxCredentialCipher(
                 credentialCiphertext: ciphertext,
                 credentialNonce: nonce,
                 credentialAuthTag: cipher.getAuthTag(),
-                credentialKeyVersion: configuration.activeVersion,
+                credentialKeyVersion: context
+                    ? `${AAD_VERSION_PREFIX}${configuration.activeVersion}`
+                    : configuration.activeVersion,
             };
         },
 
-        decrypt(envelope: NullableMailboxCredentialEnvelope): string {
+        decrypt(
+            envelope: NullableMailboxCredentialEnvelope,
+            context?: MailboxCredentialContext,
+        ): string {
             validateEnvelope(envelope);
             const configuration = readEncryptionConfiguration(getEnvironment());
-            const key = configuration.keysByVersion.get(envelope.credentialKeyVersion);
+            const bound = envelope.credentialKeyVersion.startsWith(AAD_VERSION_PREFIX);
+            const version = bound
+                ? envelope.credentialKeyVersion.slice(AAD_VERSION_PREFIX.length)
+                : envelope.credentialKeyVersion;
+            if (bound && !context) {
+                throw new MailboxCredentialEncryptionError(
+                    "Mailbox credential identity is required for decryption.",
+                );
+            }
+            const key = configuration.keysByVersion.get(version);
             if (!key) {
                 throw new MailboxCredentialEncryptionError(
                     "Mailbox credential encryption key version is unavailable.",
@@ -186,6 +220,7 @@ export function createMailboxCredentialCipher(
                     key,
                     Buffer.from(envelope.credentialNonce),
                 );
+                if (bound && context) decipher.setAAD(associatedData(context));
                 decipher.setAuthTag(Buffer.from(envelope.credentialAuthTag));
                 return Buffer.concat([
                     decipher.update(Buffer.from(envelope.credentialCiphertext)),

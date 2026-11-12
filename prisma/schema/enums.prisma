@@ -44,6 +44,7 @@ enum SubscriptionStatus {
 enum CampaignStatus {
     DRAFT
     SCHEDULED
+    QUEUED
     RUNNING
     PAUSED
     COMPLETED
@@ -52,12 +53,41 @@ enum CampaignStatus {
 
 enum RecipientStatus {
     PENDING
+    QUEUED
+    PROCESSING
+    RETRYING
     SENT
+    FAILED
     OPENED
     CLICKED
     REPLIED
     BOUNCED
     UNSUBSCRIBED
+}
+
+enum ContactStatus {
+    ACTIVE
+    UNSUBSCRIBED
+    SUPPRESSED
+    ARCHIVED
+}
+
+enum SuppressionReason {
+    UNSUBSCRIBE
+    BOUNCE
+    COMPLAINT
+    MANUAL
+}
+
+enum CampaignOutboxType {
+    DISPATCH_CAMPAIGN
+    SEND_RECIPIENT
+}
+
+enum CampaignOutboxStatus {
+    PENDING
+    PROCESSING
+    PUBLISHED
 }
 
 enum MailboxConnectionStatus {

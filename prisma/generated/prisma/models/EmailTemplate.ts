@@ -30,6 +30,7 @@ export type EmailTemplateMinAggregateOutputType = {
   name: string | null
   subject: string | null
   bodyHtml: string | null
+  bodyText: string | null
   isAiGenerated: boolean | null
   createdAt: Date | null
 }
@@ -40,6 +41,7 @@ export type EmailTemplateMaxAggregateOutputType = {
   name: string | null
   subject: string | null
   bodyHtml: string | null
+  bodyText: string | null
   isAiGenerated: boolean | null
   createdAt: Date | null
 }
@@ -50,6 +52,7 @@ export type EmailTemplateCountAggregateOutputType = {
   name: number
   subject: number
   bodyHtml: number
+  bodyText: number
   isAiGenerated: number
   createdAt: number
   _all: number
@@ -62,6 +65,7 @@ export type EmailTemplateMinAggregateInputType = {
   name?: true
   subject?: true
   bodyHtml?: true
+  bodyText?: true
   isAiGenerated?: true
   createdAt?: true
 }
@@ -72,6 +76,7 @@ export type EmailTemplateMaxAggregateInputType = {
   name?: true
   subject?: true
   bodyHtml?: true
+  bodyText?: true
   isAiGenerated?: true
   createdAt?: true
 }
@@ -82,6 +87,7 @@ export type EmailTemplateCountAggregateInputType = {
   name?: true
   subject?: true
   bodyHtml?: true
+  bodyText?: true
   isAiGenerated?: true
   createdAt?: true
   _all?: true
@@ -165,6 +171,7 @@ export type EmailTemplateGroupByOutputType = {
   name: string
   subject: string
   bodyHtml: string
+  bodyText: string | null
   isAiGenerated: boolean
   createdAt: Date
   _count: EmailTemplateCountAggregateOutputType | null
@@ -196,6 +203,7 @@ export type EmailTemplateWhereInput = {
   name?: Prisma.StringFilter<"EmailTemplate"> | string
   subject?: Prisma.StringFilter<"EmailTemplate"> | string
   bodyHtml?: Prisma.StringFilter<"EmailTemplate"> | string
+  bodyText?: Prisma.StringNullableFilter<"EmailTemplate"> | string | null
   isAiGenerated?: Prisma.BoolFilter<"EmailTemplate"> | boolean
   createdAt?: Prisma.DateTimeFilter<"EmailTemplate"> | Date | string
   campaigns?: Prisma.CampaignListRelationFilter
@@ -207,6 +215,7 @@ export type EmailTemplateOrderByWithRelationInput = {
   name?: Prisma.SortOrder
   subject?: Prisma.SortOrder
   bodyHtml?: Prisma.SortOrder
+  bodyText?: Prisma.SortOrderInput | Prisma.SortOrder
   isAiGenerated?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   campaigns?: Prisma.CampaignOrderByRelationAggregateInput
@@ -221,6 +230,7 @@ export type EmailTemplateWhereUniqueInput = Prisma.AtLeast<{
   name?: Prisma.StringFilter<"EmailTemplate"> | string
   subject?: Prisma.StringFilter<"EmailTemplate"> | string
   bodyHtml?: Prisma.StringFilter<"EmailTemplate"> | string
+  bodyText?: Prisma.StringNullableFilter<"EmailTemplate"> | string | null
   isAiGenerated?: Prisma.BoolFilter<"EmailTemplate"> | boolean
   createdAt?: Prisma.DateTimeFilter<"EmailTemplate"> | Date | string
   campaigns?: Prisma.CampaignListRelationFilter
@@ -232,6 +242,7 @@ export type EmailTemplateOrderByWithAggregationInput = {
   name?: Prisma.SortOrder
   subject?: Prisma.SortOrder
   bodyHtml?: Prisma.SortOrder
+  bodyText?: Prisma.SortOrderInput | Prisma.SortOrder
   isAiGenerated?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.EmailTemplateCountOrderByAggregateInput
@@ -248,6 +259,7 @@ export type EmailTemplateScalarWhereWithAggregatesInput = {
   name?: Prisma.StringWithAggregatesFilter<"EmailTemplate"> | string
   subject?: Prisma.StringWithAggregatesFilter<"EmailTemplate"> | string
   bodyHtml?: Prisma.StringWithAggregatesFilter<"EmailTemplate"> | string
+  bodyText?: Prisma.StringNullableWithAggregatesFilter<"EmailTemplate"> | string | null
   isAiGenerated?: Prisma.BoolWithAggregatesFilter<"EmailTemplate"> | boolean
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"EmailTemplate"> | Date | string
 }
@@ -258,6 +270,7 @@ export type EmailTemplateCreateInput = {
   name: string
   subject: string
   bodyHtml: string
+  bodyText?: string | null
   isAiGenerated?: boolean
   createdAt?: Date | string
   campaigns?: Prisma.CampaignCreateNestedManyWithoutEmailTemplateInput
@@ -269,6 +282,7 @@ export type EmailTemplateUncheckedCreateInput = {
   name: string
   subject: string
   bodyHtml: string
+  bodyText?: string | null
   isAiGenerated?: boolean
   createdAt?: Date | string
   campaigns?: Prisma.CampaignUncheckedCreateNestedManyWithoutEmailTemplateInput
@@ -280,6 +294,7 @@ export type EmailTemplateUpdateInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   subject?: Prisma.StringFieldUpdateOperationsInput | string
   bodyHtml?: Prisma.StringFieldUpdateOperationsInput | string
+  bodyText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isAiGenerated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   campaigns?: Prisma.CampaignUpdateManyWithoutEmailTemplateNestedInput
@@ -291,6 +306,7 @@ export type EmailTemplateUncheckedUpdateInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   subject?: Prisma.StringFieldUpdateOperationsInput | string
   bodyHtml?: Prisma.StringFieldUpdateOperationsInput | string
+  bodyText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isAiGenerated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   campaigns?: Prisma.CampaignUncheckedUpdateManyWithoutEmailTemplateNestedInput
@@ -302,6 +318,7 @@ export type EmailTemplateCreateManyInput = {
   name: string
   subject: string
   bodyHtml: string
+  bodyText?: string | null
   isAiGenerated?: boolean
   createdAt?: Date | string
 }
@@ -312,6 +329,7 @@ export type EmailTemplateUpdateManyMutationInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   subject?: Prisma.StringFieldUpdateOperationsInput | string
   bodyHtml?: Prisma.StringFieldUpdateOperationsInput | string
+  bodyText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isAiGenerated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -322,6 +340,7 @@ export type EmailTemplateUncheckedUpdateManyInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   subject?: Prisma.StringFieldUpdateOperationsInput | string
   bodyHtml?: Prisma.StringFieldUpdateOperationsInput | string
+  bodyText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isAiGenerated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -337,6 +356,7 @@ export type EmailTemplateCountOrderByAggregateInput = {
   name?: Prisma.SortOrder
   subject?: Prisma.SortOrder
   bodyHtml?: Prisma.SortOrder
+  bodyText?: Prisma.SortOrder
   isAiGenerated?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
@@ -347,6 +367,7 @@ export type EmailTemplateMaxOrderByAggregateInput = {
   name?: Prisma.SortOrder
   subject?: Prisma.SortOrder
   bodyHtml?: Prisma.SortOrder
+  bodyText?: Prisma.SortOrder
   isAiGenerated?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
@@ -357,6 +378,7 @@ export type EmailTemplateMinOrderByAggregateInput = {
   name?: Prisma.SortOrder
   subject?: Prisma.SortOrder
   bodyHtml?: Prisma.SortOrder
+  bodyText?: Prisma.SortOrder
   isAiGenerated?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
@@ -383,6 +405,7 @@ export type EmailTemplateCreateWithoutCampaignsInput = {
   name: string
   subject: string
   bodyHtml: string
+  bodyText?: string | null
   isAiGenerated?: boolean
   createdAt?: Date | string
 }
@@ -393,6 +416,7 @@ export type EmailTemplateUncheckedCreateWithoutCampaignsInput = {
   name: string
   subject: string
   bodyHtml: string
+  bodyText?: string | null
   isAiGenerated?: boolean
   createdAt?: Date | string
 }
@@ -419,6 +443,7 @@ export type EmailTemplateUpdateWithoutCampaignsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   subject?: Prisma.StringFieldUpdateOperationsInput | string
   bodyHtml?: Prisma.StringFieldUpdateOperationsInput | string
+  bodyText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isAiGenerated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -429,6 +454,7 @@ export type EmailTemplateUncheckedUpdateWithoutCampaignsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   subject?: Prisma.StringFieldUpdateOperationsInput | string
   bodyHtml?: Prisma.StringFieldUpdateOperationsInput | string
+  bodyText?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isAiGenerated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -470,6 +496,7 @@ export type EmailTemplateSelect<ExtArgs extends runtime.Types.Extensions.Interna
   name?: boolean
   subject?: boolean
   bodyHtml?: boolean
+  bodyText?: boolean
   isAiGenerated?: boolean
   createdAt?: boolean
   campaigns?: boolean | Prisma.EmailTemplate$campaignsArgs<ExtArgs>
@@ -482,6 +509,7 @@ export type EmailTemplateSelectCreateManyAndReturn<ExtArgs extends runtime.Types
   name?: boolean
   subject?: boolean
   bodyHtml?: boolean
+  bodyText?: boolean
   isAiGenerated?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["emailTemplate"]>
@@ -492,6 +520,7 @@ export type EmailTemplateSelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   name?: boolean
   subject?: boolean
   bodyHtml?: boolean
+  bodyText?: boolean
   isAiGenerated?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["emailTemplate"]>
@@ -502,11 +531,12 @@ export type EmailTemplateSelectScalar = {
   name?: boolean
   subject?: boolean
   bodyHtml?: boolean
+  bodyText?: boolean
   isAiGenerated?: boolean
   createdAt?: boolean
 }
 
-export type EmailTemplateOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "name" | "subject" | "bodyHtml" | "isAiGenerated" | "createdAt", ExtArgs["result"]["emailTemplate"]>
+export type EmailTemplateOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "name" | "subject" | "bodyHtml" | "bodyText" | "isAiGenerated" | "createdAt", ExtArgs["result"]["emailTemplate"]>
 export type EmailTemplateInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   campaigns?: boolean | Prisma.EmailTemplate$campaignsArgs<ExtArgs>
   _count?: boolean | Prisma.EmailTemplateCountOutputTypeDefaultArgs<ExtArgs>
@@ -525,6 +555,7 @@ export type $EmailTemplatePayload<ExtArgs extends runtime.Types.Extensions.Inter
     name: string
     subject: string
     bodyHtml: string
+    bodyText: string | null
     isAiGenerated: boolean
     createdAt: Date
   }, ExtArgs["result"]["emailTemplate"]>
@@ -956,6 +987,7 @@ export interface EmailTemplateFieldRefs {
   readonly name: Prisma.FieldRef<"EmailTemplate", 'String'>
   readonly subject: Prisma.FieldRef<"EmailTemplate", 'String'>
   readonly bodyHtml: Prisma.FieldRef<"EmailTemplate", 'String'>
+  readonly bodyText: Prisma.FieldRef<"EmailTemplate", 'String'>
   readonly isAiGenerated: Prisma.FieldRef<"EmailTemplate", 'Boolean'>
   readonly createdAt: Prisma.FieldRef<"EmailTemplate", 'DateTime'>
 }

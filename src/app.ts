@@ -49,6 +49,10 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 app.all("/api/auth/*path", toNodeHandler(auth));
 
 // ── Body / Cookie parsers ─────────────────────────────────────────────────────
+app.use(
+    "/api/v1/mail-hub/organizations/:organizationId/mailboxes/:mailboxId/send",
+    express.json({ limit: "16mb" }),
+);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser()); // Required: populates req.cookies so authenticate() can read the accessToken

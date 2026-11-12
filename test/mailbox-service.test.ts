@@ -15,7 +15,6 @@ import { createMailboxSchema, updateMailboxSchema } from "../src/app/module/mail
 
 const organizationA = "00000000-0000-4000-8000-000000000001";
 const organizationB = "00000000-0000-4000-8000-000000000002";
-const mailboxId = "00000000-0000-4000-8000-000000000003";
 const keyHex = "c".repeat(64);
 
 type StoredMailbox = MailboxRecord & {
@@ -45,9 +44,12 @@ function createFixture(existingOrganizations = [organizationA, organizationB]) {
         async organizationExists(id) {
             return organizations.has(id);
         },
+        async listOrganizations() {
+            return [...organizations].map((id) => ({ id, name: `Organization ${id}` }));
+        },
         async create(data) {
             const record: StoredMailbox = {
-                id: mailboxId,
+                id: data.id,
                 organizationId: data.organizationId,
                 createdById: data.createdById,
                 email: data.email,
@@ -183,15 +185,23 @@ test("mailbox creation encrypts credentials and excludes all secret fields from 
 });
 
 test("mailbox listing and reads are scoped to the selected organization", async () => {
-    const { service } = createFixture();
+    const { service, records } = createFixture();
     await createMailbox(service);
 
     assert.equal((await service.list(organizationA)).length, 1);
     assert.equal((await service.list(organizationB)).length, 0);
     await assert.rejects(
-        () => service.get(organizationB, mailboxId),
+        () => service.get(organizationB, records[0].id),
         (error: unknown) => error instanceof AppError && error.statusCode === 404,
     );
+});
+
+test("organization selector returns only non-secret organization identifiers and names", async () => {
+    const { service } = createFixture();
+    assert.deepEqual(await service.listOrganizations(), [
+        { id: organizationA, name: `Organization ${organizationA}` },
+        { id: organizationB, name: `Organization ${organizationB}` },
+    ]);
 });
 
 test("updates rotate credentials with a fresh nonce and preserve them for non-credential changes", async () => {
@@ -206,7 +216,7 @@ test("updates rotate credentials with a fresh nonce and preserve them for non-cr
 
     await service.update(
         organizationA,
-        mailboxId,
+        records[0].id,
         updateMailboxSchema.parse({ provider: "imap-secure" }),
     );
     assert.deepEqual(records[0].credentialNonce, originalEnvelope.credentialNonce);
@@ -214,7 +224,7 @@ test("updates rotate credentials with a fresh nonce and preserve them for non-cr
 
     await service.update(
         organizationA,
-        mailboxId,
+        records[0].id,
         updateMailboxSchema.parse({ credential: "new-synthetic-password" }),
     );
     assert.notDeepEqual(records[0].credentialNonce, originalEnvelope.credentialNonce);
@@ -228,7 +238,7 @@ test("updates rotate credentials with a fresh nonce and preserve them for non-cr
             credentialNonce: records[0].credentialNonce,
             credentialAuthTag: records[0].credentialAuthTag,
             credentialKeyVersion: records[0].credentialKeyVersion,
-        }),
+        }, { organizationId: organizationA, mailboxId: records[0].id }),
         "new-synthetic-password",
     );
 });
@@ -238,11 +248,11 @@ test("cross-organization update and delete do not modify another organization's 
     await createMailbox(service);
 
     await assert.rejects(
-        () => service.update(organizationB, mailboxId, updateMailboxSchema.parse({ provider: "other" })),
+        () => service.update(organizationB, records[0].id, updateMailboxSchema.parse({ provider: "other" })),
         (error: unknown) => error instanceof AppError && error.statusCode === 404,
     );
     await assert.rejects(
-        () => service.delete(organizationB, mailboxId),
+        () => service.delete(organizationB, records[0].id),
         (error: unknown) => error instanceof AppError && error.statusCode === 404,
     );
     assert.equal(records.length, 1);
@@ -252,7 +262,7 @@ test("cross-organization update and delete do not modify another organization's 
 test("delete removes only the mailbox selected by organization and id", async () => {
     const { records, service } = createFixture();
     await createMailbox(service);
-    await service.delete(organizationA, mailboxId);
+    await service.delete(organizationA, records[0].id);
     assert.equal(records.length, 0);
 });
 

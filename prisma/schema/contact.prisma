@@ -6,10 +6,18 @@ model Contact {
     company        String?
     jobTitle       String?
     source         String? // e.g. "manual", "csv-import", "scraped"
+    status         ContactStatus @default(ACTIVE)
+    marketingConsentAt DateTime?
+    consentSource  String?
     createdAt      DateTime @default(now())
 
-    campaignLinks CampaignRecipient[]
+    campaignLinks  CampaignRecipient[]
+    listMemberships ContactListMember[]
+    suppressions   Suppression[]
+    unsubscribeTokens UnsubscribeToken[]
 
     @@unique([organizationId, email])
+    @@index([organizationId, status])
+    @@index([organizationId, marketingConsentAt])
     @@map("contact")
 }

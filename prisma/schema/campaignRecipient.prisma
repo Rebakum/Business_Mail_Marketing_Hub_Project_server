@@ -6,10 +6,18 @@ model CampaignRecipient {
     sentAt     DateTime?
     openedAt   DateTime?
     repliedAt  DateTime?
+    queuedAt   DateTime?
+    startedAt  DateTime?
+    attemptCount Int @default(0)
+    lastErrorCode String?
+    providerMessageId String?
 
     campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
     contact  Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+    unsubscribeToken UnsubscribeToken?
+    outbox           CampaignOutbox?
 
     @@unique([campaignId, contactId])
+    @@index([status, queuedAt])
     @@map("campaign_recipient")
 }

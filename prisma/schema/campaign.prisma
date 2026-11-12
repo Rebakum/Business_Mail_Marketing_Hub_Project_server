@@ -8,14 +8,19 @@ model Campaign {
     scheduledAt    DateTime?
     startedAt      DateTime?
     completedAt    DateTime?
+    mailboxId      String?
     createdAt      DateTime       @default(now())
     updatedAt      DateTime       @updatedAt
 
     organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
     emailTemplate   EmailTemplate?      @relation(fields: [emailTemplateId], references: [id])
     emailTemplateId String?
+    mailbox         Mailbox?            @relation(fields: [mailboxId], references: [id], onDelete: SetNull)
     recipients      CampaignRecipient[]
+    selectedLists   CampaignListSelection[]
+    outbox          CampaignOutbox[]
 
     @@index([organizationId])
+    @@index([organizationId, status, scheduledAt])
     @@map("campaign")
 }

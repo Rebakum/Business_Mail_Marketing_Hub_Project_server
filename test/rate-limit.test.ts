@@ -2,6 +2,22 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Request, Response } from "express";
 import { createAuthRateLimiter } from "../src/app/middleware/authRateLimiter";
+import { getAuthRateLimitConfig } from "../src/app/lib/authRateLimitConfig";
+
+test("development authentication limits allow more correction attempts while production protection stays strict", () => {
+    assert.deepEqual(getAuthRateLimitConfig("development"), {
+        login: { window: 15 * 60, max: 10 },
+        registration: { window: 15 * 60, max: 10 },
+        passwordReset: { window: 15 * 60, max: 10 },
+        verificationEmail: { window: 15 * 60, max: 10 },
+    });
+    assert.deepEqual(getAuthRateLimitConfig("production"), {
+        login: { window: 15 * 60, max: 5 },
+        registration: { window: 60 * 60, max: 3 },
+        passwordReset: { window: 60 * 60, max: 3 },
+        verificationEmail: { window: 60 * 60, max: 3 },
+    });
+});
 
 function responseDouble() {
     const headers = new Map<string, string>();

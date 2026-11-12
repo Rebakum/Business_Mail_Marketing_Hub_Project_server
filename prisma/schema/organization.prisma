@@ -12,6 +12,9 @@ model Organization {
     subscription Subscription?
     campaigns    Campaign[]
     mailboxes    Mailbox[]
+    contactLists ContactList[]
+    suppressions Suppression[]
+    unsubscribeTokens UnsubscribeToken[]
 
     @@map("organization")
 }

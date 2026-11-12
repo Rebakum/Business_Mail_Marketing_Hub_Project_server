@@ -1,0 +1,509 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { SendMailOptions } from "nodemailer";
+import { AppError } from "../src/app/errorHelpers/AppError";
+import { createMailboxEmailService } from "../src/app/module/mailHub/mailbox.email.service";
+import { sendEmailSchema } from "../src/app/module/mailHub/mailbox.validation";
+
+const organizationId = "00000000-0000-4000-8000-000000000001";
+const otherOrganizationId = "00000000-0000-4000-8000-000000000002";
+const mailboxId = "00000000-0000-4000-8000-000000000003";
+const secret = "synthetic-mailbox-password";
+
+const sourceMessage = {
+    subject: "Quarterly update",
+    from: '"Sender" <sender@example.invalid>',
+    fromAddresses: ["sender@example.invalid"],
+    toAddresses: ["support@example.invalid", "colleague@example.invalid"],
+    ccAddresses: ["team@example.invalid"],
+    replyToAddresses: [],
+    receivedAt: new Date("2026-11-10T10:00:00.000Z"),
+    text: "Original message text",
+    html: "<p>Original message text</p>",
+    messageId: "<source@example.invalid>",
+    references: ["<older@example.invalid>"],
+    attachments: [{
+        index: 0,
+        filename: "report.pdf",
+        contentType: "application/pdf",
+        size: 12,
+    }],
+};
+
+function createFixture(options: {
+    verifyError?: unknown;
+    sendError?: unknown;
+    organization?: string;
+    sendResult?: { accepted: unknown[]; rejected: unknown[] };
+    sourceAttachments?: Array<{
+        index: number;
+        filename: string;
+        contentType: string;
+        size: number;
+        contentId?: string | null;
+        contentDisposition?: string;
+    }>;
+    downloadedAttachment?: {
+        filename: string;
+        contentType: string;
+        content: Buffer;
+        contentId?: string;
+        contentDisposition?: string;
+    };
+} = {}) {
+    const calls: {
+        scopedIds: Array<[string, string]>;
+        transportOptions: Array<{ auth: { user: string; pass: string }; logger: false }>;
+        messages: SendMailOptions[];
+        closed: number;
+        decryptCount: number;
+        attachmentReads: number[];
+    } = {
+        scopedIds: [],
+        transportOptions: [],
+        messages: [],
+        closed: 0,
+        decryptCount: 0,
+        attachmentReads: [],
+    };
+
+    const service = createMailboxEmailService({
+        repository: {
+            async find(organization, requestedMailboxId) {
+                calls.scopedIds.push([organization, requestedMailboxId]);
+                if (organization !== (options.organization ?? organizationId) || requestedMailboxId !== mailboxId) {
+                    return null;
+                }
+                return {
+                    id: mailboxId,
+                    organizationId: organization,
+                    email: "support@example.invalid",
+                    connectionConfig: {
+                        host: "imap.example.invalid",
+                        port: 993,
+                        secure: true,
+                        username: "support@example.invalid",
+                        smtp: {
+                            host: "smtp.example.invalid",
+                            port: 465,
+                            secure: true,
+                        },
+                    },
+                    credentialCiphertext: Buffer.from("encrypted"),
+                    credentialNonce: Buffer.alloc(12),
+                    credentialAuthTag: Buffer.alloc(16),
+                    credentialKeyVersion: "v1",
+                };
+            },
+        },
+        getEnvironment: () => ({
+            MAILHUB_SMTP_ALLOWED_HOSTS: "smtp.example.invalid",
+            MAILHUB_SMTP_CONNECTION_TIMEOUT: "30000",
+        }),
+        resolveHost: async () => ["93.184.216.34"],
+        createTransport(transportOptions) {
+            calls.transportOptions.push(transportOptions);
+            return {
+                async verify() {
+                    if (options.verifyError) throw options.verifyError;
+                    return true;
+                },
+                async sendMail(mail) {
+                    calls.messages.push(mail);
+                    if (options.sendError) throw options.sendError;
+                    if (options.sendResult) {
+                        return {
+                            messageId: "<sent@example.invalid>",
+                            ...options.sendResult,
+                        };
+                    }
+                    const recipientAddresses = (recipients: SendMailOptions["to"]): string[] => {
+                        if (!recipients) return [];
+                        const values = Array.isArray(recipients) ? recipients : [recipients];
+                        return values.flatMap((recipient) => {
+                            if (typeof recipient === "string") return [recipient];
+                            if (recipient && typeof recipient === "object" && "address" in recipient) {
+                                return [String(recipient.address)];
+                            }
+                            return [];
+                        });
+                    };
+                    return {
+                        messageId: "<sent@example.invalid>",
+                        accepted: [
+                            ...recipientAddresses(mail.to),
+                            ...recipientAddresses(mail.cc),
+                            ...recipientAddresses(mail.bcc),
+                        ],
+                        rejected: [],
+                    };
+                },
+                close() {
+                    calls.closed += 1;
+                },
+            };
+        },
+        decryptCredential() {
+            calls.decryptCount += 1;
+            return secret;
+        },
+        imap: {
+            async getMessage() {
+                return {
+                    ...sourceMessage,
+                    attachments: options.sourceAttachments ?? sourceMessage.attachments,
+                };
+            },
+            async getMessageAttachment(_organization, _mailbox, _folder, _uid, index) {
+                calls.attachmentReads.push(index);
+                return {
+                    filename: options.downloadedAttachment?.filename ?? "report.pdf",
+                    contentType: options.downloadedAttachment?.contentType ?? "application/pdf",
+                    content: options.downloadedAttachment?.content ?? Buffer.from("%PDF-test-data"),
+                    size: options.downloadedAttachment?.content.length ?? 14,
+                    ...(options.downloadedAttachment?.contentId
+                        ? { contentId: options.downloadedAttachment.contentId }
+                        : {}),
+                    ...(options.downloadedAttachment?.contentDisposition
+                        ? { contentDisposition: options.downloadedAttachment.contentDisposition }
+                        : {}),
+                };
+            },
+        },
+    });
+
+    return { service, calls };
+}
+
+test("SMTP verification and sending use the encrypted mailbox credential without returning it", async () => {
+    const { service, calls } = createFixture();
+
+    assert.deepEqual(await service.verifyConnection(organizationId, mailboxId), { connected: true });
+    const result = await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        to: ["first@example.invalid", "second@example.invalid"],
+        cc: ["copy@example.invalid"],
+        bcc: ["hidden@example.invalid"],
+        subject: "A safe subject",
+        text: "Plain content",
+        html: "<p>HTML content</p><script>unsafe()</script>",
+        marketingUnsubscribeUrl: "https://mail.example.invalid/api/v1/mail-hub/unsubscribe?token=opaque",
+        attachments: [{
+            filename: "..\\private\\report.pdf",
+            contentType: "application/pdf",
+            contentBase64: Buffer.from("%PDF-test-data").toString("base64"),
+        }],
+    }));
+
+    assert.equal(result.messageId, "<sent@example.invalid>");
+    assert.equal(result.acceptedCount, 4);
+    assert.equal(result.rejectedCount, 0);
+    assert.deepEqual(result.acceptedRecipients, [
+        "first@example.invalid",
+        "second@example.invalid",
+        "copy@example.invalid",
+        "hidden@example.invalid",
+    ]);
+    assert.deepEqual(result.rejectedRecipients, []);
+    assert.deepEqual(calls.messages[0].to, ["first@example.invalid", "second@example.invalid"]);
+    assert.deepEqual(calls.messages[0].cc, ["copy@example.invalid"]);
+    assert.deepEqual(calls.messages[0].bcc, ["hidden@example.invalid"]);
+    assert.equal(calls.messages[0].from, "support@example.invalid");
+    assert.deepEqual(calls.messages[0].headers, {
+        "List-Unsubscribe": "<https://mail.example.invalid/api/v1/mail-hub/unsubscribe?token=opaque>",
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    });
+    assert.equal(calls.messages[0].attachments?.[0].filename, "report.pdf");
+    assert.doesNotMatch(String(calls.messages[0].html), /<script/i);
+    assert.equal(calls.transportOptions[0].auth.pass, secret);
+    assert.equal(calls.transportOptions[0].logger, false);
+    assert.equal(calls.closed, 2);
+    assert.doesNotMatch(JSON.stringify(result), /synthetic-mailbox-password|encrypted/);
+});
+
+test("SMTP authentication and delivery errors do not expose credentials or message content", async () => {
+    const passwordError = Object.assign(new Error(`${secret}: sensitive body`), { code: "EAUTH" });
+    const failedVerify = createFixture({ verifyError: passwordError });
+    await assert.rejects(
+        () => failedVerify.service.verifyConnection(organizationId, mailboxId),
+        (error: unknown) => error instanceof AppError &&
+            error.statusCode === 502 &&
+            /SMTP authentication failed/.test(error.message) &&
+            !error.message.includes(secret) &&
+            !error.message.includes("sensitive body"),
+    );
+
+    const failedSend = createFixture({ sendError: passwordError });
+    await assert.rejects(
+        () => failedSend.service.send(organizationId, mailboxId, sendEmailSchema.parse({
+            to: ["recipient@example.invalid"],
+            subject: "Private subject",
+            text: "Private message body",
+        })),
+        (error: unknown) => error instanceof AppError &&
+            error.statusCode === 502 &&
+            !error.message.includes(secret) &&
+            !error.message.includes("Private message body"),
+    );
+    assert.equal(failedVerify.calls.closed, 1);
+    assert.equal(failedSend.calls.closed, 1);
+});
+
+test("reply and reply-all preserve thread headers and derive scoped recipients", async () => {
+    const { service, calls } = createFixture();
+    await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        mode: "reply",
+        folder: "INBOX",
+        uid: 42,
+        text: "Thanks",
+    }));
+    const reply = calls.messages[0];
+    assert.deepEqual(reply.to, ["sender@example.invalid"]);
+    assert.equal(reply.subject, "Re: Quarterly update");
+    assert.equal(reply.inReplyTo, "<source@example.invalid>");
+    assert.deepEqual(reply.references, ["<older@example.invalid>", "<source@example.invalid>"]);
+    assert.match(String(reply.text), /Original message text/);
+    assert.match(String(reply.text), /Thanks/);
+
+    await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        mode: "reply-all",
+        folder: "INBOX",
+        uid: 42,
+        text: "Replying all",
+    }));
+    assert.deepEqual(calls.messages[1].to, ["sender@example.invalid", "colleague@example.invalid"]);
+    assert.deepEqual(calls.messages[1].cc, ["team@example.invalid"]);
+});
+
+test("forward preserves original content and attachments without reply headers", async () => {
+    const { service, calls } = createFixture();
+    await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        mode: "forward",
+        folder: "INBOX",
+        uid: 42,
+        to: ["forward@example.invalid"],
+        text: "Please see below",
+    }));
+
+    const forward = calls.messages[0];
+    assert.deepEqual(forward.to, ["forward@example.invalid"]);
+    assert.equal(forward.subject, "Fwd: Quarterly update");
+    assert.equal(forward.inReplyTo, undefined);
+    assert.equal(forward.references, undefined);
+    assert.deepEqual(calls.attachmentReads, [0]);
+    assert.equal(forward.attachments?.[0].filename, "report.pdf");
+});
+
+test("forward preserves inline attachment CID, disposition, MIME type and bytes", async () => {
+    const inlineBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const { service, calls } = createFixture({
+        sourceAttachments: [{
+            index: 0,
+            filename: "logo.png",
+            contentType: "image/png",
+            size: inlineBytes.length,
+            contentId: "logo@example.invalid",
+            contentDisposition: "inline",
+        }],
+        downloadedAttachment: {
+            filename: "logo.png",
+            contentType: "image/png",
+            content: inlineBytes,
+            contentId: "logo@example.invalid",
+            contentDisposition: "inline",
+        },
+    });
+
+    await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        mode: "forward",
+        folder: "INBOX",
+        uid: 42,
+        to: ["forward@example.invalid"],
+    }));
+
+    const attachment = calls.messages[0].attachments?.[0];
+    assert.equal(attachment?.filename, "logo.png");
+    assert.equal(attachment?.contentType, "image/png");
+    assert.equal(attachment?.cid, "logo@example.invalid");
+    assert.equal(attachment?.contentDisposition, "inline");
+    assert.deepEqual(attachment?.content, inlineBytes);
+});
+
+test("SMTP partial recipient rejection returns only safe recipient addresses", async () => {
+    const { service } = createFixture({
+        sendResult: {
+            accepted: ["accepted@example.invalid"],
+            rejected: [
+                "rejected@example.invalid",
+                { address: "second-rejected@example.invalid", response: "private provider diagnostics" },
+                { address: "invalid recipient", response: "must not be returned" },
+            ],
+        },
+    });
+
+    const result = await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        to: [
+            "accepted@example.invalid",
+            "rejected@example.invalid",
+            "second-rejected@example.invalid",
+        ],
+        subject: "Partial delivery",
+        text: "Content",
+    }));
+    assert.deepEqual(result, {
+        messageId: "<sent@example.invalid>",
+        acceptedCount: 1,
+        rejectedCount: 2,
+        acceptedRecipients: ["accepted@example.invalid"],
+        rejectedRecipients: ["rejected@example.invalid", "second-rejected@example.invalid"],
+    });
+    assert.doesNotMatch(JSON.stringify(result), /private provider diagnostics|must not be returned/);
+});
+
+test("SMTP refuses cross-organization mailboxes and unapproved SMTP hosts", async () => {
+    const { service, calls } = createFixture();
+    await assert.rejects(
+        () => service.send(otherOrganizationId, mailboxId, sendEmailSchema.parse({
+            to: ["recipient@example.invalid"],
+            subject: "No access",
+            text: "Denied",
+        })),
+        (error: unknown) => error instanceof AppError && error.statusCode === 404,
+    );
+    assert.deepEqual(calls.scopedIds, [[otherOrganizationId, mailboxId]]);
+    assert.equal(calls.transportOptions.length, 0);
+
+    const unapproved = createMailboxEmailService({
+        repository: {
+            async find() {
+                return {
+                    id: mailboxId,
+                    organizationId,
+                    email: "support@example.invalid",
+                    connectionConfig: {
+                        host: "imap.example.invalid",
+                        port: 993,
+                        secure: true,
+                        username: "support@example.invalid",
+                        smtp: { host: "smtp.example.invalid", port: 465, secure: true },
+                    },
+                    credentialCiphertext: Buffer.from("encrypted"),
+                    credentialNonce: Buffer.alloc(12),
+                    credentialAuthTag: Buffer.alloc(16),
+                    credentialKeyVersion: "v1",
+                };
+            },
+        },
+        getEnvironment: () => ({ MAILHUB_SMTP_ALLOWED_HOSTS: "" }),
+        resolveHost: async () => ["93.184.216.34"],
+        createTransport: () => {
+            throw new Error("Transport must not be created for an unapproved host.");
+        },
+        decryptCredential: () => secret,
+        imap: {
+            getMessage: async () => sourceMessage,
+            getMessageAttachment: async () => ({
+                filename: "report.pdf",
+                content: Buffer.from(""),
+                size: 0,
+            }),
+        },
+    });
+    await assert.rejects(
+        () => unapproved.verifyConnection(organizationId, mailboxId),
+        (error: unknown) => error instanceof AppError && error.statusCode === 403,
+    );
+});
+
+test("attachment MIME, individual size, total size and recipient headers are validated", async () => {
+    const { service, calls } = createFixture();
+    const invalidType = sendEmailSchema.parse({
+        to: ["recipient@example.invalid"],
+        subject: "Attachment",
+        text: "Body",
+        attachments: [{
+            filename: "unsafe.html",
+            contentType: "text/html",
+            contentBase64: Buffer.from("<script>").toString("base64"),
+        }],
+    });
+    await assert.rejects(
+        () => service.send(organizationId, mailboxId, invalidType),
+        (error: unknown) => error instanceof AppError && error.statusCode === 400,
+    );
+
+    const mismatchedMime = sendEmailSchema.parse({
+        to: ["recipient@example.invalid"],
+        subject: "Attachment",
+        text: "Body",
+        attachments: [{
+            filename: "disguised.txt",
+            contentType: "text/plain",
+            contentBase64: Buffer.from("%PDF-1.7\nnot text").toString("base64"),
+        }],
+    });
+    await assert.rejects(
+        () => service.send(organizationId, mailboxId, mismatchedMime),
+        (error: unknown) => error instanceof AppError &&
+            error.statusCode === 400 &&
+            /does not match/i.test(error.message),
+    );
+
+    const oversized = sendEmailSchema.parse({
+        to: ["recipient@example.invalid"],
+        subject: "Attachment",
+        text: "Body",
+        attachments: [{
+            filename: "large.pdf",
+            contentType: "application/pdf",
+            contentBase64: Buffer.alloc(5 * 1024 * 1024 + 1).toString("base64"),
+        }],
+    });
+    await assert.rejects(
+        () => service.send(organizationId, mailboxId, oversized),
+        (error: unknown) => error instanceof AppError && error.statusCode === 413,
+    );
+    const sharedPdf = Buffer.alloc(3.5 * 1024 * 1024);
+    sharedPdf.write("%PDF-1.7\n");
+    const sharedPayload = sharedPdf.toString("base64");
+    const overTotal = sendEmailSchema.parse({
+        to: ["recipient@example.invalid"],
+        subject: "Attachment",
+        text: "Body",
+        attachments: [1, 2, 3].map((index) => ({
+            filename: `part-${index}.pdf`,
+            contentType: "application/pdf",
+            contentBase64: sharedPayload,
+        })),
+    });
+    await assert.rejects(
+        () => service.send(organizationId, mailboxId, overTotal),
+        (error: unknown) => error instanceof AppError && error.statusCode === 413,
+    );
+    assert.equal(calls.messages.length, 0);
+
+    const invalidBase64 = sendEmailSchema.parse({
+        to: ["recipient@example.invalid"],
+        subject: "Attachment",
+        text: "Body",
+        attachments: [{
+            filename: "invalid.pdf",
+            contentType: "application/pdf",
+            contentBase64: "%%%%",
+        }],
+    });
+    await assert.rejects(
+        () => service.send(organizationId, mailboxId, invalidBase64),
+        (error: unknown) => error instanceof AppError && error.statusCode === 400,
+    );
+
+    assert.throws(() => sendEmailSchema.parse({
+        to: ["valid@example.invalid\r\nBcc: attacker@example.invalid"],
+        subject: "Invalid recipient",
+        text: "Body",
+    }));
+    assert.throws(() => sendEmailSchema.parse({
+        to: ["recipient@example.invalid"],
+        subject: "Injected\r\nBcc: attacker@example.invalid",
+        text: "Body",
+    }));
+});

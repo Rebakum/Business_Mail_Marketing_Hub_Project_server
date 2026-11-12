@@ -1,4 +1,6 @@
 import { NextFunction, Request, Response } from "express";
+import { envVars } from "@/app/config/env";
+import { getAuthRateLimitConfig } from "@/app/lib/authRateLimitConfig";
 
 interface RateLimitOptions {
     max: number;
@@ -80,14 +82,16 @@ export const createAuthRateLimiter = ({ max, windowMs, message }: RateLimitOptio
     };
 };
 
+const authRateLimitConfig = getAuthRateLimitConfig(envVars.NODE_ENV);
+
 export const loginRateLimit = createAuthRateLimiter({
-    max: 5,
-    windowMs: 15 * 60 * 1000,
+    max: authRateLimitConfig.login.max,
+    windowMs: authRateLimitConfig.login.window * 1000,
     message: "Too many login attempts. Please try again later.",
 });
 
 export const registrationRateLimit = createAuthRateLimiter({
-    max: 3,
-    windowMs: 60 * 60 * 1000,
+    max: authRateLimitConfig.registration.max,
+    windowMs: authRateLimitConfig.registration.window * 1000,
     message: "Too many registration attempts. Please try again later.",
 });

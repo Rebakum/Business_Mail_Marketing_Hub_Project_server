@@ -76,6 +76,7 @@ export type SubscriptionStatus = (typeof SubscriptionStatus)[keyof typeof Subscr
 export const CampaignStatus = {
   DRAFT: 'DRAFT',
   SCHEDULED: 'SCHEDULED',
+  QUEUED: 'QUEUED',
   RUNNING: 'RUNNING',
   PAUSED: 'PAUSED',
   COMPLETED: 'COMPLETED',
@@ -87,7 +88,11 @@ export type CampaignStatus = (typeof CampaignStatus)[keyof typeof CampaignStatus
 
 export const RecipientStatus = {
   PENDING: 'PENDING',
+  QUEUED: 'QUEUED',
+  PROCESSING: 'PROCESSING',
+  RETRYING: 'RETRYING',
   SENT: 'SENT',
+  FAILED: 'FAILED',
   OPENED: 'OPENED',
   CLICKED: 'CLICKED',
   REPLIED: 'REPLIED',
@@ -96,6 +101,43 @@ export const RecipientStatus = {
 } as const
 
 export type RecipientStatus = (typeof RecipientStatus)[keyof typeof RecipientStatus]
+
+
+export const ContactStatus = {
+  ACTIVE: 'ACTIVE',
+  UNSUBSCRIBED: 'UNSUBSCRIBED',
+  SUPPRESSED: 'SUPPRESSED',
+  ARCHIVED: 'ARCHIVED'
+} as const
+
+export type ContactStatus = (typeof ContactStatus)[keyof typeof ContactStatus]
+
+
+export const SuppressionReason = {
+  UNSUBSCRIBE: 'UNSUBSCRIBE',
+  BOUNCE: 'BOUNCE',
+  COMPLAINT: 'COMPLAINT',
+  MANUAL: 'MANUAL'
+} as const
+
+export type SuppressionReason = (typeof SuppressionReason)[keyof typeof SuppressionReason]
+
+
+export const CampaignOutboxType = {
+  DISPATCH_CAMPAIGN: 'DISPATCH_CAMPAIGN',
+  SEND_RECIPIENT: 'SEND_RECIPIENT'
+} as const
+
+export type CampaignOutboxType = (typeof CampaignOutboxType)[keyof typeof CampaignOutboxType]
+
+
+export const CampaignOutboxStatus = {
+  PENDING: 'PENDING',
+  PROCESSING: 'PROCESSING',
+  PUBLISHED: 'PUBLISHED'
+} as const
+
+export type CampaignOutboxStatus = (typeof CampaignOutboxStatus)[keyof typeof CampaignOutboxStatus]
 
 
 export const MailboxConnectionStatus = {

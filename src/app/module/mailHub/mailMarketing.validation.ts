@@ -1,0 +1,101 @@
+import { z } from "zod";
+
+const uuid = z.string().uuid();
+const email = z.string().trim().email().max(320).transform((value) => value.toLowerCase());
+
+const contactFieldsSchema = z.object({
+    email,
+    name: z.string().trim().max(160).optional(),
+    company: z.string().trim().max(160).optional(),
+    jobTitle: z.string().trim().max(160).optional(),
+    marketingConsent: z.boolean().default(false),
+    consentSource: z.string().trim().min(1).max(120).optional(),
+}).strict();
+
+export const contactInputSchema = contactFieldsSchema.refine(
+    (input) => !input.marketingConsent || Boolean(input.consentSource),
+    { path: ["consentSource"], message: "A consent source is required when marketing consent is given." },
+);
+
+export const contactUpdateSchema = contactFieldsSchema.partial().strict().refine(
+    (input) => Object.keys(input).length > 0,
+    { message: "At least one contact field is required." },
+).refine(
+    (input) => !input.marketingConsent || Boolean(input.consentSource),
+    { path: ["consentSource"], message: "A consent source is required when marketing consent is given." },
+);
+
+export const contactListQuerySchema = z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    search: z.string().trim().max(200).optional(),
+    status: z.enum(["ACTIVE", "UNSUBSCRIBED", "SUPPRESSED", "ARCHIVED"]).optional(),
+}).strict();
+
+export const csvImportSchema = z.object({
+    csv: z.string().min(1).max(2 * 1024 * 1024),
+}).strict();
+
+export const contactListInputSchema = z.object({
+    name: z.string().trim().min(1).max(120),
+}).strict();
+
+export const contactListMembersSchema = z.object({
+    contactIds: z.array(uuid).min(1).max(1000),
+}).strict().refine(
+    ({ contactIds }) => new Set(contactIds).size === contactIds.length,
+    { path: ["contactIds"], message: "Contact IDs must be unique." },
+);
+
+const emailTemplateFieldsSchema = z.object({
+    name: z.string().trim().min(1).max(120),
+    subject: z.string().trim().min(1).max(998).refine((value) => !/[\r\n]/.test(value)),
+    bodyHtml: z.string().min(1).max(1024 * 1024),
+    bodyText: z.string().max(1024 * 1024).optional(),
+}).strict();
+export const emailTemplateInputSchema = emailTemplateFieldsSchema;
+export const emailTemplateUpdateSchema = emailTemplateFieldsSchema.partial().strict().refine(
+    (input) => Object.keys(input).length > 0,
+    { message: "At least one template field is required." },
+);
+
+const campaignFieldsSchema = z.object({
+    name: z.string().trim().min(1).max(160),
+    subjectLine: z.string().trim().min(1).max(998).refine((value) => !/[\r\n]/.test(value)),
+    templateId: uuid,
+    mailboxId: uuid,
+    listIds: z.array(uuid).min(1).max(100),
+}).strict();
+
+export const campaignInputSchema = campaignFieldsSchema.refine(
+    ({ listIds }) => new Set(listIds).size === listIds.length,
+    { path: ["listIds"], message: "List IDs must be unique." },
+);
+
+export const campaignUpdateSchema = campaignFieldsSchema.partial().strict().refine(
+    (input) => Object.keys(input).length > 0,
+    { message: "At least one campaign field is required." },
+).refine(
+    ({ listIds }) => listIds === undefined || new Set(listIds).size === listIds.length,
+    { path: ["listIds"], message: "List IDs must be unique." },
+);
+
+export const campaignQueueSchema = z.object({
+    scheduledAt: z.coerce.date().optional(),
+}).strict();
+
+export const campaignListQuerySchema = z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+}).strict();
+
+export const publicUnsubscribeSchema = z.object({
+    token: z.string().min(32).max(128).regex(/^[A-Za-z0-9_-]+$/),
+}).strict();
+
+export type ContactInput = z.infer<typeof contactInputSchema>;
+export type ContactUpdateInput = z.infer<typeof contactUpdateSchema>;
+export type ContactListInput = z.infer<typeof contactListInputSchema>;
+export type EmailTemplateInput = z.infer<typeof emailTemplateInputSchema>;
+export type CampaignInput = z.infer<typeof campaignInputSchema>;
+export type CampaignUpdateInput = z.infer<typeof campaignUpdateSchema>;

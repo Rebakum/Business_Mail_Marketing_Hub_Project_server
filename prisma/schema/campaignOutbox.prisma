@@ -1,0 +1,20 @@
+model CampaignOutbox {
+    id             String               @id @default(uuid())
+    campaignId     String
+    recipientId    String?              @unique
+    idempotencyKey String               @unique
+    type           CampaignOutboxType
+    status         CampaignOutboxStatus @default(PENDING)
+    availableAt    DateTime             @default(now())
+    publishedAt    DateTime?
+    attempts       Int                  @default(0)
+    lastErrorCode  String?
+    createdAt      DateTime             @default(now())
+    updatedAt      DateTime             @updatedAt
+
+    campaign  Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+    recipient CampaignRecipient? @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+    @@index([status, availableAt])
+    @@map("campaign_outbox")
+}

@@ -4,9 +4,7 @@ import { prisma } from "../lib/prisma";
 async function main() {
     try {
         const result = await seedSuperAdmin();
-        console.info(result === "already-provisioned"
-            ? "Super Admin already provisioned; no changes made."
-            : "Super Admin provisioning completed.");
+        console.info(result === "already-exists" ? "Already admin exists" : "Admin created successfully");
     } catch (error) {
         console.error("Super Admin provisioning failed.", {
             errorName: error instanceof Error ? error.name : "UnknownError",

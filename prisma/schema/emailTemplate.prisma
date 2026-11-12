@@ -4,6 +4,7 @@ model EmailTemplate {
     name           String
     subject        String
     bodyHtml       String
+    bodyText       String?
     isAiGenerated  Boolean  @default(false)
     createdAt      DateTime @default(now())
 

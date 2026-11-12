@@ -34,6 +34,7 @@ export type CampaignMinAggregateOutputType = {
   scheduledAt: Date | null
   startedAt: Date | null
   completedAt: Date | null
+  mailboxId: string | null
   createdAt: Date | null
   updatedAt: Date | null
   emailTemplateId: string | null
@@ -49,6 +50,7 @@ export type CampaignMaxAggregateOutputType = {
   scheduledAt: Date | null
   startedAt: Date | null
   completedAt: Date | null
+  mailboxId: string | null
   createdAt: Date | null
   updatedAt: Date | null
   emailTemplateId: string | null
@@ -64,6 +66,7 @@ export type CampaignCountAggregateOutputType = {
   scheduledAt: number
   startedAt: number
   completedAt: number
+  mailboxId: number
   createdAt: number
   updatedAt: number
   emailTemplateId: number
@@ -81,6 +84,7 @@ export type CampaignMinAggregateInputType = {
   scheduledAt?: true
   startedAt?: true
   completedAt?: true
+  mailboxId?: true
   createdAt?: true
   updatedAt?: true
   emailTemplateId?: true
@@ -96,6 +100,7 @@ export type CampaignMaxAggregateInputType = {
   scheduledAt?: true
   startedAt?: true
   completedAt?: true
+  mailboxId?: true
   createdAt?: true
   updatedAt?: true
   emailTemplateId?: true
@@ -111,6 +116,7 @@ export type CampaignCountAggregateInputType = {
   scheduledAt?: true
   startedAt?: true
   completedAt?: true
+  mailboxId?: true
   createdAt?: true
   updatedAt?: true
   emailTemplateId?: true
@@ -199,6 +205,7 @@ export type CampaignGroupByOutputType = {
   scheduledAt: Date | null
   startedAt: Date | null
   completedAt: Date | null
+  mailboxId: string | null
   createdAt: Date
   updatedAt: Date
   emailTemplateId: string | null
@@ -235,12 +242,16 @@ export type CampaignWhereInput = {
   scheduledAt?: Prisma.DateTimeNullableFilter<"Campaign"> | Date | string | null
   startedAt?: Prisma.DateTimeNullableFilter<"Campaign"> | Date | string | null
   completedAt?: Prisma.DateTimeNullableFilter<"Campaign"> | Date | string | null
+  mailboxId?: Prisma.StringNullableFilter<"Campaign"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Campaign"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Campaign"> | Date | string
   emailTemplateId?: Prisma.StringNullableFilter<"Campaign"> | string | null
   organization?: Prisma.XOR<Prisma.OrganizationScalarRelationFilter, Prisma.OrganizationWhereInput>
   emailTemplate?: Prisma.XOR<Prisma.EmailTemplateNullableScalarRelationFilter, Prisma.EmailTemplateWhereInput> | null
+  mailbox?: Prisma.XOR<Prisma.MailboxNullableScalarRelationFilter, Prisma.MailboxWhereInput> | null
   recipients?: Prisma.CampaignRecipientListRelationFilter
+  selectedLists?: Prisma.CampaignListSelectionListRelationFilter
+  outbox?: Prisma.CampaignOutboxListRelationFilter
 }
 
 export type CampaignOrderByWithRelationInput = {
@@ -253,12 +264,16 @@ export type CampaignOrderByWithRelationInput = {
   scheduledAt?: Prisma.SortOrderInput | Prisma.SortOrder
   startedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   completedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  mailboxId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   emailTemplateId?: Prisma.SortOrderInput | Prisma.SortOrder
   organization?: Prisma.OrganizationOrderByWithRelationInput
   emailTemplate?: Prisma.EmailTemplateOrderByWithRelationInput
+  mailbox?: Prisma.MailboxOrderByWithRelationInput
   recipients?: Prisma.CampaignRecipientOrderByRelationAggregateInput
+  selectedLists?: Prisma.CampaignListSelectionOrderByRelationAggregateInput
+  outbox?: Prisma.CampaignOutboxOrderByRelationAggregateInput
 }
 
 export type CampaignWhereUniqueInput = Prisma.AtLeast<{
@@ -274,12 +289,16 @@ export type CampaignWhereUniqueInput = Prisma.AtLeast<{
   scheduledAt?: Prisma.DateTimeNullableFilter<"Campaign"> | Date | string | null
   startedAt?: Prisma.DateTimeNullableFilter<"Campaign"> | Date | string | null
   completedAt?: Prisma.DateTimeNullableFilter<"Campaign"> | Date | string | null
+  mailboxId?: Prisma.StringNullableFilter<"Campaign"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Campaign"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Campaign"> | Date | string
   emailTemplateId?: Prisma.StringNullableFilter<"Campaign"> | string | null
   organization?: Prisma.XOR<Prisma.OrganizationScalarRelationFilter, Prisma.OrganizationWhereInput>
   emailTemplate?: Prisma.XOR<Prisma.EmailTemplateNullableScalarRelationFilter, Prisma.EmailTemplateWhereInput> | null
+  mailbox?: Prisma.XOR<Prisma.MailboxNullableScalarRelationFilter, Prisma.MailboxWhereInput> | null
   recipients?: Prisma.CampaignRecipientListRelationFilter
+  selectedLists?: Prisma.CampaignListSelectionListRelationFilter
+  outbox?: Prisma.CampaignOutboxListRelationFilter
 }, "id">
 
 export type CampaignOrderByWithAggregationInput = {
@@ -292,6 +311,7 @@ export type CampaignOrderByWithAggregationInput = {
   scheduledAt?: Prisma.SortOrderInput | Prisma.SortOrder
   startedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   completedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  mailboxId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   emailTemplateId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -313,6 +333,7 @@ export type CampaignScalarWhereWithAggregatesInput = {
   scheduledAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Campaign"> | Date | string | null
   startedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Campaign"> | Date | string | null
   completedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Campaign"> | Date | string | null
+  mailboxId?: Prisma.StringNullableWithAggregatesFilter<"Campaign"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Campaign"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"Campaign"> | Date | string
   emailTemplateId?: Prisma.StringNullableWithAggregatesFilter<"Campaign"> | string | null
@@ -331,7 +352,10 @@ export type CampaignCreateInput = {
   updatedAt?: Date | string
   organization: Prisma.OrganizationCreateNestedOneWithoutCampaignsInput
   emailTemplate?: Prisma.EmailTemplateCreateNestedOneWithoutCampaignsInput
+  mailbox?: Prisma.MailboxCreateNestedOneWithoutCampaignsInput
   recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
+  selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUncheckedCreateInput = {
@@ -344,10 +368,13 @@ export type CampaignUncheckedCreateInput = {
   scheduledAt?: Date | string | null
   startedAt?: Date | string | null
   completedAt?: Date | string | null
+  mailboxId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   emailTemplateId?: string | null
   recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
+  selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUpdateInput = {
@@ -363,7 +390,10 @@ export type CampaignUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutCampaignsNestedInput
   emailTemplate?: Prisma.EmailTemplateUpdateOneWithoutCampaignsNestedInput
+  mailbox?: Prisma.MailboxUpdateOneWithoutCampaignsNestedInput
   recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateInput = {
@@ -376,10 +406,13 @@ export type CampaignUncheckedUpdateInput = {
   scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  mailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignCreateManyInput = {
@@ -392,6 +425,7 @@ export type CampaignCreateManyInput = {
   scheduledAt?: Date | string | null
   startedAt?: Date | string | null
   completedAt?: Date | string | null
+  mailboxId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   emailTemplateId?: string | null
@@ -420,6 +454,7 @@ export type CampaignUncheckedUpdateManyInput = {
   scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  mailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -435,6 +470,7 @@ export type CampaignCountOrderByAggregateInput = {
   scheduledAt?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
   completedAt?: Prisma.SortOrder
+  mailboxId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   emailTemplateId?: Prisma.SortOrder
@@ -450,6 +486,7 @@ export type CampaignMaxOrderByAggregateInput = {
   scheduledAt?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
   completedAt?: Prisma.SortOrder
+  mailboxId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   emailTemplateId?: Prisma.SortOrder
@@ -465,6 +502,7 @@ export type CampaignMinOrderByAggregateInput = {
   scheduledAt?: Prisma.SortOrder
   startedAt?: Prisma.SortOrder
   completedAt?: Prisma.SortOrder
+  mailboxId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   emailTemplateId?: Prisma.SortOrder
@@ -489,6 +527,20 @@ export type EnumCampaignStatusFieldUpdateOperationsInput = {
   set?: $Enums.CampaignStatus
 }
 
+export type CampaignCreateNestedOneWithoutOutboxInput = {
+  create?: Prisma.XOR<Prisma.CampaignCreateWithoutOutboxInput, Prisma.CampaignUncheckedCreateWithoutOutboxInput>
+  connectOrCreate?: Prisma.CampaignCreateOrConnectWithoutOutboxInput
+  connect?: Prisma.CampaignWhereUniqueInput
+}
+
+export type CampaignUpdateOneRequiredWithoutOutboxNestedInput = {
+  create?: Prisma.XOR<Prisma.CampaignCreateWithoutOutboxInput, Prisma.CampaignUncheckedCreateWithoutOutboxInput>
+  connectOrCreate?: Prisma.CampaignCreateOrConnectWithoutOutboxInput
+  upsert?: Prisma.CampaignUpsertWithoutOutboxInput
+  connect?: Prisma.CampaignWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.CampaignUpdateToOneWithWhereWithoutOutboxInput, Prisma.CampaignUpdateWithoutOutboxInput>, Prisma.CampaignUncheckedUpdateWithoutOutboxInput>
+}
+
 export type CampaignCreateNestedOneWithoutRecipientsInput = {
   create?: Prisma.XOR<Prisma.CampaignCreateWithoutRecipientsInput, Prisma.CampaignUncheckedCreateWithoutRecipientsInput>
   connectOrCreate?: Prisma.CampaignCreateOrConnectWithoutRecipientsInput
@@ -501,6 +553,20 @@ export type CampaignUpdateOneRequiredWithoutRecipientsNestedInput = {
   upsert?: Prisma.CampaignUpsertWithoutRecipientsInput
   connect?: Prisma.CampaignWhereUniqueInput
   update?: Prisma.XOR<Prisma.XOR<Prisma.CampaignUpdateToOneWithWhereWithoutRecipientsInput, Prisma.CampaignUpdateWithoutRecipientsInput>, Prisma.CampaignUncheckedUpdateWithoutRecipientsInput>
+}
+
+export type CampaignCreateNestedOneWithoutSelectedListsInput = {
+  create?: Prisma.XOR<Prisma.CampaignCreateWithoutSelectedListsInput, Prisma.CampaignUncheckedCreateWithoutSelectedListsInput>
+  connectOrCreate?: Prisma.CampaignCreateOrConnectWithoutSelectedListsInput
+  connect?: Prisma.CampaignWhereUniqueInput
+}
+
+export type CampaignUpdateOneRequiredWithoutSelectedListsNestedInput = {
+  create?: Prisma.XOR<Prisma.CampaignCreateWithoutSelectedListsInput, Prisma.CampaignUncheckedCreateWithoutSelectedListsInput>
+  connectOrCreate?: Prisma.CampaignCreateOrConnectWithoutSelectedListsInput
+  upsert?: Prisma.CampaignUpsertWithoutSelectedListsInput
+  connect?: Prisma.CampaignWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.CampaignUpdateToOneWithWhereWithoutSelectedListsInput, Prisma.CampaignUpdateWithoutSelectedListsInput>, Prisma.CampaignUncheckedUpdateWithoutSelectedListsInput>
 }
 
 export type CampaignCreateNestedManyWithoutEmailTemplateInput = {
@@ -542,6 +608,48 @@ export type CampaignUncheckedUpdateManyWithoutEmailTemplateNestedInput = {
   connect?: Prisma.CampaignWhereUniqueInput | Prisma.CampaignWhereUniqueInput[]
   update?: Prisma.CampaignUpdateWithWhereUniqueWithoutEmailTemplateInput | Prisma.CampaignUpdateWithWhereUniqueWithoutEmailTemplateInput[]
   updateMany?: Prisma.CampaignUpdateManyWithWhereWithoutEmailTemplateInput | Prisma.CampaignUpdateManyWithWhereWithoutEmailTemplateInput[]
+  deleteMany?: Prisma.CampaignScalarWhereInput | Prisma.CampaignScalarWhereInput[]
+}
+
+export type CampaignCreateNestedManyWithoutMailboxInput = {
+  create?: Prisma.XOR<Prisma.CampaignCreateWithoutMailboxInput, Prisma.CampaignUncheckedCreateWithoutMailboxInput> | Prisma.CampaignCreateWithoutMailboxInput[] | Prisma.CampaignUncheckedCreateWithoutMailboxInput[]
+  connectOrCreate?: Prisma.CampaignCreateOrConnectWithoutMailboxInput | Prisma.CampaignCreateOrConnectWithoutMailboxInput[]
+  createMany?: Prisma.CampaignCreateManyMailboxInputEnvelope
+  connect?: Prisma.CampaignWhereUniqueInput | Prisma.CampaignWhereUniqueInput[]
+}
+
+export type CampaignUncheckedCreateNestedManyWithoutMailboxInput = {
+  create?: Prisma.XOR<Prisma.CampaignCreateWithoutMailboxInput, Prisma.CampaignUncheckedCreateWithoutMailboxInput> | Prisma.CampaignCreateWithoutMailboxInput[] | Prisma.CampaignUncheckedCreateWithoutMailboxInput[]
+  connectOrCreate?: Prisma.CampaignCreateOrConnectWithoutMailboxInput | Prisma.CampaignCreateOrConnectWithoutMailboxInput[]
+  createMany?: Prisma.CampaignCreateManyMailboxInputEnvelope
+  connect?: Prisma.CampaignWhereUniqueInput | Prisma.CampaignWhereUniqueInput[]
+}
+
+export type CampaignUpdateManyWithoutMailboxNestedInput = {
+  create?: Prisma.XOR<Prisma.CampaignCreateWithoutMailboxInput, Prisma.CampaignUncheckedCreateWithoutMailboxInput> | Prisma.CampaignCreateWithoutMailboxInput[] | Prisma.CampaignUncheckedCreateWithoutMailboxInput[]
+  connectOrCreate?: Prisma.CampaignCreateOrConnectWithoutMailboxInput | Prisma.CampaignCreateOrConnectWithoutMailboxInput[]
+  upsert?: Prisma.CampaignUpsertWithWhereUniqueWithoutMailboxInput | Prisma.CampaignUpsertWithWhereUniqueWithoutMailboxInput[]
+  createMany?: Prisma.CampaignCreateManyMailboxInputEnvelope
+  set?: Prisma.CampaignWhereUniqueInput | Prisma.CampaignWhereUniqueInput[]
+  disconnect?: Prisma.CampaignWhereUniqueInput | Prisma.CampaignWhereUniqueInput[]
+  delete?: Prisma.CampaignWhereUniqueInput | Prisma.CampaignWhereUniqueInput[]
+  connect?: Prisma.CampaignWhereUniqueInput | Prisma.CampaignWhereUniqueInput[]
+  update?: Prisma.CampaignUpdateWithWhereUniqueWithoutMailboxInput | Prisma.CampaignUpdateWithWhereUniqueWithoutMailboxInput[]
+  updateMany?: Prisma.CampaignUpdateManyWithWhereWithoutMailboxInput | Prisma.CampaignUpdateManyWithWhereWithoutMailboxInput[]
+  deleteMany?: Prisma.CampaignScalarWhereInput | Prisma.CampaignScalarWhereInput[]
+}
+
+export type CampaignUncheckedUpdateManyWithoutMailboxNestedInput = {
+  create?: Prisma.XOR<Prisma.CampaignCreateWithoutMailboxInput, Prisma.CampaignUncheckedCreateWithoutMailboxInput> | Prisma.CampaignCreateWithoutMailboxInput[] | Prisma.CampaignUncheckedCreateWithoutMailboxInput[]
+  connectOrCreate?: Prisma.CampaignCreateOrConnectWithoutMailboxInput | Prisma.CampaignCreateOrConnectWithoutMailboxInput[]
+  upsert?: Prisma.CampaignUpsertWithWhereUniqueWithoutMailboxInput | Prisma.CampaignUpsertWithWhereUniqueWithoutMailboxInput[]
+  createMany?: Prisma.CampaignCreateManyMailboxInputEnvelope
+  set?: Prisma.CampaignWhereUniqueInput | Prisma.CampaignWhereUniqueInput[]
+  disconnect?: Prisma.CampaignWhereUniqueInput | Prisma.CampaignWhereUniqueInput[]
+  delete?: Prisma.CampaignWhereUniqueInput | Prisma.CampaignWhereUniqueInput[]
+  connect?: Prisma.CampaignWhereUniqueInput | Prisma.CampaignWhereUniqueInput[]
+  update?: Prisma.CampaignUpdateWithWhereUniqueWithoutMailboxInput | Prisma.CampaignUpdateWithWhereUniqueWithoutMailboxInput[]
+  updateMany?: Prisma.CampaignUpdateManyWithWhereWithoutMailboxInput | Prisma.CampaignUpdateManyWithWhereWithoutMailboxInput[]
   deleteMany?: Prisma.CampaignScalarWhereInput | Prisma.CampaignScalarWhereInput[]
 }
 
@@ -587,6 +695,94 @@ export type CampaignUncheckedUpdateManyWithoutOrganizationNestedInput = {
   deleteMany?: Prisma.CampaignScalarWhereInput | Prisma.CampaignScalarWhereInput[]
 }
 
+export type CampaignCreateWithoutOutboxInput = {
+  id?: string
+  createdById: string
+  name: string
+  subjectLine?: string | null
+  status?: $Enums.CampaignStatus
+  scheduledAt?: Date | string | null
+  startedAt?: Date | string | null
+  completedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  organization: Prisma.OrganizationCreateNestedOneWithoutCampaignsInput
+  emailTemplate?: Prisma.EmailTemplateCreateNestedOneWithoutCampaignsInput
+  mailbox?: Prisma.MailboxCreateNestedOneWithoutCampaignsInput
+  recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
+  selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
+}
+
+export type CampaignUncheckedCreateWithoutOutboxInput = {
+  id?: string
+  organizationId: string
+  createdById: string
+  name: string
+  subjectLine?: string | null
+  status?: $Enums.CampaignStatus
+  scheduledAt?: Date | string | null
+  startedAt?: Date | string | null
+  completedAt?: Date | string | null
+  mailboxId?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  emailTemplateId?: string | null
+  recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
+  selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
+}
+
+export type CampaignCreateOrConnectWithoutOutboxInput = {
+  where: Prisma.CampaignWhereUniqueInput
+  create: Prisma.XOR<Prisma.CampaignCreateWithoutOutboxInput, Prisma.CampaignUncheckedCreateWithoutOutboxInput>
+}
+
+export type CampaignUpsertWithoutOutboxInput = {
+  update: Prisma.XOR<Prisma.CampaignUpdateWithoutOutboxInput, Prisma.CampaignUncheckedUpdateWithoutOutboxInput>
+  create: Prisma.XOR<Prisma.CampaignCreateWithoutOutboxInput, Prisma.CampaignUncheckedCreateWithoutOutboxInput>
+  where?: Prisma.CampaignWhereInput
+}
+
+export type CampaignUpdateToOneWithWhereWithoutOutboxInput = {
+  where?: Prisma.CampaignWhereInput
+  data: Prisma.XOR<Prisma.CampaignUpdateWithoutOutboxInput, Prisma.CampaignUncheckedUpdateWithoutOutboxInput>
+}
+
+export type CampaignUpdateWithoutOutboxInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  createdById?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  subjectLine?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumCampaignStatusFieldUpdateOperationsInput | $Enums.CampaignStatus
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  organization?: Prisma.OrganizationUpdateOneRequiredWithoutCampaignsNestedInput
+  emailTemplate?: Prisma.EmailTemplateUpdateOneWithoutCampaignsNestedInput
+  mailbox?: Prisma.MailboxUpdateOneWithoutCampaignsNestedInput
+  recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
+}
+
+export type CampaignUncheckedUpdateWithoutOutboxInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  createdById?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  subjectLine?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumCampaignStatusFieldUpdateOperationsInput | $Enums.CampaignStatus
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  mailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
+}
+
 export type CampaignCreateWithoutRecipientsInput = {
   id?: string
   createdById: string
@@ -600,6 +796,9 @@ export type CampaignCreateWithoutRecipientsInput = {
   updatedAt?: Date | string
   organization: Prisma.OrganizationCreateNestedOneWithoutCampaignsInput
   emailTemplate?: Prisma.EmailTemplateCreateNestedOneWithoutCampaignsInput
+  mailbox?: Prisma.MailboxCreateNestedOneWithoutCampaignsInput
+  selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUncheckedCreateWithoutRecipientsInput = {
@@ -612,9 +811,12 @@ export type CampaignUncheckedCreateWithoutRecipientsInput = {
   scheduledAt?: Date | string | null
   startedAt?: Date | string | null
   completedAt?: Date | string | null
+  mailboxId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   emailTemplateId?: string | null
+  selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignCreateOrConnectWithoutRecipientsInput = {
@@ -646,6 +848,9 @@ export type CampaignUpdateWithoutRecipientsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutCampaignsNestedInput
   emailTemplate?: Prisma.EmailTemplateUpdateOneWithoutCampaignsNestedInput
+  mailbox?: Prisma.MailboxUpdateOneWithoutCampaignsNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateWithoutRecipientsInput = {
@@ -658,9 +863,100 @@ export type CampaignUncheckedUpdateWithoutRecipientsInput = {
   scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  mailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
+}
+
+export type CampaignCreateWithoutSelectedListsInput = {
+  id?: string
+  createdById: string
+  name: string
+  subjectLine?: string | null
+  status?: $Enums.CampaignStatus
+  scheduledAt?: Date | string | null
+  startedAt?: Date | string | null
+  completedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  organization: Prisma.OrganizationCreateNestedOneWithoutCampaignsInput
+  emailTemplate?: Prisma.EmailTemplateCreateNestedOneWithoutCampaignsInput
+  mailbox?: Prisma.MailboxCreateNestedOneWithoutCampaignsInput
+  recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
+}
+
+export type CampaignUncheckedCreateWithoutSelectedListsInput = {
+  id?: string
+  organizationId: string
+  createdById: string
+  name: string
+  subjectLine?: string | null
+  status?: $Enums.CampaignStatus
+  scheduledAt?: Date | string | null
+  startedAt?: Date | string | null
+  completedAt?: Date | string | null
+  mailboxId?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  emailTemplateId?: string | null
+  recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
+}
+
+export type CampaignCreateOrConnectWithoutSelectedListsInput = {
+  where: Prisma.CampaignWhereUniqueInput
+  create: Prisma.XOR<Prisma.CampaignCreateWithoutSelectedListsInput, Prisma.CampaignUncheckedCreateWithoutSelectedListsInput>
+}
+
+export type CampaignUpsertWithoutSelectedListsInput = {
+  update: Prisma.XOR<Prisma.CampaignUpdateWithoutSelectedListsInput, Prisma.CampaignUncheckedUpdateWithoutSelectedListsInput>
+  create: Prisma.XOR<Prisma.CampaignCreateWithoutSelectedListsInput, Prisma.CampaignUncheckedCreateWithoutSelectedListsInput>
+  where?: Prisma.CampaignWhereInput
+}
+
+export type CampaignUpdateToOneWithWhereWithoutSelectedListsInput = {
+  where?: Prisma.CampaignWhereInput
+  data: Prisma.XOR<Prisma.CampaignUpdateWithoutSelectedListsInput, Prisma.CampaignUncheckedUpdateWithoutSelectedListsInput>
+}
+
+export type CampaignUpdateWithoutSelectedListsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  createdById?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  subjectLine?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumCampaignStatusFieldUpdateOperationsInput | $Enums.CampaignStatus
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  organization?: Prisma.OrganizationUpdateOneRequiredWithoutCampaignsNestedInput
+  emailTemplate?: Prisma.EmailTemplateUpdateOneWithoutCampaignsNestedInput
+  mailbox?: Prisma.MailboxUpdateOneWithoutCampaignsNestedInput
+  recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
+}
+
+export type CampaignUncheckedUpdateWithoutSelectedListsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  createdById?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  subjectLine?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumCampaignStatusFieldUpdateOperationsInput | $Enums.CampaignStatus
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  mailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignCreateWithoutEmailTemplateInput = {
@@ -675,7 +971,10 @@ export type CampaignCreateWithoutEmailTemplateInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   organization: Prisma.OrganizationCreateNestedOneWithoutCampaignsInput
+  mailbox?: Prisma.MailboxCreateNestedOneWithoutCampaignsInput
   recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
+  selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUncheckedCreateWithoutEmailTemplateInput = {
@@ -688,9 +987,12 @@ export type CampaignUncheckedCreateWithoutEmailTemplateInput = {
   scheduledAt?: Date | string | null
   startedAt?: Date | string | null
   completedAt?: Date | string | null
+  mailboxId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
+  selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignCreateOrConnectWithoutEmailTemplateInput = {
@@ -732,9 +1034,72 @@ export type CampaignScalarWhereInput = {
   scheduledAt?: Prisma.DateTimeNullableFilter<"Campaign"> | Date | string | null
   startedAt?: Prisma.DateTimeNullableFilter<"Campaign"> | Date | string | null
   completedAt?: Prisma.DateTimeNullableFilter<"Campaign"> | Date | string | null
+  mailboxId?: Prisma.StringNullableFilter<"Campaign"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Campaign"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Campaign"> | Date | string
   emailTemplateId?: Prisma.StringNullableFilter<"Campaign"> | string | null
+}
+
+export type CampaignCreateWithoutMailboxInput = {
+  id?: string
+  createdById: string
+  name: string
+  subjectLine?: string | null
+  status?: $Enums.CampaignStatus
+  scheduledAt?: Date | string | null
+  startedAt?: Date | string | null
+  completedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  organization: Prisma.OrganizationCreateNestedOneWithoutCampaignsInput
+  emailTemplate?: Prisma.EmailTemplateCreateNestedOneWithoutCampaignsInput
+  recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
+  selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
+}
+
+export type CampaignUncheckedCreateWithoutMailboxInput = {
+  id?: string
+  organizationId: string
+  createdById: string
+  name: string
+  subjectLine?: string | null
+  status?: $Enums.CampaignStatus
+  scheduledAt?: Date | string | null
+  startedAt?: Date | string | null
+  completedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  emailTemplateId?: string | null
+  recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
+  selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
+}
+
+export type CampaignCreateOrConnectWithoutMailboxInput = {
+  where: Prisma.CampaignWhereUniqueInput
+  create: Prisma.XOR<Prisma.CampaignCreateWithoutMailboxInput, Prisma.CampaignUncheckedCreateWithoutMailboxInput>
+}
+
+export type CampaignCreateManyMailboxInputEnvelope = {
+  data: Prisma.CampaignCreateManyMailboxInput | Prisma.CampaignCreateManyMailboxInput[]
+  skipDuplicates?: boolean
+}
+
+export type CampaignUpsertWithWhereUniqueWithoutMailboxInput = {
+  where: Prisma.CampaignWhereUniqueInput
+  update: Prisma.XOR<Prisma.CampaignUpdateWithoutMailboxInput, Prisma.CampaignUncheckedUpdateWithoutMailboxInput>
+  create: Prisma.XOR<Prisma.CampaignCreateWithoutMailboxInput, Prisma.CampaignUncheckedCreateWithoutMailboxInput>
+}
+
+export type CampaignUpdateWithWhereUniqueWithoutMailboxInput = {
+  where: Prisma.CampaignWhereUniqueInput
+  data: Prisma.XOR<Prisma.CampaignUpdateWithoutMailboxInput, Prisma.CampaignUncheckedUpdateWithoutMailboxInput>
+}
+
+export type CampaignUpdateManyWithWhereWithoutMailboxInput = {
+  where: Prisma.CampaignScalarWhereInput
+  data: Prisma.XOR<Prisma.CampaignUpdateManyMutationInput, Prisma.CampaignUncheckedUpdateManyWithoutMailboxInput>
 }
 
 export type CampaignCreateWithoutOrganizationInput = {
@@ -749,7 +1114,10 @@ export type CampaignCreateWithoutOrganizationInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   emailTemplate?: Prisma.EmailTemplateCreateNestedOneWithoutCampaignsInput
+  mailbox?: Prisma.MailboxCreateNestedOneWithoutCampaignsInput
   recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
+  selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUncheckedCreateWithoutOrganizationInput = {
@@ -761,10 +1129,13 @@ export type CampaignUncheckedCreateWithoutOrganizationInput = {
   scheduledAt?: Date | string | null
   startedAt?: Date | string | null
   completedAt?: Date | string | null
+  mailboxId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   emailTemplateId?: string | null
   recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
+  selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignCreateOrConnectWithoutOrganizationInput = {
@@ -803,6 +1174,7 @@ export type CampaignCreateManyEmailTemplateInput = {
   scheduledAt?: Date | string | null
   startedAt?: Date | string | null
   completedAt?: Date | string | null
+  mailboxId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -819,7 +1191,10 @@ export type CampaignUpdateWithoutEmailTemplateInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutCampaignsNestedInput
+  mailbox?: Prisma.MailboxUpdateOneWithoutCampaignsNestedInput
   recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateWithoutEmailTemplateInput = {
@@ -832,9 +1207,12 @@ export type CampaignUncheckedUpdateWithoutEmailTemplateInput = {
   scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  mailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateManyWithoutEmailTemplateInput = {
@@ -847,8 +1225,75 @@ export type CampaignUncheckedUpdateManyWithoutEmailTemplateInput = {
   scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  mailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+}
+
+export type CampaignCreateManyMailboxInput = {
+  id?: string
+  organizationId: string
+  createdById: string
+  name: string
+  subjectLine?: string | null
+  status?: $Enums.CampaignStatus
+  scheduledAt?: Date | string | null
+  startedAt?: Date | string | null
+  completedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  emailTemplateId?: string | null
+}
+
+export type CampaignUpdateWithoutMailboxInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  createdById?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  subjectLine?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumCampaignStatusFieldUpdateOperationsInput | $Enums.CampaignStatus
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  organization?: Prisma.OrganizationUpdateOneRequiredWithoutCampaignsNestedInput
+  emailTemplate?: Prisma.EmailTemplateUpdateOneWithoutCampaignsNestedInput
+  recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
+}
+
+export type CampaignUncheckedUpdateWithoutMailboxInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  createdById?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  subjectLine?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumCampaignStatusFieldUpdateOperationsInput | $Enums.CampaignStatus
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
+}
+
+export type CampaignUncheckedUpdateManyWithoutMailboxInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  createdById?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  subjectLine?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumCampaignStatusFieldUpdateOperationsInput | $Enums.CampaignStatus
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type CampaignCreateManyOrganizationInput = {
@@ -860,6 +1305,7 @@ export type CampaignCreateManyOrganizationInput = {
   scheduledAt?: Date | string | null
   startedAt?: Date | string | null
   completedAt?: Date | string | null
+  mailboxId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   emailTemplateId?: string | null
@@ -877,7 +1323,10 @@ export type CampaignUpdateWithoutOrganizationInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   emailTemplate?: Prisma.EmailTemplateUpdateOneWithoutCampaignsNestedInput
+  mailbox?: Prisma.MailboxUpdateOneWithoutCampaignsNestedInput
   recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateWithoutOrganizationInput = {
@@ -889,10 +1338,13 @@ export type CampaignUncheckedUpdateWithoutOrganizationInput = {
   scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  mailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateManyWithoutOrganizationInput = {
@@ -904,6 +1356,7 @@ export type CampaignUncheckedUpdateManyWithoutOrganizationInput = {
   scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  mailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -916,10 +1369,14 @@ export type CampaignUncheckedUpdateManyWithoutOrganizationInput = {
 
 export type CampaignCountOutputType = {
   recipients: number
+  selectedLists: number
+  outbox: number
 }
 
 export type CampaignCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   recipients?: boolean | CampaignCountOutputTypeCountRecipientsArgs
+  selectedLists?: boolean | CampaignCountOutputTypeCountSelectedListsArgs
+  outbox?: boolean | CampaignCountOutputTypeCountOutboxArgs
 }
 
 /**
@@ -939,6 +1396,20 @@ export type CampaignCountOutputTypeCountRecipientsArgs<ExtArgs extends runtime.T
   where?: Prisma.CampaignRecipientWhereInput
 }
 
+/**
+ * CampaignCountOutputType without action
+ */
+export type CampaignCountOutputTypeCountSelectedListsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.CampaignListSelectionWhereInput
+}
+
+/**
+ * CampaignCountOutputType without action
+ */
+export type CampaignCountOutputTypeCountOutboxArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.CampaignOutboxWhereInput
+}
+
 
 export type CampaignSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -950,12 +1421,16 @@ export type CampaignSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs
   scheduledAt?: boolean
   startedAt?: boolean
   completedAt?: boolean
+  mailboxId?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   emailTemplateId?: boolean
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   emailTemplate?: boolean | Prisma.Campaign$emailTemplateArgs<ExtArgs>
+  mailbox?: boolean | Prisma.Campaign$mailboxArgs<ExtArgs>
   recipients?: boolean | Prisma.Campaign$recipientsArgs<ExtArgs>
+  selectedLists?: boolean | Prisma.Campaign$selectedListsArgs<ExtArgs>
+  outbox?: boolean | Prisma.Campaign$outboxArgs<ExtArgs>
   _count?: boolean | Prisma.CampaignCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["campaign"]>
 
@@ -969,11 +1444,13 @@ export type CampaignSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exte
   scheduledAt?: boolean
   startedAt?: boolean
   completedAt?: boolean
+  mailboxId?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   emailTemplateId?: boolean
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   emailTemplate?: boolean | Prisma.Campaign$emailTemplateArgs<ExtArgs>
+  mailbox?: boolean | Prisma.Campaign$mailboxArgs<ExtArgs>
 }, ExtArgs["result"]["campaign"]>
 
 export type CampaignSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -986,11 +1463,13 @@ export type CampaignSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exte
   scheduledAt?: boolean
   startedAt?: boolean
   completedAt?: boolean
+  mailboxId?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   emailTemplateId?: boolean
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   emailTemplate?: boolean | Prisma.Campaign$emailTemplateArgs<ExtArgs>
+  mailbox?: boolean | Prisma.Campaign$mailboxArgs<ExtArgs>
 }, ExtArgs["result"]["campaign"]>
 
 export type CampaignSelectScalar = {
@@ -1003,25 +1482,31 @@ export type CampaignSelectScalar = {
   scheduledAt?: boolean
   startedAt?: boolean
   completedAt?: boolean
+  mailboxId?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   emailTemplateId?: boolean
 }
 
-export type CampaignOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "createdById" | "name" | "subjectLine" | "status" | "scheduledAt" | "startedAt" | "completedAt" | "createdAt" | "updatedAt" | "emailTemplateId", ExtArgs["result"]["campaign"]>
+export type CampaignOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "createdById" | "name" | "subjectLine" | "status" | "scheduledAt" | "startedAt" | "completedAt" | "mailboxId" | "createdAt" | "updatedAt" | "emailTemplateId", ExtArgs["result"]["campaign"]>
 export type CampaignInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   emailTemplate?: boolean | Prisma.Campaign$emailTemplateArgs<ExtArgs>
+  mailbox?: boolean | Prisma.Campaign$mailboxArgs<ExtArgs>
   recipients?: boolean | Prisma.Campaign$recipientsArgs<ExtArgs>
+  selectedLists?: boolean | Prisma.Campaign$selectedListsArgs<ExtArgs>
+  outbox?: boolean | Prisma.Campaign$outboxArgs<ExtArgs>
   _count?: boolean | Prisma.CampaignCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type CampaignIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   emailTemplate?: boolean | Prisma.Campaign$emailTemplateArgs<ExtArgs>
+  mailbox?: boolean | Prisma.Campaign$mailboxArgs<ExtArgs>
 }
 export type CampaignIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   emailTemplate?: boolean | Prisma.Campaign$emailTemplateArgs<ExtArgs>
+  mailbox?: boolean | Prisma.Campaign$mailboxArgs<ExtArgs>
 }
 
 export type $CampaignPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1029,7 +1514,10 @@ export type $CampaignPayload<ExtArgs extends runtime.Types.Extensions.InternalAr
   objects: {
     organization: Prisma.$OrganizationPayload<ExtArgs>
     emailTemplate: Prisma.$EmailTemplatePayload<ExtArgs> | null
+    mailbox: Prisma.$MailboxPayload<ExtArgs> | null
     recipients: Prisma.$CampaignRecipientPayload<ExtArgs>[]
+    selectedLists: Prisma.$CampaignListSelectionPayload<ExtArgs>[]
+    outbox: Prisma.$CampaignOutboxPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1041,6 +1529,7 @@ export type $CampaignPayload<ExtArgs extends runtime.Types.Extensions.InternalAr
     scheduledAt: Date | null
     startedAt: Date | null
     completedAt: Date | null
+    mailboxId: string | null
     createdAt: Date
     updatedAt: Date
     emailTemplateId: string | null
@@ -1440,7 +1929,10 @@ export interface Prisma__CampaignClient<T, Null = never, ExtArgs extends runtime
   readonly [Symbol.toStringTag]: "PrismaPromise"
   organization<T extends Prisma.OrganizationDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.OrganizationDefaultArgs<ExtArgs>>): Prisma.Prisma__OrganizationClient<runtime.Types.Result.GetResult<Prisma.$OrganizationPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   emailTemplate<T extends Prisma.Campaign$emailTemplateArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Campaign$emailTemplateArgs<ExtArgs>>): Prisma.Prisma__EmailTemplateClient<runtime.Types.Result.GetResult<Prisma.$EmailTemplatePayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  mailbox<T extends Prisma.Campaign$mailboxArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Campaign$mailboxArgs<ExtArgs>>): Prisma.Prisma__MailboxClient<runtime.Types.Result.GetResult<Prisma.$MailboxPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   recipients<T extends Prisma.Campaign$recipientsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Campaign$recipientsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$CampaignRecipientPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  selectedLists<T extends Prisma.Campaign$selectedListsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Campaign$selectedListsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$CampaignListSelectionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  outbox<T extends Prisma.Campaign$outboxArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Campaign$outboxArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$CampaignOutboxPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1479,6 +1971,7 @@ export interface CampaignFieldRefs {
   readonly scheduledAt: Prisma.FieldRef<"Campaign", 'DateTime'>
   readonly startedAt: Prisma.FieldRef<"Campaign", 'DateTime'>
   readonly completedAt: Prisma.FieldRef<"Campaign", 'DateTime'>
+  readonly mailboxId: Prisma.FieldRef<"Campaign", 'String'>
   readonly createdAt: Prisma.FieldRef<"Campaign", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"Campaign", 'DateTime'>
   readonly emailTemplateId: Prisma.FieldRef<"Campaign", 'String'>
@@ -1902,6 +2395,25 @@ export type Campaign$emailTemplateArgs<ExtArgs extends runtime.Types.Extensions.
 }
 
 /**
+ * Campaign.mailbox
+ */
+export type Campaign$mailboxArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the Mailbox
+   */
+  select?: Prisma.MailboxSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the Mailbox
+   */
+  omit?: Prisma.MailboxOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MailboxInclude<ExtArgs> | null
+  where?: Prisma.MailboxWhereInput
+}
+
+/**
  * Campaign.recipients
  */
 export type Campaign$recipientsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1923,6 +2435,54 @@ export type Campaign$recipientsArgs<ExtArgs extends runtime.Types.Extensions.Int
   take?: number
   skip?: number
   distinct?: Prisma.CampaignRecipientScalarFieldEnum | Prisma.CampaignRecipientScalarFieldEnum[]
+}
+
+/**
+ * Campaign.selectedLists
+ */
+export type Campaign$selectedListsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the CampaignListSelection
+   */
+  select?: Prisma.CampaignListSelectionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the CampaignListSelection
+   */
+  omit?: Prisma.CampaignListSelectionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.CampaignListSelectionInclude<ExtArgs> | null
+  where?: Prisma.CampaignListSelectionWhereInput
+  orderBy?: Prisma.CampaignListSelectionOrderByWithRelationInput | Prisma.CampaignListSelectionOrderByWithRelationInput[]
+  cursor?: Prisma.CampaignListSelectionWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.CampaignListSelectionScalarFieldEnum | Prisma.CampaignListSelectionScalarFieldEnum[]
+}
+
+/**
+ * Campaign.outbox
+ */
+export type Campaign$outboxArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the CampaignOutbox
+   */
+  select?: Prisma.CampaignOutboxSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the CampaignOutbox
+   */
+  omit?: Prisma.CampaignOutboxOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.CampaignOutboxInclude<ExtArgs> | null
+  where?: Prisma.CampaignOutboxWhereInput
+  orderBy?: Prisma.CampaignOutboxOrderByWithRelationInput | Prisma.CampaignOutboxOrderByWithRelationInput[]
+  cursor?: Prisma.CampaignOutboxWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.CampaignOutboxScalarFieldEnum | Prisma.CampaignOutboxScalarFieldEnum[]
 }
 
 /**

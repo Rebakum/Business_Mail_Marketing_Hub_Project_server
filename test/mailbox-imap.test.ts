@@ -16,6 +16,22 @@ const source = Buffer.from(
     "Content-Type: text/html; charset=utf-8\r\n\r\n" +
     "<p>Hello <script>alert('unsafe')</script>mailbox</p>",
 );
+const attachmentSource = Buffer.from(
+    "From: Sender <sender@example.invalid>\r\n" +
+    "To: Recipient <recipient@example.invalid>\r\n" +
+    "Subject: Attachment test\r\n" +
+    "MIME-Version: 1.0\r\n" +
+    "Content-Type: multipart/mixed; boundary=\"mail-boundary\"\r\n\r\n" +
+    "--mail-boundary\r\n" +
+    "Content-Type: text/plain; charset=utf-8\r\n\r\n" +
+    "An attached document.\r\n" +
+    "--mail-boundary\r\n" +
+    "Content-Type: application/pdf; name=\"../../report.pdf\"\r\n" +
+    "Content-Disposition: attachment; filename=\"../../report.pdf\"\r\n" +
+    "Content-Transfer-Encoding: base64\r\n\r\n" +
+    "JVBERi10ZXN0LWRhdGE=\r\n" +
+    "--mail-boundary--",
+);
 
 function createFixture(options: {
     uids?: number[];
@@ -24,16 +40,31 @@ function createFixture(options: {
     host?: string;
     resolvedAddresses?: string[];
     connectError?: unknown;
+    source?: Buffer;
+    trash?: boolean;
+    moveError?: unknown;
+    moveResult?: boolean;
+    folders?: string[];
 } = {}) {
     const calls: {
         scopedIds: Array<[string, string]>;
         fetchedUids: number[];
+        openedFolders: string[];
+        flagsAdded: Array<[string, string[]]>;
+        flagsRemoved: Array<[string, string[]]>;
+        moves: Array<[string, string]>;
+        deletes: string[];
         clientOptions?: ImapFlowOptions;
         closed: number;
         loggedOut: number;
     } = {
         scopedIds: [],
         fetchedUids: [],
+        openedFolders: [],
+        flagsAdded: [],
+        flagsRemoved: [],
+        moves: [],
+        deletes: [],
         closed: 0,
         loggedOut: 0,
     };
@@ -64,9 +95,14 @@ function createFixture(options: {
             calls.closed += 1;
         },
         async list() {
-            return [{ path: "INBOX", delimiter: "/", specialUse: "\\Inbox" }];
+            return [
+                { path: "INBOX", delimiter: "/", specialUse: "\\Inbox" },
+                ...(options.trash ? [{ path: "Deleted Items", delimiter: "/", specialUse: "\\Trash" }] : []),
+                ...(options.folders ?? []).map((path) => ({ path, delimiter: "/", specialUse: undefined })),
+            ];
         },
-        async mailboxOpen() {
+        async mailboxOpen(folder: string) {
+            calls.openedFolders.push(folder);
             return { uidValidity: options.uidValidity ?? 10n, exists: options.uids?.length ?? 0 };
         },
         async search() {
@@ -78,11 +114,28 @@ function createFixture(options: {
             if (!(options.uids ?? []).includes(uid)) return false;
             return {
                 uid,
-                source,
+                source: options.source ?? source,
                 flags: new Set<string>(),
                 internalDate: new Date("2026-11-10T10:00:00.000Z"),
                 envelope: {},
             };
+        },
+        async messageFlagsAdd(uid: string, flags: string[]) {
+            calls.flagsAdded.push([uid, flags]);
+            return true;
+        },
+        async messageFlagsRemove(uid: string, flags: string[]) {
+            calls.flagsRemoved.push([uid, flags]);
+            return true;
+        },
+        async messageMove(uid: string, destination: string) {
+            calls.moves.push([uid, destination]);
+            if (options.moveError) throw options.moveError;
+            return options.moveResult ?? true;
+        },
+        async messageDelete(uid: string) {
+            calls.deletes.push(uid);
+            return true;
         },
     } as unknown as ImapFlow;
 
@@ -242,5 +295,179 @@ test("empty folders return no messages and unsupported folders are rejected", as
     await assert.rejects(
         () => service.listMessages(organizationId, mailboxId, "Unknown", 25),
         (error: unknown) => error instanceof AppError && error.statusCode === 404,
+    );
+});
+
+test("read and unread operations update the selected folder through IMAP flags", async () => {
+    const { service, calls } = createFixture({ uids: [7], folders: ["Archive/2026"] });
+
+    assert.deepEqual(
+        await service.setMessageRead(organizationId, mailboxId, "Archive/2026", 7, true),
+        { uid: 7, unread: false },
+    );
+    assert.deepEqual(
+        await service.setMessageRead(organizationId, mailboxId, "Archive/2026", 7, false),
+        { uid: 7, unread: true },
+    );
+    assert.deepEqual(calls.flagsAdded, [["7", ["\\Seen"]]]);
+    assert.deepEqual(calls.flagsRemoved, [["7", ["\\Seen"]]]);
+    assert.deepEqual(calls.openedFolders, ["Archive/2026", "Archive/2026"]);
+});
+
+test("delete moves to Trash, permanently deletes only when Trash is absent, and never falls back on move failure", async () => {
+    const withTrash = createFixture({ uids: [7], trash: true });
+    assert.deepEqual(
+        await withTrash.service.deleteMessage(organizationId, mailboxId, "INBOX", 7),
+        { uid: 7, action: "moved-to-trash", folder: "Deleted Items" },
+    );
+    assert.deepEqual(withTrash.calls.moves, [["7", "Deleted Items"]]);
+    assert.deepEqual(withTrash.calls.deletes, []);
+
+    const withoutTrash = createFixture({ uids: [7] });
+    assert.deepEqual(
+        await withoutTrash.service.deleteMessage(organizationId, mailboxId, "INBOX", 7),
+        { uid: 7, action: "deleted", folder: "INBOX" },
+    );
+    assert.deepEqual(withoutTrash.calls.deletes, ["7"]);
+
+    const unsupportedMove = createFixture({
+        uids: [7],
+        trash: true,
+        moveError: Object.assign(new Error("unsupported command"), { code: "NOTSUPPORTED" }),
+    });
+    await assert.rejects(
+        () => unsupportedMove.service.deleteMessage(organizationId, mailboxId, "INBOX", 7),
+        (error: unknown) => error instanceof AppError &&
+            error.statusCode === 501 &&
+            /does not support moving messages to Trash/i.test(error.message),
+    );
+    assert.deepEqual(unsupportedMove.calls.deletes, []);
+
+    const failedMove = createFixture({
+        uids: [7],
+        trash: true,
+        moveError: new Error("provider details must not leak"),
+    });
+    await assert.rejects(
+        () => failedMove.service.deleteMessage(organizationId, mailboxId, "INBOX", 7),
+        (error: unknown) => error instanceof AppError &&
+            error.statusCode === 502 &&
+            !error.message.includes("provider details"),
+    );
+    assert.deepEqual(failedMove.calls.deletes, []);
+
+    const falseMove = createFixture({ uids: [7], trash: true, moveResult: false });
+    await assert.rejects(
+        () => falseMove.service.deleteMessage(organizationId, mailboxId, "INBOX", 7),
+        (error: unknown) => error instanceof AppError &&
+            error.statusCode === 501 &&
+            /did not move the message to Trash/i.test(error.message),
+    );
+    assert.deepEqual(falseMove.calls.deletes, []);
+});
+
+test("explicit message move reports unsupported IMAP operations clearly", async () => {
+    const { service } = createFixture({
+        uids: [7],
+        moveError: Object.assign(new Error("unsupported command"), { code: "NOTSUPPORTED" }),
+        folders: ["Archive"],
+    });
+
+    await assert.rejects(
+        () => service.moveMessage(organizationId, mailboxId, "INBOX", 7, "Archive"),
+        (error: unknown) => error instanceof AppError &&
+            error.statusCode === 501 &&
+            /does not support/i.test(error.message),
+    );
+});
+
+test("attachment metadata is sanitized and bytes are served from the selected IMAP message", async () => {
+    const { service, calls } = createFixture({ uids: [7], source: attachmentSource });
+
+    const message = await service.getMessage(organizationId, mailboxId, "INBOX", 7);
+    assert.equal(message.attachments.length, 1);
+    assert.equal(message.attachments[0].filename, "report.pdf");
+    assert.equal(message.attachments[0].contentType, "application/pdf");
+    assert.equal(message.attachments[0].size, Buffer.from("%PDF-test-data").length);
+
+    const attachment = await service.getMessageAttachment(organizationId, mailboxId, "INBOX", 7, 0);
+    assert.equal(attachment.filename, "report.pdf");
+    assert.deepEqual(attachment.content, Buffer.from("%PDF-test-data"));
+    assert.deepEqual(calls.scopedIds, [
+        [organizationId, mailboxId],
+        [organizationId, mailboxId],
+    ]);
+});
+
+test("inline attachment metadata exposes a normalized CID and inline disposition", async () => {
+    const inlineSource = Buffer.from(
+        "From: Sender <sender@example.invalid>\r\n" +
+        "To: Recipient <recipient@example.invalid>\r\n" +
+        "Subject: Inline image\r\n" +
+        "MIME-Version: 1.0\r\n" +
+        "Content-Type: multipart/related; boundary=\"inline-boundary\"\r\n\r\n" +
+        "--inline-boundary\r\nContent-Type: text/html\r\n\r\n" +
+        "<img src=\"cid:logo@example.invalid\">\r\n" +
+        "--inline-boundary\r\n" +
+        "Content-Type: image/png; name=\"logo.png\"\r\n" +
+        "Content-Disposition: inline; filename=\"logo.png\"\r\n" +
+        "Content-ID: <logo@example.invalid>\r\n" +
+        "Content-Transfer-Encoding: base64\r\n\r\n" +
+        "iVBORw0KGgo=\r\n--inline-boundary--",
+    );
+    const { service } = createFixture({ uids: [7], source: inlineSource });
+
+    const message = await service.getMessage(organizationId, mailboxId, "INBOX", 7);
+    assert.equal(message.attachments[0].contentId, "logo@example.invalid");
+    assert.equal(message.attachments[0].contentDisposition, "inline");
+    const attachment = await service.getMessageAttachment(organizationId, mailboxId, "INBOX", 7, 0);
+    assert.equal(attachment.contentId, "logo@example.invalid");
+    assert.equal(attachment.contentDisposition, "inline");
+});
+
+test("incoming attachment at the 5 MiB limit is parseable and downloadable beyond the old 2 MiB cap", async () => {
+    const content = Buffer.alloc(5 * 1024 * 1024);
+    content.write("%PDF-1.7\n");
+    const largeAttachmentSource = Buffer.from(
+        "From: Sender <sender@example.invalid>\r\n" +
+        "To: Recipient <recipient@example.invalid>\r\n" +
+        "Subject: Large attachment\r\n" +
+        "MIME-Version: 1.0\r\n" +
+        "Content-Type: multipart/mixed; boundary=\"large-boundary\"\r\n\r\n" +
+        "--large-boundary\r\nContent-Type: text/plain\r\n\r\nLarge document.\r\n" +
+        "--large-boundary\r\n" +
+        "Content-Type: application/pdf; name=\"large.pdf\"\r\n" +
+        "Content-Disposition: attachment; filename=\"large.pdf\"\r\n" +
+        "Content-Transfer-Encoding: base64\r\n\r\n" +
+        `${content.toString("base64")}\r\n--large-boundary--`,
+    );
+    const { service } = createFixture({ uids: [7], source: largeAttachmentSource });
+
+    const message = await service.getMessage(organizationId, mailboxId, "INBOX", 7);
+    assert.equal(message.attachments[0].size, content.length);
+    const attachment = await service.getMessageAttachment(organizationId, mailboxId, "INBOX", 7, 0);
+    assert.equal(attachment.content.length, content.length);
+    assert.deepEqual(attachment.content.subarray(0, 9), content.subarray(0, 9));
+});
+
+test("incoming attachments above the supported per-file limit are rejected on download", async () => {
+    const content = Buffer.alloc(5 * 1024 * 1024 + 1);
+    content.write("%PDF-1.7\n");
+    const largeAttachmentSource = Buffer.from(
+        "From: Sender <sender@example.invalid>\r\n" +
+        "To: Recipient <recipient@example.invalid>\r\n" +
+        "Subject: Oversized attachment\r\n" +
+        "MIME-Version: 1.0\r\n" +
+        "Content-Type: multipart/mixed; boundary=\"large-boundary\"\r\n\r\n" +
+        "--large-boundary\r\nContent-Type: application/pdf; name=\"large.pdf\"\r\n" +
+        "Content-Disposition: attachment; filename=\"large.pdf\"\r\n" +
+        "Content-Transfer-Encoding: base64\r\n\r\n" +
+        `${content.toString("base64")}\r\n--large-boundary--`,
+    );
+    const { service } = createFixture({ uids: [7], source: largeAttachmentSource });
+
+    await assert.rejects(
+        () => service.getMessageAttachment(organizationId, mailboxId, "INBOX", 7, 0),
+        (error: unknown) => error instanceof AppError && error.statusCode === 413,
     );
 });

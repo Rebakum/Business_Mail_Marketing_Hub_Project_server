@@ -1,0 +1,42 @@
+model ContactList {
+    id             String   @id @default(uuid())
+    organizationId String
+    name           String
+    createdAt      DateTime @default(now())
+    updatedAt      DateTime @updatedAt
+
+    organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+    members      ContactListMember[]
+    campaigns    CampaignListSelection[]
+
+    @@unique([organizationId, name])
+    @@index([organizationId, createdAt])
+    @@map("contact_list")
+}
+
+model ContactListMember {
+    id        String   @id @default(uuid())
+    listId    String
+    contactId String
+    createdAt DateTime @default(now())
+
+    list    ContactList @relation(fields: [listId], references: [id], onDelete: Cascade)
+    contact Contact     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+    @@unique([listId, contactId])
+    @@index([contactId])
+    @@map("contact_list_member")
+}
+
+model CampaignListSelection {
+    id         String   @id @default(uuid())
+    campaignId String
+    listId     String
+    createdAt  DateTime @default(now())
+
+    campaign Campaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+    list     ContactList @relation(fields: [listId], references: [id], onDelete: Cascade)
+
+    @@unique([campaignId, listId])
+    @@map("campaign_list_selection")
+}
