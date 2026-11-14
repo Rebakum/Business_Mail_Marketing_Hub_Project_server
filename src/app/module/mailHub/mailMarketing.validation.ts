@@ -61,10 +61,13 @@ export const emailTemplateUpdateSchema = emailTemplateFieldsSchema.partial().str
 
 const campaignFieldsSchema = z.object({
     name: z.string().trim().min(1).max(160),
-    subjectLine: z.string().trim().min(1).max(998).refine((value) => !/[\r\n]/.test(value)),
-    templateId: uuid,
-    mailboxId: uuid,
-    listIds: z.array(uuid).min(1).max(100),
+    subjectLine: z.string().trim().max(998).refine((value) => !/[\r\n]/.test(value)).optional(),
+    templateId: uuid.optional(),
+    mailboxId: uuid.nullable().optional(),
+    listIds: z.array(uuid).max(100).default([]),
+    bodyHtml: z.string().max(1024 * 1024).optional(),
+    bodyText: z.string().max(1024 * 1024).optional(),
+    scheduledAt: z.coerce.date().nullable().optional(),
 }).strict();
 
 export const campaignInputSchema = campaignFieldsSchema.refine(
@@ -83,6 +86,20 @@ export const campaignUpdateSchema = campaignFieldsSchema.partial().strict().refi
 export const campaignQueueSchema = z.object({
     scheduledAt: z.coerce.date().optional(),
 }).strict();
+
+export const campaignCancelSchema = z.object({}).strict();
+
+export const campaignTestEmailSchema = z.object({
+    to: email,
+}).strict();
+
+export const campaignRecipientsQuerySchema = z.object({
+    status: z.enum(["queued", "submitted", "failed", "skipped"]).optional(),
+    cursor: z.string().min(1).max(2048).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+}).strict();
+
+export const retryFailedCampaignSchema = z.object({}).strict();
 
 export const campaignListQuerySchema = z.object({
     page: z.coerce.number().int().min(1).default(1),

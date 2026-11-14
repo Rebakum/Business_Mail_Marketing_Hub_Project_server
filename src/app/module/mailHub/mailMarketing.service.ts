@@ -2,6 +2,8 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { parse as parseCsv } from "csv-parse/sync";
 import sanitizeHtml from "sanitize-html";
 import status from "http-status";
+import { Prisma } from "../../../../prisma/generated/prisma/client";
+import { envVars } from "@/app/config/env";
 import { AppError } from "@/app/errorHelpers/AppError";
 import { prisma } from "@/app/lib/prisma";
 import type {
@@ -166,82 +168,126 @@ export async function archiveContact(organizationId: string, contactId: string):
     if (result.count === 0) throw appError(status.NOT_FOUND, "Contact not found.");
 }
 
-export async function importContacts(organizationId: string, csv: string) {
-    await requireOrganization(organizationId);
+interface ParsedContactImport {
+    email: string;
+    name: string | null;
+    company: string | null;
+    jobTitle: string | null;
+    marketingConsent: boolean;
+    consentSource: string | null;
+}
+
+export function parseContactsCsv(csv: string): {
+    contacts: ParsedContactImport[];
+    duplicates: number;
+    invalidRows: number[];
+} {
     let rows: Array<Record<string, string>>;
+    let headerIssue: string | null = null;
     try {
         rows = parseCsv(csv, {
             bom: true,
-            columns: (headers: string[]) => headers.map((header) => header.trim().toLowerCase()),
+            columns: (sourceHeaders: string[]) => {
+                const aliases: Record<string, string> = {
+                    firstname: "name",
+                    first_name: "name",
+                    job_title: "jobtitle",
+                    marketing_consent: "marketingconsent",
+                    consent_source: "consentsource",
+                };
+                const allowed = new Set([
+                    "email",
+                    "name",
+                    "company",
+                    "jobtitle",
+                    "marketingconsent",
+                    "consentsource",
+                ]);
+                const headers = sourceHeaders.map((header) => {
+                    const normalized = header.trim().toLowerCase().replace(/[\s-]+/g, "_");
+                    return aliases[normalized] ?? normalized;
+                });
+                if (!headers.includes("email")) {
+                    headerIssue = "CSV must include an email column.";
+                    throw new Error("Invalid CSV headers.");
+                }
+                if (headers.some((header) => !allowed.has(header))) {
+                    headerIssue = "CSV contains an unsupported column.";
+                    throw new Error("Invalid CSV headers.");
+                }
+                if (new Set(headers).size !== headers.length) {
+                    headerIssue = "CSV contains duplicate columns.";
+                    throw new Error("Invalid CSV headers.");
+                }
+                return headers;
+            },
             skip_empty_lines: true,
             trim: true,
             max_record_size: 16 * 1024,
         }) as Array<Record<string, string>>;
     } catch {
-        throw appError(status.BAD_REQUEST, "CSV could not be parsed.");
+        throw appError(status.BAD_REQUEST, headerIssue ?? "CSV could not be parsed.");
     }
     if (rows.length === 0 || rows.length > 10_000) {
         throw appError(status.BAD_REQUEST, "CSV must contain between 1 and 10,000 contact rows.");
     }
     const seen = new Set<string>();
-    let duplicateRows = 0;
-    const valid: Array<{
-        organizationId: string;
-        email: string;
-        name: string | null;
-        company: string | null;
-        jobTitle: string | null;
-        source: string;
-        status: "ACTIVE" | "SUPPRESSED";
-        marketingConsentAt: Date | null;
-        consentSource: string | null;
-    }> = [];
+    let duplicates = 0;
+    const contacts: ParsedContactImport[] = [];
     const invalidRows: number[] = [];
     rows.forEach((row, index) => {
         const address = row.email?.trim().toLowerCase() ?? "";
         const normalizedConsent = row.marketingconsent?.trim().toLowerCase() ?? "";
         const hasConsent = ["true", "yes", "1"].includes(normalizedConsent);
         const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) && address.length <= 320;
-        const consentSource = row.consentsource?.trim() || (hasConsent ? "csv-import" : null);
         if (!validEmail || (normalizedConsent && !["true", "yes", "1", "false", "no", "0"].includes(normalizedConsent))) {
             invalidRows.push(index + 2);
             return;
         }
         if (seen.has(address)) {
-            duplicateRows += 1;
+            duplicates += 1;
             return;
         }
         seen.add(address);
-        valid.push({
-            organizationId,
+        contacts.push({
             email: address,
-            name: row.name?.slice(0, 160) || null,
+            name: (row.name ?? row.firstname)?.slice(0, 160) || null,
             company: row.company?.slice(0, 160) || null,
             jobTitle: row.jobtitle?.slice(0, 160) || null,
-            source: "csv-import",
-            status: "ACTIVE",
-            marketingConsentAt: hasConsent ? new Date() : null,
-            consentSource: hasConsent ? consentSource : null,
+            marketingConsent: hasConsent,
+            consentSource: hasConsent ? row.consentsource?.trim() || "csv-import" : null,
         });
     });
-    if (invalidRows.length) {
-        throw appError(status.BAD_REQUEST, `CSV contains invalid rows: ${invalidRows.slice(0, 20).join(", ")}${invalidRows.length > 20 ? "…" : ""}`);
-    }
+    return { contacts, duplicates, invalidRows };
+}
+
+export async function importContacts(organizationId: string, csv: string) {
+    await requireOrganization(organizationId);
+    const parsed = parseContactsCsv(csv);
     const suppressedAddresses = new Set((await databaseOperation(() => prisma.suppression.findMany({
-        where: { organizationId, email: { in: valid.map((contact) => contact.email) } },
+        where: { organizationId, email: { in: parsed.contacts.map((contact) => contact.email) } },
         select: { email: true },
     }))).map((suppression) => suppression.email));
-    for (const contact of valid) {
-        if (suppressedAddresses.has(contact.email)) contact.status = "SUPPRESSED";
-    }
+    const importedAt = new Date();
     const created = await databaseOperation(() => prisma.contact.createMany({
-        data: valid,
+        data: parsed.contacts.map((contact) => ({
+            organizationId,
+            email: contact.email,
+            name: contact.name,
+            company: contact.company,
+            jobTitle: contact.jobTitle,
+            source: "csv-import",
+            status: suppressedAddresses.has(contact.email) ? "SUPPRESSED" : "ACTIVE",
+            marketingConsentAt: contact.marketingConsent ? importedAt : null,
+            consentSource: contact.consentSource,
+        })),
         skipDuplicates: true,
     }));
     return {
         created: created.count,
-        duplicates: duplicateRows + valid.length - created.count,
-        invalid: 0,
+        duplicates: parsed.duplicates + parsed.contacts.length - created.count,
+        invalid: parsed.invalidRows.length,
+        invalidRows: parsed.invalidRows.slice(0, 100),
     };
 }
 
@@ -350,15 +396,140 @@ export async function removeContactFromList(organizationId: string, listId: stri
     if (result.count === 0) throw appError(status.NOT_FOUND, "Contact list membership not found.");
 }
 
-function sanitizeTemplateHtml(value: string): string {
+export function sanitizeMarketingTemplateHtml(value: string): string {
     return sanitizeHtml(value, {
-        allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img"]),
+        allowedTags: [
+            "p", "br", "strong", "em", "u", "ul", "ol", "li", "blockquote",
+            "a", "img", "h1", "h2", "h3",
+        ],
         allowedAttributes: {
-            ...sanitizeHtml.defaults.allowedAttributes,
+            a: ["href", "rel"],
             img: ["src", "alt", "width", "height"],
         },
-        allowedSchemes: ["http", "https", "mailto"],
+        allowedSchemes: ["https"],
+        allowedSchemesByTag: {
+            a: ["https"],
+            img: ["https"],
+        },
+        transformTags: {
+            a: sanitizeHtml.simpleTransform("a", { rel: "noopener noreferrer" }, true),
+        },
     });
+}
+
+export function generateCampaignPlainText(sanitizedHtml: string): string {
+    const withLineBreaks = sanitizedHtml
+        .replace(/<\s*br\s*\/?>/gi, "\n")
+        .replace(/<\/\s*(p|li|blockquote|h[1-3])\s*>/gi, "\n");
+    return sanitizeHtml(withLineBreaks, { allowedTags: [], allowedAttributes: {} })
+        .replace(/&nbsp;|&#160;/gi, " ")
+        .replace(/[ \t]+\n/g, "\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
+
+export function assertCampaignQueueRequirements(input: {
+    mailboxId: string | null;
+    listCount: number;
+    subjectLine: string | null;
+    bodyHtml: string | null;
+}): void {
+    if (!input.mailboxId) throw appError(status.CONFLICT, "Campaign needs a sender mailbox.");
+    if (input.listCount < 1) throw appError(status.CONFLICT, "Campaign needs at least one contact list.");
+    if (!input.subjectLine?.trim()) throw appError(status.CONFLICT, "Campaign needs a subject.");
+    if (!input.bodyHtml?.trim()) throw appError(status.CONFLICT, "Campaign needs an email body.");
+}
+
+export function campaignOrganizationScope(organizationId: string, campaignId: string) {
+    return { id: campaignId, organizationId };
+}
+
+function campaignHtmlContent(bodyHtml: string, bodyText?: string) {
+    if (Buffer.byteLength(bodyHtml, "utf8") > 1024 * 1024) {
+        throw appError(status.BAD_REQUEST, "Campaign email body must be no larger than 1 MB.");
+    }
+    const sanitizedHtml = sanitizeMarketingTemplateHtml(bodyHtml);
+    return {
+        bodyHtml: sanitizedHtml,
+        bodyText: bodyText === undefined
+            ? generateCampaignPlainText(sanitizedHtml)
+            : bodyText,
+    };
+}
+
+export interface MarketingTemplateVariables {
+    firstName?: string | null;
+    email?: string | null;
+    company?: string | null;
+}
+
+export function renderMarketingTemplate(
+    content: string,
+    variables: MarketingTemplateVariables,
+    html = false,
+): string {
+    const values: Record<string, string> = {
+        firstName: variables.firstName?.trim() ?? "",
+        email: variables.email?.trim() ?? "",
+        company: variables.company?.trim() ?? "",
+    };
+    return content.replace(/\{\{\s*([A-Za-z][A-Za-z0-9]*)\s*\}\}/g, (_match, variable: string) => {
+        const value = values[variable] ?? "";
+        return html
+            ? value.replace(/[&<>"']/g, (character) => ({
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                "\"": "&quot;",
+                "'": "&#39;",
+            })[character]!)
+            : value;
+    });
+}
+
+function renderMarketingHtmlAsText(html: string): string {
+    return html
+        .replace(/<\s*br\s*\/?>/gi, "\n")
+        .replace(/<\/\s*(p|div|li|h[1-6])\s*>/gi, "\n")
+        .replace(/<[^>]*>/g, " ")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&amp;/gi, "&")
+        .replace(/&lt;/gi, "<")
+        .replace(/&gt;/gi, ">")
+        .replace(/&quot;/gi, "\"")
+        .replace(/&#39;/gi, "'")
+        .replace(/[ \t]+\n/g, "\n")
+        .trim();
+}
+
+export function renderCampaignEmail(
+    template: { subject: string; bodyHtml: string; bodyText: string | null },
+    subjectLine: string | null,
+    variables: MarketingTemplateVariables,
+    unsubscribeUrl: string,
+    options: { test?: boolean } = {},
+) {
+    const bodyHtml = renderMarketingTemplate(
+        sanitizeMarketingTemplateHtml(template.bodyHtml),
+        variables,
+        true,
+    );
+    const bodyText = template.bodyText
+        ? renderMarketingTemplate(template.bodyText, variables)
+        : renderMarketingHtmlAsText(bodyHtml);
+    const subject = renderMarketingTemplate(subjectLine ?? template.subject, variables)
+        .replace(/[\r\n]/g, " ");
+    const html = options.test
+        ? `${bodyHtml}<hr><p>This is a test email. <a href="${unsubscribeUrl}">Test unsubscribe link (inactive)</a></p>`
+        : `${bodyHtml}<hr><p>You received this email because you consented to marketing messages. <a href="${unsubscribeUrl}">Unsubscribe</a></p>`;
+    const text = options.test
+        ? `${bodyText}\n\nThis is a test email. The unsubscribe link is inactive: ${unsubscribeUrl}`
+        : `${bodyText}\n\nUnsubscribe: ${unsubscribeUrl}`;
+    return {
+        subject: options.test ? `[Test] ${subject}` : subject,
+        html,
+        text,
+    };
 }
 
 export async function listEmailTemplates(organizationId: string) {
@@ -372,7 +543,7 @@ export async function listEmailTemplates(organizationId: string) {
 export async function createEmailTemplate(organizationId: string, input: EmailTemplateInput) {
     await requireOrganization(organizationId);
     return databaseOperation(() => prisma.emailTemplate.create({
-        data: { organizationId, ...input, bodyHtml: sanitizeTemplateHtml(input.bodyHtml) },
+        data: { organizationId, ...input, bodyHtml: sanitizeMarketingTemplateHtml(input.bodyHtml) },
     }));
 }
 
@@ -386,7 +557,7 @@ export async function updateEmailTemplate(organizationId: string, templateId: st
         where: { id: templateId },
         data: {
             ...input,
-            ...(input.bodyHtml === undefined ? {} : { bodyHtml: sanitizeTemplateHtml(input.bodyHtml) }),
+            ...(input.bodyHtml === undefined ? {} : { bodyHtml: sanitizeMarketingTemplateHtml(input.bodyHtml) }),
         },
     }));
 }
@@ -398,61 +569,133 @@ export async function deleteEmailTemplate(organizationId: string, templateId: st
     if (result.count === 0) throw appError(status.NOT_FOUND, "Email template not found.");
 }
 
-async function validateCampaignReferences(organizationId: string, input: Pick<CampaignInput, "templateId" | "mailboxId" | "listIds">) {
-    const [template, mailbox, lists] = await databaseOperation(() => prisma.$transaction([
-        prisma.emailTemplate.findFirst({ where: { id: input.templateId, organizationId }, select: { id: true } }),
-        prisma.mailbox.findFirst({ where: { id: input.mailboxId, organizationId }, select: { id: true } }),
-        prisma.contactList.findMany({ where: { id: { in: input.listIds }, organizationId }, select: { id: true } }),
-    ]));
-    if (!template) throw appError(status.NOT_FOUND, "Email template not found in this organization.");
-    if (!mailbox) throw appError(status.NOT_FOUND, "Mailbox not found in this organization.");
+async function validateCampaignReferences(
+    organizationId: string,
+    input: Pick<CampaignInput, "templateId" | "mailboxId" | "listIds">,
+) {
+    const [template, mailbox, lists] = await databaseOperation(() => prisma.$transaction(async (transaction) => Promise.all([
+        input.templateId
+            ? transaction.emailTemplate.findFirst({ where: { id: input.templateId, organizationId }, select: { id: true } })
+            : null,
+        input.mailboxId
+            ? transaction.mailbox.findFirst({ where: { id: input.mailboxId, organizationId }, select: { id: true } })
+            : null,
+        transaction.contactList.findMany({ where: { id: { in: input.listIds }, organizationId }, select: { id: true } }),
+    ])));
+    if (input.templateId && !template) throw appError(status.NOT_FOUND, "Email template not found in this organization.");
+    if (input.mailboxId && !mailbox) throw appError(status.NOT_FOUND, "Mailbox not found in this organization.");
     if (lists.length !== input.listIds.length) throw appError(status.NOT_FOUND, "One or more contact lists were not found in this organization.");
 }
 
 export async function createCampaign(organizationId: string, createdById: string, input: CampaignInput) {
     await requireOrganization(organizationId);
     await validateCampaignReferences(organizationId, input);
-    return databaseOperation(() => prisma.campaign.create({
-        data: {
-            organizationId,
-            createdById,
-            name: input.name,
-            subjectLine: input.subjectLine,
-            emailTemplateId: input.templateId,
-            mailboxId: input.mailboxId,
-            selectedLists: { create: input.listIds.map((listId) => ({ listId })) },
-        },
-        include: {
-            emailTemplate: { select: { id: true, name: true, subject: true } },
-            mailbox: { select: { id: true, email: true } },
-            selectedLists: { include: { list: { select: { id: true, name: true } } } },
-        },
+    const body = input.bodyHtml === undefined
+        ? undefined
+        : campaignHtmlContent(input.bodyHtml, input.bodyText);
+    return databaseOperation(() => prisma.$transaction(async (transaction) => {
+        const template = body
+            ? await transaction.emailTemplate.create({
+                data: {
+                    organizationId,
+                    name: input.name,
+                    subject: input.subjectLine ?? "",
+                    ...body,
+                },
+                select: { id: true },
+            })
+            : null;
+        return transaction.campaign.create({
+            data: {
+                organizationId,
+                createdById,
+                name: input.name,
+                subjectLine: input.subjectLine ?? null,
+                emailTemplateId: template?.id ?? input.templateId ?? null,
+                mailboxId: input.mailboxId ?? null,
+                scheduledAt: input.scheduledAt,
+                selectedLists: { create: input.listIds.map((listId) => ({ listId })) },
+            },
+            include: {
+                emailTemplate: { select: { id: true, name: true, subject: true } },
+                mailbox: { select: { id: true, email: true } },
+                selectedLists: { include: { list: { select: { id: true, name: true } } } },
+            },
+        });
     }));
 }
 
 export async function updateCampaign(organizationId: string, campaignId: string, input: CampaignUpdateInput) {
     const campaign = await databaseOperation(() => prisma.campaign.findFirst({
-        where: { id: campaignId, organizationId, status: "DRAFT" },
-        select: { id: true, emailTemplateId: true, mailboxId: true, selectedLists: { select: { listId: true } } },
+        where: { ...campaignOrganizationScope(organizationId, campaignId), status: "DRAFT" },
+        select: {
+            id: true,
+            name: true,
+            emailTemplateId: true,
+            emailTemplate: { select: { subject: true, bodyHtml: true, bodyText: true } },
+            mailboxId: true,
+            selectedLists: { select: { listId: true } },
+        },
     }));
     if (!campaign) throw appError(status.NOT_FOUND, "Draft campaign not found.");
     const merged = {
-        templateId: input.templateId ?? campaign.emailTemplateId,
-        mailboxId: input.mailboxId ?? campaign.mailboxId,
+        templateId: input.templateId ?? campaign.emailTemplateId ?? undefined,
+        mailboxId: input.mailboxId === undefined ? campaign.mailboxId : input.mailboxId,
         listIds: input.listIds ?? campaign.selectedLists.map((item) => item.listId),
     };
-    if (!merged.templateId || !merged.mailboxId || merged.listIds.length === 0) {
-        throw appError(status.BAD_REQUEST, "Campaign requires a mailbox, template, and at least one recipient list.");
-    }
-    await validateCampaignReferences(organizationId, merged as Pick<CampaignInput, "templateId" | "mailboxId" | "listIds">);
-    const { listIds, templateId, mailboxId, ...fields } = input;
+    await validateCampaignReferences(organizationId, merged);
+    const { listIds, templateId, mailboxId, bodyHtml, bodyText, ...fields } = input;
+    const content = bodyHtml === undefined && bodyText === undefined
+        ? undefined
+        : (() => {
+            const existingHtml = campaign.emailTemplate?.bodyHtml;
+            if (bodyHtml === undefined && !existingHtml) {
+                throw appError(status.BAD_REQUEST, "Campaign email body is required.");
+            }
+            return campaignHtmlContent(
+                bodyHtml ?? existingHtml!,
+                bodyText ?? (bodyHtml === undefined ? campaign.emailTemplate?.bodyText ?? undefined : undefined),
+            );
+        })();
     return databaseOperation(() => prisma.$transaction(async (transaction) => {
+        let emailTemplateId = templateId ?? undefined;
+        if (content) {
+            let canUpdateTemplate = false;
+            if (campaign.emailTemplateId) {
+                const references = await transaction.campaign.count({
+                    where: { emailTemplateId: campaign.emailTemplateId },
+                });
+                canUpdateTemplate = references === 1 && (templateId === undefined || templateId === campaign.emailTemplateId);
+            }
+            if (canUpdateTemplate && campaign.emailTemplateId) {
+                await transaction.emailTemplate.update({
+                    where: { id: campaign.emailTemplateId },
+                    data: {
+                        name: fields.name ?? campaign.name,
+                        subject: fields.subjectLine ?? campaign.emailTemplate?.subject ?? "",
+                        ...content,
+                    },
+                });
+                emailTemplateId = campaign.emailTemplateId;
+            } else {
+                const template = await transaction.emailTemplate.create({
+                    data: {
+                        organizationId,
+                        name: fields.name ?? campaign.name,
+                        subject: fields.subjectLine ?? campaign.emailTemplate?.subject ?? "",
+                        ...content,
+                    },
+                    select: { id: true },
+                });
+                emailTemplateId = template.id;
+            }
+        }
         const updated = await transaction.campaign.update({
             where: { id: campaignId },
             data: {
                 ...fields,
-                ...(templateId ? { emailTemplateId: templateId } : {}),
-                ...(mailboxId ? { mailboxId } : {}),
+                ...(emailTemplateId ? { emailTemplateId } : {}),
+                ...(mailboxId === undefined ? {} : { mailboxId }),
                 ...(listIds ? {
                     selectedLists: {
                         deleteMany: {},
@@ -533,6 +776,162 @@ export async function getCampaign(organizationId: string, campaignId: string) {
     };
 }
 
+export async function readDashboardMetric<T>(
+    sections: string[],
+    operation: () => Promise<T>,
+    fallback: T,
+    degradedMetrics: Set<string>,
+): Promise<T> {
+    try {
+        return await operation();
+    } catch {
+        sections.forEach((section) => degradedMetrics.add(section));
+        return fallback;
+    }
+}
+
+export async function getDashboardData(organizationId: string) {
+    await requireOrganization(organizationId);
+    const now = new Date();
+    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);
+    const historyStart = new Date(today.getTime() - 13 * 24 * 60 * 60 * 1000);
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const degradedMetrics = new Set<string>();
+    const [eligibleContacts, suppressedContacts, campaignsThisMonth, sendingCampaigns, submittedToday,
+        suppressionCounts, mailboxes, failedCount, activeCampaign, submittedByDay, failedByDay, settings] =
+        await Promise.all([
+            readDashboardMetric(["summary"], () => prisma.contact.count({
+                where: {
+                    organizationId,
+                    status: "ACTIVE",
+                    marketingConsentAt: { not: null },
+                    suppressions: { none: { organizationId } },
+                },
+            }), 0, degradedMetrics),
+            readDashboardMetric(["summary"], () => prisma.suppression.count({ where: { organizationId } }), 0, degradedMetrics),
+            readDashboardMetric(["summary"], () => prisma.campaign.count({ where: { organizationId, createdAt: { gte: monthStart } } }), 0, degradedMetrics),
+            readDashboardMetric(["summary"], () => prisma.campaign.count({ where: { organizationId, status: "RUNNING" } }), 0, degradedMetrics),
+            readDashboardMetric(["summary"], () => prisma.campaignRecipient.count({
+                where: {
+                    campaign: { organizationId },
+                    sentAt: { gte: today, lt: tomorrow },
+                    status: { in: ["SENT", "OPENED", "CLICKED", "REPLIED"] },
+                },
+            }), 0, degradedMetrics),
+            readDashboardMetric(["suppressionSummary"], () => prisma.suppression.groupBy({
+                by: ["reason"],
+                where: { organizationId },
+                _count: { _all: true },
+            }), [], degradedMetrics),
+            readDashboardMetric(["attentionItems", "mailboxHealth"], () => prisma.mailbox.findMany({
+                where: { organizationId },
+                orderBy: { createdAt: "asc" },
+                select: { id: true, email: true, connectionStatus: true, lastVerifiedAt: true },
+            }), [], degradedMetrics),
+            readDashboardMetric(["attentionItems"], () => prisma.campaignRecipient.count({
+                where: { campaign: { organizationId }, status: { in: ["FAILED", "BOUNCED"] } },
+            }), 0, degradedMetrics),
+            readDashboardMetric(["runningCampaign"], () => prisma.campaign.findFirst({
+                where: { organizationId, status: "RUNNING" },
+                orderBy: { startedAt: "asc" },
+                select: { id: true, name: true, mailbox: { select: { email: true } }, _count: { select: { recipients: true } } },
+            }), null, degradedMetrics),
+            readDashboardMetric(["sendingHistory"], () => prisma.$queryRaw<Array<{ date: Date; count: bigint }>>(Prisma.sql`
+                SELECT date_trunc('day', r."sentAt") AS date, COUNT(*) AS count
+                FROM "campaign_recipient" r
+                INNER JOIN "campaign" c ON c."id" = r."campaignId"
+                WHERE c."organizationId" = ${organizationId}
+                  AND r."sentAt" >= ${historyStart}
+                  AND r."status" IN ('SENT', 'OPENED', 'CLICKED', 'REPLIED')
+                GROUP BY 1
+            `), [], degradedMetrics),
+            readDashboardMetric(["sendingHistory"], () => prisma.$queryRaw<Array<{ date: Date; count: bigint }>>(Prisma.sql`
+                SELECT date_trunc('day', r."startedAt") AS date, COUNT(*) AS count
+                FROM "campaign_recipient" r
+                INNER JOIN "campaign" c ON c."id" = r."campaignId"
+                WHERE c."organizationId" = ${organizationId}
+                  AND r."startedAt" >= ${historyStart}
+                  AND r."status" IN ('FAILED', 'BOUNCED')
+                GROUP BY 1
+            `), [], degradedMetrics),
+            readDashboardMetric(["summary"], () => prisma.mailHubSettings.findUnique({
+                where: { organizationId },
+                select: { dailySendLimit: true, ratePerMinute: true },
+            }), null, degradedMetrics),
+        ]);
+    const submittedMap = new Map(submittedByDay.map((entry) => [entry.date.toISOString().slice(0, 10), Number(entry.count)]));
+    const failedMap = new Map(failedByDay.map((entry) => [entry.date.toISOString().slice(0, 10), Number(entry.count)]));
+    const sendingHistory = Array.from({ length: 14 }, (_, index) => {
+        const date = new Date(historyStart.getTime() + index * 24 * 60 * 60 * 1000);
+        const key = date.toISOString().slice(0, 10);
+        return { date: key, submitted: submittedMap.get(key) ?? 0, failed: failedMap.get(key) ?? 0 };
+    });
+    const campaignCounts = activeCampaign
+        ? await readDashboardMetric(["runningCampaign"], () => prisma.campaignRecipient.groupBy({
+            by: ["status"],
+            where: { campaignId: activeCampaign.id },
+            _count: { _all: true },
+        }), [], degradedMetrics)
+        : [];
+    const counts = Object.fromEntries(campaignCounts.map((entry) => [entry.status, entry._count._all]));
+    const attentionItems = [
+        ...(failedCount > 0 ? [{
+            id: "failed-emails",
+            type: "failed-emails" as const,
+            title: "Campaign deliveries failed",
+            description: `${failedCount} campaign emails failed delivery.`,
+            actionLabel: "Review campaigns",
+            href: "/mail-hub/campaigns",
+        }] : []),
+        ...mailboxes.filter((mailbox) => ["AUTH_FAILED", "ERROR", "DISCONNECTED"].includes(mailbox.connectionStatus)).map((mailbox) => ({
+            id: `mailbox-${mailbox.id}`,
+            type: "mailbox-login" as const,
+            title: "Mailbox connection needs attention",
+            description: `${mailbox.email} is not connected.`,
+            actionLabel: "Review mailbox",
+            href: "/mail-hub/email-accounts",
+        })),
+    ];
+    const suppressionByReason = new Map(suppressionCounts.map((item) => [item.reason, item._count._all]));
+    return {
+        degradedMetrics: [...degradedMetrics],
+        summary: {
+            unreadEmails: null,
+            eligibleContacts,
+            suppressedContacts,
+            campaignsThisMonth,
+            sendingCampaigns,
+            submittedToday,
+            providerDailyLimit: settings?.dailySendLimit ?? null,
+        },
+        sendingHistory,
+        runningCampaign: activeCampaign ? {
+            id: activeCampaign.id,
+            name: activeCampaign.name,
+            sender: activeCampaign.mailbox?.email ?? "No mailbox",
+            ratePerMinute: settings?.ratePerMinute ?? envVars.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? 60,
+            eligible: activeCampaign._count.recipients,
+            queued: (counts.PENDING ?? 0) + (counts.QUEUED ?? 0) + (counts.PROCESSING ?? 0) + (counts.RETRYING ?? 0),
+            submitted: (counts.SENT ?? 0) + (counts.OPENED ?? 0) + (counts.CLICKED ?? 0) + (counts.REPLIED ?? 0),
+            failed: (counts.FAILED ?? 0) + (counts.BOUNCED ?? 0),
+        } : null,
+        attentionItems,
+        mailboxHealth: mailboxes.map((mailbox) => ({
+            id: mailbox.id,
+            address: mailbox.email,
+            lastVerifiedAt: mailbox.lastVerifiedAt?.toISOString() ?? null,
+            unread: null,
+            status: mailbox.connectionStatus === "CONNECTED" ? "Connected" : mailbox.connectionStatus,
+        })),
+        suppressionSummary: {
+            unsubscribed: suppressionByReason.get("UNSUBSCRIBE") ?? 0,
+            bounced: suppressionByReason.get("BOUNCE") ?? 0,
+            invalid: 0,
+        },
+    };
+}
+
 export async function previewCampaign(organizationId: string, campaignId: string) {
     const campaign = await databaseOperation(() => prisma.campaign.findFirst({
         where: { id: campaignId, organizationId },
@@ -545,7 +944,7 @@ export async function previewCampaign(organizationId: string, campaignId: string
     if (!campaign.emailTemplate) throw appError(status.CONFLICT, "Campaign has no email template.");
     const listIds = campaign.selectedLists.map((item) => item.listId);
     const listMembership = { listMemberships: { some: { listId: { in: listIds } } } };
-    const [total, eligible] = await databaseOperation(() => prisma.$transaction([
+    const [total, eligible, sample] = await databaseOperation(() => prisma.$transaction([
         prisma.contact.count({
             where: { organizationId, ...listMembership, status: { not: "ARCHIVED" } },
         }),
@@ -558,15 +957,38 @@ export async function previewCampaign(organizationId: string, campaignId: string
                 suppressions: { none: { organizationId } },
             },
         }),
+        prisma.contact.findFirst({
+            where: {
+                organizationId,
+                ...listMembership,
+                status: "ACTIVE",
+                marketingConsentAt: { not: null },
+                suppressions: { none: { organizationId } },
+            },
+            orderBy: { email: "asc" },
+            select: { email: true, name: true, company: true },
+        }),
     ]));
+    const variables = {
+        email: sample?.email ?? "",
+        firstName: sample?.name?.trim().split(/\s+/)[0] ?? "",
+        company: sample?.company ?? "",
+    };
+    const bodyHtml = renderMarketingTemplate(
+        sanitizeMarketingTemplateHtml(campaign.emailTemplate.bodyHtml),
+        variables,
+        true,
+    );
+    const bodyText = campaign.emailTemplate.bodyText
+        ? renderMarketingTemplate(campaign.emailTemplate.bodyText, variables)
+        : sanitizeHtml(bodyHtml, { allowedTags: [], allowedAttributes: {} });
     return {
         id: campaign.id,
-        subject: campaign.subjectLine ?? campaign.emailTemplate.subject,
-        bodyHtml: sanitizeTemplateHtml(campaign.emailTemplate.bodyHtml),
-        bodyText: campaign.emailTemplate.bodyText ?? sanitizeHtml(campaign.emailTemplate.bodyHtml, {
-            allowedTags: [],
-            allowedAttributes: {},
-        }),
+        subject: renderMarketingTemplate(campaign.subjectLine ?? campaign.emailTemplate.subject, variables)
+            .replace(/[\r\n]/g, " "),
+        bodyHtml,
+        bodyText,
+        previewRecipient: sample?.email ?? null,
         eligibleRecipients: eligible,
         excludedRecipients: total - eligible,
         lists: listIds,
@@ -576,9 +998,22 @@ export async function previewCampaign(organizationId: string, campaignId: string
 export async function queueCampaign(organizationId: string, campaignId: string, scheduledAt?: Date) {
     const campaign = await databaseOperation(() => prisma.campaign.findFirst({
         where: { id: campaignId, organizationId, status: "DRAFT" },
-        select: { id: true, scheduledAt: true },
+        select: {
+            id: true,
+            scheduledAt: true,
+            mailboxId: true,
+            subjectLine: true,
+            emailTemplate: { select: { subject: true, bodyHtml: true } },
+            selectedLists: { select: { id: true } },
+        },
     }));
     if (!campaign) throw appError(status.CONFLICT, "Only draft campaigns can be queued.");
+    assertCampaignQueueRequirements({
+        mailboxId: campaign.mailboxId,
+        listCount: campaign.selectedLists.length,
+        subjectLine: campaign.subjectLine ?? campaign.emailTemplate?.subject ?? null,
+        bodyHtml: campaign.emailTemplate?.bodyHtml ?? null,
+    });
     const preview = await previewCampaign(organizationId, campaignId);
     if (preview.eligibleRecipients === 0) throw appError(status.CONFLICT, "Campaign has no eligible, consented recipients.");
     const schedule = scheduledAt ?? campaign.scheduledAt ?? undefined;
@@ -605,6 +1040,42 @@ export async function queueCampaign(organizationId: string, campaignId: string, 
             select: { id: true, name: true, status: true, scheduledAt: true },
         });
     }), "Campaign has already been queued.");
+}
+
+export async function cancelCampaign(organizationId: string, campaignId: string) {
+    return databaseOperation(() => prisma.$transaction(async (transaction) => {
+        const canceled = await transaction.campaign.updateMany({
+            where: {
+                id: campaignId,
+                organizationId,
+                status: { in: ["DRAFT", "SCHEDULED", "QUEUED", "RUNNING"] },
+            },
+            data: { status: "CANCELED", completedAt: new Date() },
+        });
+        if (canceled.count !== 1) {
+            const campaign = await transaction.campaign.findFirst({
+                where: { id: campaignId, organizationId },
+                select: { id: true },
+            });
+            if (!campaign) throw appError(status.NOT_FOUND, "Campaign not found.");
+            throw appError(status.CONFLICT, "Campaign can no longer be canceled.");
+        }
+        await transaction.campaignRecipient.updateMany({
+            where: {
+                campaignId,
+                status: { in: ["PENDING", "QUEUED", "PROCESSING", "RETRYING"] },
+            },
+            data: { status: "CANCELED", lastErrorCode: "CAMPAIGN_CANCELED" },
+        });
+        await transaction.campaignOutbox.updateMany({
+            where: { campaignId, status: { in: ["PENDING", "PROCESSING"] } },
+            data: { status: "PUBLISHED", lastErrorCode: "CAMPAIGN_CANCELED" },
+        });
+        return transaction.campaign.findFirstOrThrow({
+            where: { id: campaignId, organizationId },
+            select: { id: true, name: true, status: true, scheduledAt: true },
+        });
+    }), "Campaign could not be canceled.");
 }
 
 export async function publicUnsubscribe(token: string): Promise<{ unsubscribed: true }> {
@@ -667,7 +1138,7 @@ interface UnsubscribeTokenContext {
 }
 
 function unsubscribeEncryptionKey(): Buffer {
-    const keyHex = process.env.MAILHUB_UNSUBSCRIBE_TOKEN_KEY;
+    const keyHex = envVars.MAILHUB_UNSUBSCRIBE_TOKEN_KEY;
     if (!keyHex || !/^[0-9a-fA-F]{64}$/.test(keyHex)) {
         throw appError(status.SERVICE_UNAVAILABLE, "Marketing unsubscribe configuration is unavailable.");
     }

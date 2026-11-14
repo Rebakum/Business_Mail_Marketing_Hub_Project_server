@@ -1,197 +1,366 @@
-import dotenv from 'dotenv'
-
+import dotenv from "dotenv";
 
 dotenv.config();
 
-//create an interface to config all the thigngs in env
-interface EnvConfig {
-    NODE_ENV: string,
-    PORT: string,
+export type NodeEnvironment = "development" | "test" | "production";
 
-    DATABASE_URL: string
-
-    BETTER_AUTH_SECRET: string,
-    BETTER_AUTH_URL: string,
-
-    FRONTEND_URL: string,
-    CORS_ALLOWED_ORIGINS?: string,
-
-    // ADMIN_EMAIL: string,
-    // ADMIN_PASSWORD: string,
-
-    ACCESS_TOKEN_SECRET: string,
-    REFRESH_TOKEN_SECRET: string,
-    ACCESS_TOKEN_EXPIRES_IN: string,
-    REFRESH_TOKEN_EXPIRES_IN: string,
-
-
-    SUPER_ADMIN_EMAIL?: string,
-    SUPER_ADMIN_PASSWORD?: string
-
-    // BREVO_API_KEY: string,
-    // BREVO_FROM_EMAIL: string,
-    // BREVO_FROM_NAME: string,
-
-    // AI_PROVIDER: string,
-    // GROQ_API_KEY: string,
-    // GROQ_MODEL: string,
-
-
-
-
-    // // SEED_DEMO_USER: boolean,
-    // // DEMO_USER_EMAIL: string,
-    // // DEMO_USER_PASSWORD: string,
-    // BETTER_AUTH_SESSION_TOKEN_EXPIRES_IN: string,
-    // BETTER_AUTH_SESSION_TOKEN_UPDATE_AGE: string,
-    // // EMAIL_SENDER: {
-    // //     SMTP_USER: string,
-    // //     SMTP_PASS: string,
-    // //     SMTP_HOST: string,
-    // //     SMTP_PORT: string,
-    // //     SMTP_FROM: string,
-    // // },
-
-    // GEMINI_API_KEY: string,
-
-    // STRIPE: {
-    //     STRIPE_SECRET_KEY: string,
-    //     STRIPE_WEBHOOK_SECRET: string,
-    // }
-
-    // CLOUDINARY: {
-    //     CLOUD_NAME: string,
-    //     API_KEY: string,
-    //     API_SECRET: string,
-    // },
-
-
-
+export interface EnvConfig {
+    NODE_ENV: NodeEnvironment;
+    PORT: number;
+    LOG_LEVEL?: string;
+    DATABASE_URL: string;
+    BETTER_AUTH_SECRET: string;
+    BETTER_AUTH_URL: string;
+    FRONTEND_URL: string;
+    CORS_ALLOWED_ORIGINS?: string;
+    CORS_ORIGIN?: string;
+    SUPER_ADMIN_EMAIL?: string;
+    SUPER_ADMIN_PASSWORD?: string;
+    SUPER_ADMIN_NAME?: string;
+    ACCESS_TOKEN_SECRET: string;
+    REFRESH_TOKEN_SECRET: string;
+    ACCESS_TOKEN_EXPIRES_IN: string;
+    REFRESH_TOKEN_EXPIRES_IN: string;
+    MAILHUB_ENCRYPTION_KEY?: string;
+    MAILHUB_ENCRYPTION_KEY_VERSION?: string;
+    MAILHUB_PREVIOUS_ENCRYPTION_KEYS?: string;
+    REDIS_URL?: string;
+    MAILHUB_REDIS_URL?: string;
+    MAILHUB_IMAP_CONNECTION_TIMEOUT?: number;
+    MAILHUB_SMTP_CONNECTION_TIMEOUT?: number;
+    MAILHUB_IMAP_ALLOWED_HOSTS?: string;
+    MAILHUB_SMTP_ALLOWED_HOSTS?: string;
+    MAILHUB_CURSOR_SIGNING_KEY?: string;
+    MAILHUB_ALLOW_LOCAL_DEV?: boolean;
+    MAILHUB_CAMPAIGN_WORKER_ENABLED?: boolean;
+    MAILHUB_CAMPAIGN_WORKER_CONCURRENCY?: number;
+    MAILHUB_CAMPAIGN_BATCH_SIZE?: number;
+    MAILHUB_CAMPAIGN_MAX_RETRIES?: number;
+    MAILHUB_CAMPAIGN_RATE_PER_MINUTE?: number;
+    MAILHUB_UNSUBSCRIBE_TOKEN_KEY?: string;
+    MAILHUB_PUBLIC_URL?: string;
+    MAILHUB_PUBLIC_API_URL?: string;
 }
 
-//load env
-const loadEnvVariables = (): EnvConfig => {
+type Environment = NodeJS.ProcessEnv;
 
-    const requiredVariables = [
-        "NODE_ENV",
-        "PORT",
+const REQUIRED_VARIABLES = [
+    "NODE_ENV",
+    "PORT",
+    "DATABASE_URL",
+    "BETTER_AUTH_SECRET",
+    "BETTER_AUTH_URL",
+    "FRONTEND_URL",
+    "ACCESS_TOKEN_SECRET",
+    "REFRESH_TOKEN_SECRET",
+    "ACCESS_TOKEN_EXPIRES_IN",
+    "REFRESH_TOKEN_EXPIRES_IN",
+] as const;
 
-        "DATABASE_URL",
+const HEX_32_BYTE_KEY = /^[0-9a-fA-F]{64}$/;
+const KEY_VERSION = /^[a-zA-Z0-9._-]{1,64}$/;
 
-        "BETTER_AUTH_SECRET",
-        "BETTER_AUTH_URL",
+function isNodeEnvironment(value: string): value is NodeEnvironment {
+    return value === "development" || value === "test" || value === "production";
+}
 
-        "FRONTEND_URL",
+function requiredValue(environment: Environment, name: string): string {
+    const value = environment[name]?.trim();
+    if (!value) {
+        throw new Error(`Environment variable ${name} is required but not set.`);
+    }
+    return value;
+}
 
-        "ACCESS_TOKEN_SECRET",
-        "REFRESH_TOKEN_SECRET",
-        "ACCESS_TOKEN_EXPIRES_IN",
-        "REFRESH_TOKEN_EXPIRES_IN",
+function optionalValue(environment: Environment, name: string): string | undefined {
+    const value = environment[name]?.trim();
+    return value || undefined;
+}
 
+function positiveInteger(
+    environment: Environment,
+    name: string,
+    options: { maximum?: number; minimum?: number } = {},
+): number | undefined {
+    const value = optionalValue(environment, name);
+    if (value === undefined) return undefined;
+    if (!/^\d+$/.test(value)) {
+        throw new Error(`Environment variable ${name} must be a positive integer.`);
+    }
+    const parsed = Number(value);
+    if (
+        !Number.isSafeInteger(parsed) ||
+        parsed < (options.minimum ?? 1) ||
+        (options.maximum !== undefined && parsed > options.maximum)
+    ) {
+        throw new Error(`Environment variable ${name} must be a positive integer within its supported range.`);
+    }
+    return parsed;
+}
 
-        // "BREVO_API_KEY",
-        // "BREVO_FROM_EMAIL",
-        // "BREVO_FROM_NAME",
+function validateUrl(
+    name: string,
+    value: string | undefined,
+    protocols: readonly string[],
+    requireOrigin = false,
+    allowCredentials = false,
+): string | undefined {
+    if (!value) return undefined;
+    let url: URL;
+    try {
+        url = new URL(value);
+    } catch {
+        throw new Error(`Environment variable ${name} must be a valid URL.`);
+    }
+    if (
+        !protocols.includes(url.protocol) ||
+        !url.hostname ||
+        (!allowCredentials && (url.username || url.password)) ||
+        (requireOrigin && (url.pathname !== "/" || url.search || url.hash))
+    ) {
+        throw new Error(`Environment variable ${name} must be a valid ${requireOrigin ? "origin" : "URL"}.`);
+    }
+    return value;
+}
 
-        // "AI_PROVIDER",
-        // "GROQ_API_KEY",
-        // "GROQ_MODEL",
-
-
-        // "BETTER_AUTH_SESSION_TOKEN_EXPIRES_IN",
-        // "BETTER_AUTH_SESSION_TOKEN_UPDATE_AGE",
-        // // "EMAIL_SENDER_SMTP_USER",
-        // // "EMAIL_SENDER_SMTP_PASS",
-        // // "EMAIL_SENDER_SMTP_HOST",
-        // // "EMAIL_SENDER_SMTP_PORT",
-        // // "EMAIL_SENDER_SMTP_FROM",
-        // "STRIPE_SECRET_KEY",
-        // "STRIPE_WEBHOOK_SECRET",
-        // "CLOUDINARY_CLOUD_NAME",
-        // "CLOUDINARY_API_KEY",
-        // "CLOUDINARY_API_SECRET",
-        // "GEMINI_API_KEY",
-
-    ]
-
-    // check for validation, if something is missing, throw new err
-    requiredVariables.forEach((eachVari) => {
-        if (!(process.env[eachVari])) {
-            throw new Error(`Environment variable ${eachVari} is required but not set in .env file`)
-
-            // throw new AppError(status.INTERNAL_SERVER_ERROR, `Environment variable ${eachVari} is required but set in .env fil`)
+function validateHostAllowlist(name: string, value: string | undefined): string | undefined {
+    if (!value) return undefined;
+    const hosts = value.split(",").map((host) => host.trim().toLowerCase());
+    if (hosts.some((host) => !host || host.includes("*"))) {
+        throw new Error(`Environment variable ${name} must contain exact hostnames without wildcards.`);
+    }
+    for (const host of hosts) {
+        const labels = host.split(".");
+        if (
+            host.length > 253 ||
+            labels.some((label) =>
+                !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label),
+            )
+        ) {
+            throw new Error(`Environment variable ${name} must contain exact hostnames without ports or schemes.`);
         }
-    })
+    }
+    return [...new Set(hosts)].join(",");
+}
 
-    if (process.env.NODE_ENV === "production" && !process.env.CORS_ALLOWED_ORIGINS?.trim()) {
-        throw new Error("CORS_ALLOWED_ORIGINS is required in production");
+function validateHexKey(name: string, value: string | undefined): string | undefined {
+    if (value === undefined) return undefined;
+    if (!HEX_32_BYTE_KEY.test(value)) {
+        throw new Error(`Environment variable ${name} must be a 32-byte key encoded as 64 hexadecimal characters.`);
+    }
+    return value;
+}
+
+function validatePreviousEncryptionKeys(value: string | undefined): string | undefined {
+    if (!value) return undefined;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(value);
+    } catch {
+        throw new Error("Environment variable MAILHUB_PREVIOUS_ENCRYPTION_KEYS must be a JSON object.");
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Environment variable MAILHUB_PREVIOUS_ENCRYPTION_KEYS must be a JSON object.");
+    }
+    for (const [version, key] of Object.entries(parsed)) {
+        if (!KEY_VERSION.test(version) || typeof key !== "string" || !HEX_32_BYTE_KEY.test(key)) {
+            throw new Error("Environment variable MAILHUB_PREVIOUS_ENCRYPTION_KEYS contains an invalid key entry.");
+        }
+    }
+    return value;
+}
+
+function validateOrigins(name: string, value: string | undefined, nodeEnvironment: NodeEnvironment): string | undefined {
+    if (!value) return undefined;
+    const origins = value.split(",").map((origin) => origin.trim());
+    if (origins.some((origin) => !origin)) {
+        throw new Error(`Environment variable ${name} must be a comma-separated list of origins.`);
+    }
+    for (const origin of origins) {
+        validateUrl(name, origin, ["http:", "https:"], true);
+        const parsed = new URL(origin);
+        if (parsed.origin !== origin) {
+            throw new Error(`Environment variable ${name} entries must not include trailing slashes or paths.`);
+        }
+        if (
+            nodeEnvironment === "production" &&
+            (parsed.protocol !== "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname))
+        ) {
+            throw new Error(`Environment variable ${name} must contain public HTTPS origins in production.`);
+        }
+    }
+    return [...new Set(origins)].join(",");
+}
+
+function optionalBoolean(environment: Environment, name: string): boolean | undefined {
+    const value = optionalValue(environment, name);
+    if (value === undefined) return undefined;
+    if (value !== "true" && value !== "false") {
+        throw new Error(`Environment variable ${name} must be either "true" or "false".`);
+    }
+    return value === "true";
+}
+
+export function loadEnvVariables(environment: Environment = process.env): EnvConfig {
+    for (const name of REQUIRED_VARIABLES) requiredValue(environment, name);
+
+    const nodeEnvironment = requiredValue(environment, "NODE_ENV");
+    if (!isNodeEnvironment(nodeEnvironment)) {
+        throw new Error("Environment variable NODE_ENV must be development, test, or production.");
+    }
+    const allowLocalDev = optionalBoolean(environment, "MAILHUB_ALLOW_LOCAL_DEV");
+    if (nodeEnvironment === "production" && allowLocalDev) {
+        throw new Error("MAILHUB_ALLOW_LOCAL_DEV must not be enabled in production.");
     }
 
-    // const nodeEnv = process.env.NODE_ENV as string;
-    // const betterAuthUrl = (process.env.BETTER_AUTH_URL as string).replace(/\/$/, "");
-    // const rawFrontendUrl =
-    //     process.env.FRONTEND_URL ||
-    //     process.env.APP_URL ||
-    //     process.env.NEXT_PUBLIC_APP_URL ||
-    //     "";
-    // const frontendUrl = rawFrontendUrl.replace(/\/$/, "");
+    const port = positiveInteger(environment, "PORT", { maximum: 65_535 });
+    if (port === undefined) throw new Error("Environment variable PORT is required.");
 
-    // if (!frontendUrl) {
-    //     throw new Error("Environment variable FRONTEND_URL or APP_URL or NEXT_PUBLIC_APP_URL is required but not set");
-    // }
+    const databaseUrl = requiredValue(environment, "DATABASE_URL");
+    validateUrl("DATABASE_URL", databaseUrl, ["postgres:", "postgresql:"], false, true);
 
-    // if (nodeEnv === "production") {
-    //     if (/localhost|127\.0\.0\.1/i.test(betterAuthUrl)) {
-    //         throw new Error("BETTER_AUTH_URL must be a production URL when NODE_ENV=production");
-    //     }
+    const betterAuthUrl = requiredValue(environment, "BETTER_AUTH_URL");
+    validateUrl("BETTER_AUTH_URL", betterAuthUrl, ["http:", "https:"]);
+    const frontendUrl = requiredValue(environment, "FRONTEND_URL");
+    validateUrl("FRONTEND_URL", frontendUrl, ["http:", "https:"], true);
+    if (new URL(frontendUrl).origin !== frontendUrl) {
+        throw new Error("Environment variable FRONTEND_URL must not include a path or trailing slash.");
+    }
 
-    //     if (/localhost|127\.0\.0\.1/i.test(frontendUrl)) {
-    //         throw new Error("FRONTEND_URL must be a production URL when NODE_ENV=production");
-    //     }
-    // }
+    const corsAllowedOrigins = optionalValue(environment, "CORS_ALLOWED_ORIGINS");
+    if (nodeEnvironment === "production" && !corsAllowedOrigins) {
+        throw new Error("CORS_ALLOWED_ORIGINS is required in production.");
+    }
+    if (nodeEnvironment === "production") {
+        for (const name of [
+            "MAILHUB_ENCRYPTION_KEY",
+            "MAILHUB_ENCRYPTION_KEY_VERSION",
+            "MAILHUB_IMAP_ALLOWED_HOSTS",
+            "MAILHUB_SMTP_ALLOWED_HOSTS",
+            "MAILHUB_CURSOR_SIGNING_KEY",
+            "MAILHUB_UNSUBSCRIBE_TOKEN_KEY",
+        ]) {
+            requiredValue(environment, name);
+        }
+    }
 
-    // const seed
-    // User = process.env.SEED_DEMO_USER?.toLowerCase() === "true";
+    const encryptionKey = validateHexKey(
+        "MAILHUB_ENCRYPTION_KEY",
+        optionalValue(environment, "MAILHUB_ENCRYPTION_KEY"),
+    );
+    const encryptionKeyVersion = optionalValue(environment, "MAILHUB_ENCRYPTION_KEY_VERSION");
+    if (encryptionKeyVersion && !KEY_VERSION.test(encryptionKeyVersion)) {
+        throw new Error("Environment variable MAILHUB_ENCRYPTION_KEY_VERSION has an invalid format.");
+    }
+    if (encryptionKey !== undefined && encryptionKeyVersion === undefined) {
+        throw new Error("MAILHUB_ENCRYPTION_KEY_VERSION is required when MAILHUB_ENCRYPTION_KEY is set.");
+    }
 
-    // if (seedDemoUser) {
-    //     if (!process.env.DEMO_USER_EMAIL) {
-    //         throw new Error("Environment variable DEMO_USER_EMAIL is required when SEED_DEMO_USER=true");
-    //     }
-    //     if (!process.env.DEMO_USER_PASSWORD) {
-    //         throw new Error("Environment variable DEMO_USER_PASSWORD is required when SEED_DEMO_USER=true");
-    //     }
-    // }
+    const previousEncryptionKeys = validatePreviousEncryptionKeys(
+        optionalValue(environment, "MAILHUB_PREVIOUS_ENCRYPTION_KEYS"),
+    );
+    if (previousEncryptionKeys && (!encryptionKey || !encryptionKeyVersion)) {
+        throw new Error("MAILHUB_PREVIOUS_ENCRYPTION_KEYS requires an active mailbox encryption key and version.");
+    }
+    if (previousEncryptionKeys && encryptionKeyVersion) {
+        const previous = JSON.parse(previousEncryptionKeys) as Record<string, string>;
+        if (Object.keys(previous).includes(encryptionKeyVersion)) {
+            throw new Error("MAILHUB_PREVIOUS_ENCRYPTION_KEYS must not repeat the active key version.");
+        }
+    }
+
+    const cursorSigningKey = optionalValue(environment, "MAILHUB_CURSOR_SIGNING_KEY");
+    if (cursorSigningKey && Buffer.byteLength(cursorSigningKey) < 32) {
+        throw new Error("Environment variable MAILHUB_CURSOR_SIGNING_KEY must be at least 32 bytes.");
+    }
+
+    const unsubscribeTokenKey = validateHexKey(
+        "MAILHUB_UNSUBSCRIBE_TOKEN_KEY",
+        optionalValue(environment, "MAILHUB_UNSUBSCRIBE_TOKEN_KEY"),
+    );
+    const publicProtocols = nodeEnvironment === "production" ? ["https:"] : ["http:", "https:"];
+    const mailhubPublicUrl = validateUrl(
+        "MAILHUB_PUBLIC_URL",
+        optionalValue(environment, "MAILHUB_PUBLIC_URL"),
+        publicProtocols,
+        true,
+    );
+    const mailhubPublicApiUrl = validateUrl(
+        "MAILHUB_PUBLIC_API_URL",
+        optionalValue(environment, "MAILHUB_PUBLIC_API_URL"),
+        publicProtocols,
+        true,
+    );
+
+    const redisUrl = validateUrl(
+        "REDIS_URL",
+        optionalValue(environment, "REDIS_URL"),
+        ["redis:", "rediss:"],
+        false,
+        true,
+    );
+    const mailhubRedisUrl = validateUrl(
+        "MAILHUB_REDIS_URL",
+        optionalValue(environment, "MAILHUB_REDIS_URL"),
+        ["redis:", "rediss:"],
+        false,
+        true,
+    );
+
+    const workerConcurrency = positiveInteger(environment, "MAILHUB_CAMPAIGN_WORKER_CONCURRENCY", { maximum: 20 });
+    const campaignRate = positiveInteger(environment, "MAILHUB_CAMPAIGN_RATE_PER_MINUTE", { maximum: 600 });
+    const imapTimeout = positiveInteger(environment, "MAILHUB_IMAP_CONNECTION_TIMEOUT", { maximum: 120_000 });
+    const smtpTimeout = positiveInteger(environment, "MAILHUB_SMTP_CONNECTION_TIMEOUT", { maximum: 120_000 });
+    if (imapTimeout !== undefined && imapTimeout < 1_000) {
+        throw new Error("Environment variable MAILHUB_IMAP_CONNECTION_TIMEOUT must be between 1000 and 120000.");
+    }
+    if (smtpTimeout !== undefined && smtpTimeout < 1_000) {
+        throw new Error("Environment variable MAILHUB_SMTP_CONNECTION_TIMEOUT must be between 1000 and 120000.");
+    }
 
     return {
-        NODE_ENV: process.env.NODE_ENV as string,
-        PORT: process.env.PORT as string,
-
-        DATABASE_URL: process.env.DATABASE_URL as string,
-
-        BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET as string,
-        BETTER_AUTH_URL: process.env.BETTER_AUTH_URL as string,
-
-        FRONTEND_URL: process.env.FRONTEND_URL as string,
-        CORS_ALLOWED_ORIGINS: process.env.CORS_ALLOWED_ORIGINS,
-
-        ACCESS_TOKEN_SECRET: process.env.ACCESS_TOKEN_SECRET as string,
-        REFRESH_TOKEN_SECRET: process.env.REFRESH_TOKEN_SECRET as string,
-        ACCESS_TOKEN_EXPIRES_IN: process.env.ACCESS_TOKEN_EXPIRES_IN as string,
-        REFRESH_TOKEN_EXPIRES_IN: process.env.REFRESH_TOKEN_EXPIRES_IN as string,
-
-
-        SUPER_ADMIN_EMAIL: process.env.SUPER_ADMIN_EMAIL,
-        SUPER_ADMIN_PASSWORD: process.env.SUPER_ADMIN_PASSWORD,
-
-
-        // BREVO_API_KEY: process.env.BREVO_API_KEY as string,
-        // BREVO_FROM_EMAIL: process.env.BREVO_FROM_EMAIL as string,
-        // BREVO_FROM_NAME: process.env.BREVO_FROM_NAME as string,
-
-        // AI_PROVIDER: process.env.AI_PROVIDER as string,
-        // GROQ_API_KEY: process.env.GROQ_API_KEY as string,
-        // GROQ_MODEL: process.env.GROQ_MODEL as string,
-    }
+        NODE_ENV: nodeEnvironment,
+        PORT: port,
+        LOG_LEVEL: optionalValue(environment, "LOG_LEVEL"),
+        DATABASE_URL: databaseUrl,
+        BETTER_AUTH_SECRET: requiredValue(environment, "BETTER_AUTH_SECRET"),
+        BETTER_AUTH_URL: betterAuthUrl,
+        FRONTEND_URL: frontendUrl,
+        CORS_ALLOWED_ORIGINS: validateOrigins("CORS_ALLOWED_ORIGINS", corsAllowedOrigins, nodeEnvironment),
+        CORS_ORIGIN: optionalValue(environment, "CORS_ORIGIN"),
+        SUPER_ADMIN_EMAIL: optionalValue(environment, "SUPER_ADMIN_EMAIL"),
+        SUPER_ADMIN_PASSWORD: optionalValue(environment, "SUPER_ADMIN_PASSWORD"),
+        SUPER_ADMIN_NAME: optionalValue(environment, "SUPER_ADMIN_NAME"),
+        ACCESS_TOKEN_SECRET: requiredValue(environment, "ACCESS_TOKEN_SECRET"),
+        REFRESH_TOKEN_SECRET: requiredValue(environment, "REFRESH_TOKEN_SECRET"),
+        ACCESS_TOKEN_EXPIRES_IN: requiredValue(environment, "ACCESS_TOKEN_EXPIRES_IN"),
+        REFRESH_TOKEN_EXPIRES_IN: requiredValue(environment, "REFRESH_TOKEN_EXPIRES_IN"),
+        MAILHUB_ENCRYPTION_KEY: encryptionKey,
+        MAILHUB_ENCRYPTION_KEY_VERSION: encryptionKeyVersion,
+        MAILHUB_PREVIOUS_ENCRYPTION_KEYS: previousEncryptionKeys,
+        REDIS_URL: redisUrl,
+        MAILHUB_REDIS_URL: mailhubRedisUrl,
+        MAILHUB_IMAP_CONNECTION_TIMEOUT: imapTimeout,
+        MAILHUB_SMTP_CONNECTION_TIMEOUT: smtpTimeout,
+        MAILHUB_IMAP_ALLOWED_HOSTS: validateHostAllowlist(
+            "MAILHUB_IMAP_ALLOWED_HOSTS",
+            optionalValue(environment, "MAILHUB_IMAP_ALLOWED_HOSTS"),
+        ),
+        MAILHUB_SMTP_ALLOWED_HOSTS: validateHostAllowlist(
+            "MAILHUB_SMTP_ALLOWED_HOSTS",
+            optionalValue(environment, "MAILHUB_SMTP_ALLOWED_HOSTS"),
+        ),
+        MAILHUB_CURSOR_SIGNING_KEY: cursorSigningKey,
+        MAILHUB_ALLOW_LOCAL_DEV: allowLocalDev,
+        MAILHUB_CAMPAIGN_WORKER_ENABLED: optionalBoolean(environment, "MAILHUB_CAMPAIGN_WORKER_ENABLED"),
+        MAILHUB_CAMPAIGN_WORKER_CONCURRENCY: workerConcurrency,
+        MAILHUB_CAMPAIGN_BATCH_SIZE: positiveInteger(environment, "MAILHUB_CAMPAIGN_BATCH_SIZE"),
+        MAILHUB_CAMPAIGN_MAX_RETRIES: positiveInteger(environment, "MAILHUB_CAMPAIGN_MAX_RETRIES"),
+        MAILHUB_CAMPAIGN_RATE_PER_MINUTE: campaignRate,
+        MAILHUB_UNSUBSCRIBE_TOKEN_KEY: unsubscribeTokenKey,
+        MAILHUB_PUBLIC_URL: mailhubPublicUrl,
+        MAILHUB_PUBLIC_API_URL: mailhubPublicApiUrl,
+    };
 }
 
 export const envVars = loadEnvVariables();

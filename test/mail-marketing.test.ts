@@ -4,6 +4,13 @@ import { AppError } from "../src/app/errorHelpers/AppError";
 import {
     createUnsubscribeToken,
     decryptUnsubscribeToken,
+    assertCampaignQueueRequirements,
+    campaignOrganizationScope,
+    generateCampaignPlainText,
+    parseContactsCsv,
+    readDashboardMetric,
+    renderMarketingTemplate,
+    sanitizeMarketingTemplateHtml,
 } from "../src/app/module/mailHub/mailMarketing.service";
 import { startCampaignWorker } from "../src/app/module/mailHub/mailMarketing.queue";
 import {
@@ -11,13 +18,35 @@ import {
     contactInputSchema,
     publicUnsubscribeSchema,
 } from "../src/app/module/mailHub/mailMarketing.validation";
-import { sendEmailSchema } from "../src/app/module/mailHub/mailbox.validation";
+import {
+    isSafeMarketingUnsubscribeUrl,
+    sendEmailSchema,
+} from "../src/app/module/mailHub/mailbox.validation";
+import {
+    assertCampaignWorkerAllowed,
+    safeCampaignWorkerStartupMessage,
+    validateCampaignPublicOrigin,
+} from "../src/app/module/mailHub/campaignWorkerPolicy";
 
 const context = {
     organizationId: "00000000-0000-4000-8000-000000000001",
     contactId: "00000000-0000-4000-8000-000000000002",
     campaignRecipientId: "00000000-0000-4000-8000-000000000003",
 };
+
+test("dashboard metric failures fall back and identify only affected sections", async () => {
+    const degradedMetrics = new Set<string>();
+    const value = await readDashboardMetric(
+        ["summary"],
+        async () => {
+            throw new Error("database details are not exposed");
+        },
+        0,
+        degradedMetrics,
+    );
+    assert.equal(value, 0);
+    assert.deepEqual([...degradedMetrics], ["summary"]);
+});
 
 test("marketing contacts require a recorded consent source when consent is enabled", () => {
     assert.equal(contactInputSchema.safeParse({
@@ -44,13 +73,91 @@ test("campaign lists must contain unique organization resource references", () =
     }).success, false);
 });
 
+test("CSV import validates headers and reports invalid and duplicate rows", () => {
+    const parsed = parseContactsCsv([
+        "email,first_name,company,marketing_consent,consent_source",
+        "valid@example.invalid,Ada,Example,true,signup",
+        "valid@example.invalid,Ada,Example,true,signup",
+        "bad-address,Lin,Example,no,",
+    ].join("\n"));
+    assert.equal(parsed.contacts.length, 1);
+    assert.equal(parsed.contacts[0].name, "Ada");
+    assert.equal(parsed.contacts[0].marketingConsent, true);
+    assert.equal(parsed.duplicates, 1);
+    assert.deepEqual(parsed.invalidRows, [4]);
+    assert.throws(
+        () => parseContactsCsv("name,company\nAda,Example"),
+        /CSV must include an email column/,
+    );
+});
+
+test("template personalization escapes HTML data and blanks unknown variables", () => {
+    assert.equal(
+        renderMarketingTemplate(
+            "<p>{{firstName}} · {{email}} · {{company}} · {{unknown}}</p>",
+            { firstName: "<Ada>", email: "ada@example.invalid", company: "A&B" },
+            true,
+        ),
+        "<p>&lt;Ada&gt; · ada@example.invalid · A&amp;B · </p>",
+    );
+});
+
+test("campaign sanitizer strips active content, unsafe links, styles, and non-HTTPS images", () => {
+    const sanitized = sanitizeMarketingTemplateHtml(
+        '<p onclick="alert(1)" style="background:url(https://attacker.invalid/x)">Safe</p>' +
+        '<script>alert(1)</script><a href="javascript:alert(1)" onmouseover="evil()">Bad link</a>' +
+        '<a href="https://example.invalid/path">Secure</a>' +
+        '<img src="data:image/png;base64,AAAA" onerror="evil()" alt="data">' +
+        '<img src="http://example.invalid/image.png" alt="http">' +
+        '<img src="https://example.invalid/image.png" alt="https">',
+    );
+    assert.match(sanitized, /<p>Safe<\/p>/);
+    assert.doesNotMatch(sanitized, /script|onclick|onmouseover|onerror|style=|javascript:|data:|http:\/\/|url\(/i);
+    assert.match(sanitized, /href="https:\/\/example\.invalid\/path" rel="noopener noreferrer"/);
+    assert.match(sanitized, /src="https:\/\/example\.invalid\/image\.png"/);
+});
+
+test("campaign HTML generates a readable plain-text alternative", () => {
+    const html = sanitizeMarketingTemplateHtml("<h1>Welcome</h1><p>Hello <strong>Ada</strong></p><p>Visit <a href=\"https://example.invalid\">our site</a></p>");
+    assert.equal(generateCampaignPlainText(html), "Welcome\nHello Ada\nVisit our site");
+});
+
+test("campaign queue requirements require mailbox, list, subject, and body", () => {
+    const valid = {
+        mailboxId: "mailbox-id",
+        listCount: 1,
+        subjectLine: "Update",
+        bodyHtml: "<p>Message</p>",
+    };
+    assert.doesNotThrow(() => assertCampaignQueueRequirements(valid));
+    for (const invalid of [
+        { ...valid, mailboxId: null },
+        { ...valid, listCount: 0 },
+        { ...valid, subjectLine: " " },
+        { ...valid, bodyHtml: "" },
+    ]) {
+        assert.throws(() => assertCampaignQueueRequirements(invalid), AppError);
+    }
+});
+
+test("campaign reference scope includes the requested organization", () => {
+    assert.deepEqual(
+        campaignOrganizationScope("org-a", "campaign-a"),
+        { id: "campaign-a", organizationId: "org-a" },
+    );
+    assert.notDeepEqual(
+        campaignOrganizationScope("org-a", "campaign-a"),
+        campaignOrganizationScope("org-b", "campaign-a"),
+    );
+});
+
 test("public unsubscribe accepts only opaque URL-safe tokens", () => {
     assert.equal(publicUnsubscribeSchema.safeParse({ token: "A".repeat(43) }).success, true);
     assert.equal(publicUnsubscribeSchema.safeParse({ token: "invalid token" }).success, false);
     assert.equal(publicUnsubscribeSchema.safeParse({ token: "A".repeat(20) }).success, false);
 });
 
-test("marketing unsubscribe headers require an HTTPS URL without injection characters", () => {
+test("marketing unsubscribe headers require HTTPS or explicitly enabled local URLs", () => {
     const baseRequest = {
         to: ["person@example.invalid"],
         subject: "News",
@@ -68,39 +175,69 @@ test("marketing unsubscribe headers require an HTTPS URL without injection chara
         ...baseRequest,
         marketingUnsubscribeUrl: "https://mail.example.invalid/\r\nBcc:attacker@example.invalid",
     }).success, false);
+    assert.equal(isSafeMarketingUnsubscribeUrl("http://localhost:5000/unsubscribe", true), true);
+    assert.equal(isSafeMarketingUnsubscribeUrl("http://127.0.0.1:5000/unsubscribe", true), true);
+    assert.equal(isSafeMarketingUnsubscribeUrl("http://localhost:5000/unsubscribe", false), false);
+    assert.equal(isSafeMarketingUnsubscribeUrl("http://example.invalid/unsubscribe", true), false);
 });
 
 test("unsubscribe tokens are encrypted and bound to organization, contact, and recipient", () => {
-    const previousKey = process.env.MAILHUB_UNSUBSCRIBE_TOKEN_KEY;
-    process.env.MAILHUB_UNSUBSCRIBE_TOKEN_KEY = "11".repeat(32);
-    try {
-        const envelope = createUnsubscribeToken(context);
-        assert.equal(decryptUnsubscribeToken(envelope, context), envelope.token);
-        assert.notEqual(envelope.tokenHash, envelope.token);
-        assert.throws(
-            () => decryptUnsubscribeToken(envelope, { ...context, organizationId: "00000000-0000-4000-8000-000000000006" }),
-            (error: unknown) => error instanceof AppError && error.statusCode === 503,
-        );
-    } finally {
-        if (previousKey === undefined) delete process.env.MAILHUB_UNSUBSCRIBE_TOKEN_KEY;
-        else process.env.MAILHUB_UNSUBSCRIBE_TOKEN_KEY = previousKey;
-    }
+    const envelope = createUnsubscribeToken(context);
+    assert.equal(decryptUnsubscribeToken(envelope, context), envelope.token);
+    assert.notEqual(envelope.tokenHash, envelope.token);
+    assert.throws(
+        () => decryptUnsubscribeToken(envelope, { ...context, organizationId: "00000000-0000-4000-8000-000000000006" }),
+        (error: unknown) => error instanceof AppError && error.statusCode === 503,
+    );
 });
 
-test("campaign worker remains disabled outside explicitly enabled production", async () => {
-    const previousNodeEnvironment = process.env.NODE_ENV;
-    const previousWorkerFlag = process.env.MAILHUB_CAMPAIGN_WORKER_ENABLED;
-    process.env.NODE_ENV = "test";
-    process.env.MAILHUB_CAMPAIGN_WORKER_ENABLED = "true";
-    try {
-        await assert.rejects(
-            () => startCampaignWorker(),
-            (error: unknown) => error instanceof AppError && error.statusCode === 503,
-        );
-    } finally {
-        if (previousNodeEnvironment === undefined) delete process.env.NODE_ENV;
-        else process.env.NODE_ENV = previousNodeEnvironment;
-        if (previousWorkerFlag === undefined) delete process.env.MAILHUB_CAMPAIGN_WORKER_ENABLED;
-        else process.env.MAILHUB_CAMPAIGN_WORKER_ENABLED = previousWorkerFlag;
-    }
+test("campaign worker remains disabled unless explicitly enabled in production", async () => {
+    await assert.rejects(
+        () => startCampaignWorker(),
+        (error: unknown) => error instanceof AppError && error.statusCode === 503,
+    );
+});
+
+test("campaign worker requires both explicit local-development opt-ins", () => {
+    assert.throws(() => assertCampaignWorkerAllowed({
+        NODE_ENV: "development",
+        MAILHUB_CAMPAIGN_WORKER_ENABLED: true,
+    }), /explicit production enablement or both local development opt-ins/);
+
+    assert.doesNotThrow(() => assertCampaignWorkerAllowed({
+        NODE_ENV: "development",
+        MAILHUB_ALLOW_LOCAL_DEV: true,
+        MAILHUB_CAMPAIGN_WORKER_ENABLED: true,
+    }));
+    assert.equal(validateCampaignPublicOrigin("http://localhost:3000", "URL", {
+        NODE_ENV: "development",
+        MAILHUB_ALLOW_LOCAL_DEV: true,
+    }), "http://localhost:3000");
+    assert.equal(validateCampaignPublicOrigin("http://127.0.0.1:5000", "URL", {
+        NODE_ENV: "development",
+        MAILHUB_ALLOW_LOCAL_DEV: true,
+    }), "http://127.0.0.1:5000");
+    assert.throws(() => validateCampaignPublicOrigin("http://example.invalid", "URL", {
+        NODE_ENV: "development",
+        MAILHUB_ALLOW_LOCAL_DEV: true,
+    }), /URL is invalid/);
+});
+
+test("campaign worker production mode rejects the local-development flag", () => {
+    assert.throws(() => assertCampaignWorkerAllowed({
+        NODE_ENV: "production",
+        MAILHUB_ALLOW_LOCAL_DEV: true,
+        MAILHUB_CAMPAIGN_WORKER_ENABLED: true,
+    }), /MAILHUB_ALLOW_LOCAL_DEV must not be enabled in production/);
+});
+
+test("campaign worker startup reports safe missing-config messages and redacts unknown errors", () => {
+    assert.equal(
+        safeCampaignWorkerStartupMessage(new AppError(503, "Campaign unsubscribe encryption is not configured.")),
+        "Campaign unsubscribe encryption is not configured.",
+    );
+    assert.equal(
+        safeCampaignWorkerStartupMessage(new Error("Redis credential secret=private")),
+        "Campaign delivery worker could not start.",
+    );
 });

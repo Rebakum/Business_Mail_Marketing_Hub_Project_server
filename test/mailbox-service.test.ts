@@ -151,6 +151,30 @@ test("SUPER_ADMIN middleware allows SUPER_ADMIN and rejects other roles", () => 
     assert.ok(invoke(AccountType.CUSTOMER, PlatformRole.SUPER_ADMIN) instanceof AppError);
 });
 
+test("mailbox Zod validation accepts a boolean saveToSent setting and rejects other values", () => {
+    const config = {
+        host: "imap.example.com",
+        port: 993,
+        secure: true,
+        username: "support@example.com",
+    };
+    assert.equal(createMailboxSchema.safeParse({
+        email: "support@example.com",
+        provider: "imap",
+        connectionConfig: { ...config, saveToSent: false },
+        credential: "synthetic-password",
+    }).success, true);
+    assert.equal(createMailboxSchema.safeParse({
+        email: "support@example.com",
+        provider: "imap",
+        connectionConfig: { ...config, saveToSent: "false" },
+        credential: "synthetic-password",
+    }).success, false);
+    assert.equal(updateMailboxSchema.safeParse({
+        connectionConfig: { ...config, saveToSent: 1 },
+    }).success, false);
+});
+
 test("missing organization prevents mailbox creation without creating organization data", async () => {
     const { records, service } = createFixture([]);
     await assert.rejects(

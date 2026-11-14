@@ -15,6 +15,7 @@ model Organization {
     contactLists ContactList[]
     suppressions Suppression[]
     unsubscribeTokens UnsubscribeToken[]
+    mailHubSettings MailHubSettings?
 
     @@map("organization")
 }

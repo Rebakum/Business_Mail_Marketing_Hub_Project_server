@@ -81,8 +81,12 @@ test("health endpoint and custom authentication route limits are wired", async (
     });
     assert.equal(refreshWithoutCookie.status, 401);
 
-    const meWithoutCookie = await fetch(`${baseUrl}/api/v1/auth/me`);
+    const requestId = "00000000-0000-4000-8000-000000000001";
+    const meWithoutCookie = await fetch(`${baseUrl}/api/v1/auth/me`, {
+        headers: { "X-Request-Id": requestId },
+    });
     assert.equal(meWithoutCookie.status, 401);
+    assert.equal(meWithoutCookie.headers.get("x-request-id"), requestId);
 
     const logout = await fetch(`${baseUrl}/api/v1/auth/logout`, { method: "POST" });
     assert.equal(logout.status, 200);

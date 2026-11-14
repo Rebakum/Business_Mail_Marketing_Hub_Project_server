@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { AppError } from "../src/app/errorHelpers/AppError";
+import { signCursor } from "../src/app/lib/signedCursor";
+import {
+    createRetryFailedCampaignService,
+    createCampaignRecipientPage,
+    mapCampaignRecipientStatus,
+    parseCampaignRecipientCursor,
+    toPublicCampaignRecipient,
+    type CampaignRetryDatabase,
+    type CampaignRetryTransaction,
+} from "../src/app/module/mailHub/campaignDetails.service";
+import { campaignRecipientsQuerySchema } from "../src/app/module/mailHub/mailMarketing.validation";
+
+const orgA = "00000000-0000-4000-8000-000000000001";
+const orgB = "00000000-0000-4000-8000-000000000002";
+const campaignA = "00000000-0000-4000-8000-000000000003";
+const campaignB = "00000000-0000-4000-8000-000000000004";
+const signingKey = "campaign-recipient-cursor-test-key-at-least-32-bytes";
+
+test("campaign recipient status mapping matches the four public delivery groups", () => {
+    for (const internal of ["PENDING", "QUEUED", "PROCESSING", "RETRYING"]) {
+        assert.equal(mapCampaignRecipientStatus(internal, null), "queued");
+    }
+    for (const internal of ["SENT", "OPENED", "CLICKED", "REPLIED"]) {
+        assert.equal(mapCampaignRecipientStatus(internal, null), "submitted");
+    }
+    for (const internal of ["FAILED", "BOUNCED"]) {
+        assert.equal(mapCampaignRecipientStatus(internal, null), "failed");
+    }
+    assert.equal(mapCampaignRecipientStatus("UNSUBSCRIBED", "SUPPRESSED"), "skipped");
+    assert.equal(mapCampaignRecipientStatus("CANCELED", "CAMPAIGN_CANCELED"), "canceled");
+});
+
+test("recipient query validates status filters and caps pagination at 100", () => {
+    assert.deepEqual(campaignRecipientsQuerySchema.parse({ status: "failed", limit: "100" }), {
+        status: "failed",
+        limit: 100,
+    });
+    assert.equal(campaignRecipientsQuerySchema.safeParse({ status: "bounced" }).success, false);
+    assert.equal(campaignRecipientsQuerySchema.safeParse({ limit: "101" }).success, false);
+});
+
+test("recipient cursors are signed and scoped to organization, campaign, and filter", () => {
+    const cursor = signCursor({
+        version: 1,
+        organizationId: orgA,
+        campaignId: campaignA,
+        filter: "failed",
+        lastId: "00000000-0000-4000-8000-000000000005",
+    }, signingKey);
+    assert.equal(parseCampaignRecipientCursor(cursor, orgA, campaignA, "failed", signingKey).lastId,
+        "00000000-0000-4000-8000-000000000005");
+    assert.throws(() => parseCampaignRecipientCursor(cursor, orgB, campaignA, "failed", signingKey), AppError);
+    assert.throws(() => parseCampaignRecipientCursor(cursor, orgA, campaignA, "queued", signingKey), AppError);
+    assert.throws(() => parseCampaignRecipientCursor(`${cursor.slice(0, -1)}x`, orgA, campaignA, "failed", signingKey), AppError);
+});
+
+test("recipient pagination returns a signed next cursor only when another row exists", () => {
+    const context = {
+        version: 1 as const,
+        organizationId: orgA,
+        campaignId: campaignA,
+        filter: "queued" as const,
+    };
+    const records = [
+        { id: "00000000-0000-4000-8000-000000000005" },
+        { id: "00000000-0000-4000-8000-000000000006" },
+        { id: "00000000-0000-4000-8000-000000000007" },
+    ];
+    const firstPage = createCampaignRecipientPage(records, 2, context, signingKey);
+    assert.deepEqual(firstPage.items, records.slice(0, 2));
+    assert.ok(firstPage.nextCursor);
+    assert.equal(
+        parseCampaignRecipientCursor(firstPage.nextCursor, orgA, campaignA, "queued", signingKey).lastId,
+        records[1].id,
+    );
+    assert.equal(createCampaignRecipientPage(records.slice(0, 2), 2, context, signingKey).nextCursor, null);
+});
+
+test("public recipient projection includes no tokens, credentials, or raw provider response", () => {
+    const result = toPublicCampaignRecipient({
+        id: "recipient-id",
+        status: "SENT",
+        attemptCount: 2,
+        lastErrorCode: null,
+        sentAt: new Date("2026-11-14T00:00:00.000Z"),
+        providerMessageId: "accepted-message-id",
+        contact: { email: "person@example.invalid" },
+    });
+    assert.deepEqual(Object.keys(result).sort(), [
+        "attemptCount",
+        "email",
+        "id",
+        "lastErrorCode",
+        "providerMessageId",
+        "sentAt",
+        "status",
+    ]);
+    assert.equal(result.status, "submitted");
+});
+
+interface FakeRecipient {
+    id: string;
+    organizationId: string;
+    campaignId: string;
+    status: string;
+    attemptCount: number;
+    active: boolean;
+    consent: boolean;
+    suppressed: boolean;
+}
+
+function fakeRetryDatabase() {
+    const campaigns = [
+        { id: campaignA, organizationId: orgA, status: "FAILED" },
+        { id: campaignB, organizationId: orgB, status: "FAILED" },
+    ];
+    const recipients: FakeRecipient[] = [
+        { id: "retry-ok", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 5, active: true, consent: true, suppressed: false },
+        { id: "bounced", organizationId: orgA, campaignId: campaignA, status: "BOUNCED", attemptCount: 1, active: true, consent: true, suppressed: false },
+        { id: "no-consent", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 1, active: true, consent: false, suppressed: false },
+        { id: "suppressed", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 1, active: true, consent: true, suppressed: true },
+        { id: "max-attempts", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 10, active: true, consent: true, suppressed: false },
+        { id: "other-org", organizationId: orgB, campaignId: campaignB, status: "FAILED", attemptCount: 1, active: true, consent: true, suppressed: false },
+    ];
+    const outboxes = new Map<string, { idempotencyKey: string; status: string }>(
+        recipients.map(({ id }) => [id, { idempotencyKey: `recipient-${id}`, status: "PUBLISHED" }]),
+    );
+    const transaction: CampaignRetryTransaction = {
+        async findCampaign(organizationId, campaignId) {
+            return campaigns.find((campaign) => campaign.organizationId === organizationId && campaign.id === campaignId) ?? null;
+        },
+        async findRetryableRecipients(organizationId, campaignId, maxAttempts) {
+            return recipients
+                .filter((recipient) =>
+                    recipient.organizationId === organizationId &&
+                    recipient.campaignId === campaignId &&
+                    recipient.status === "FAILED" &&
+                    recipient.attemptCount < maxAttempts &&
+                    recipient.active && recipient.consent && !recipient.suppressed)
+                .map(({ id, attemptCount }) => ({ id, attemptCount }));
+        },
+        async claimRecipient(organizationId, campaignId, candidate, maxAttempts) {
+            const recipient = recipients.find((item) =>
+                item.organizationId === organizationId &&
+                item.campaignId === campaignId &&
+                item.id === candidate.id &&
+                item.status === "FAILED" &&
+                item.attemptCount === candidate.attemptCount &&
+                item.attemptCount < maxAttempts &&
+                item.active && item.consent && !item.suppressed);
+            if (!recipient) return false;
+            recipient.status = "QUEUED";
+            return true;
+        },
+        async resetOutbox(recipientId, attemptCount) {
+            const outbox = outboxes.get(recipientId);
+            if (!outbox) throw new Error("Missing outbox");
+            outbox.idempotencyKey = `recipient-${recipientId}-retry-${attemptCount}`;
+            outbox.status = "PENDING";
+        },
+        async resumeCampaign(organizationId, campaignId) {
+            const campaign = campaigns.find((item) => item.organizationId === organizationId && item.id === campaignId);
+            if (!campaign || campaign.status === "CANCELED") return false;
+            campaign.status = "RUNNING";
+            return true;
+        },
+    };
+    const database: CampaignRetryDatabase = {
+        async transaction(_organizationId, _campaignId, operation) {
+            return operation(transaction);
+        },
+    };
+    return { campaigns, recipients, outboxes, database };
+}
+
+test("retry only requeues failed, consented, unsuppressed recipients and is idempotent", async () => {
+    const state = fakeRetryDatabase();
+    const retry = createRetryFailedCampaignService(state.database);
+    assert.deepEqual(await retry(orgA, campaignA), { retried: 1 });
+    assert.equal(state.recipients.find(({ id }) => id === "retry-ok")?.status, "QUEUED");
+    assert.equal(state.outboxes.get("retry-ok")?.idempotencyKey, "recipient-retry-ok-retry-5");
+    assert.equal(state.outboxes.get("retry-ok")?.status, "PENDING");
+    assert.equal(state.recipients.find(({ id }) => id === "bounced")?.status, "BOUNCED");
+    assert.equal(state.recipients.find(({ id }) => id === "no-consent")?.status, "FAILED");
+    assert.equal(state.recipients.find(({ id }) => id === "suppressed")?.status, "FAILED");
+    await assert.rejects(retry(orgA, campaignA), /No failed recipients are eligible for retry/);
+    await assert.rejects(retry(orgA, campaignB), (error: unknown) =>
+        error instanceof AppError && error.statusCode === 404);
+});
+
+test("retry rejects canceled campaigns and does not retry bounced recipients", async () => {
+    const state = fakeRetryDatabase();
+    state.campaigns[0].status = "CANCELED";
+    await assert.rejects(createRetryFailedCampaignService(state.database)(orgA, campaignA), /Canceled campaigns cannot be retried/);
+
+    const fresh = fakeRetryDatabase();
+    fresh.recipients.forEach((recipient) => {
+        if (recipient.campaignId === campaignA) recipient.status = "BOUNCED";
+    });
+    await assert.rejects(createRetryFailedCampaignService(fresh.database)(orgA, campaignA), /No failed recipients are eligible for retry/);
+});

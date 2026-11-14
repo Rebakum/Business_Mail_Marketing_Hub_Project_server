@@ -1,10 +1,24 @@
-import { Queue, Worker, type Job } from "bullmq";
+import { DelayedError, Queue, Worker, type Job } from "bullmq";
 import IORedis from "ioredis";
 import status from "http-status";
 import { AppError } from "@/app/errorHelpers/AppError";
+import { envVars } from "@/app/config/env";
 import { prisma } from "@/app/lib/prisma";
 import { MailboxEmailService } from "./mailbox.email.service";
-import { createUnsubscribeToken, decryptUnsubscribeToken } from "./mailMarketing.service";
+import {
+    assertCampaignWorkerAllowed,
+    validateCampaignPublicOrigin,
+} from "./campaignWorkerPolicy";
+import {
+    delayCampaignJobUntil,
+    getCampaignThrottleUntil,
+    MAX_CAMPAIGN_RECIPIENT_ATTEMPTS,
+} from "./mailMarketing.limits";
+import {
+    createUnsubscribeToken,
+    decryptUnsubscribeToken,
+    renderCampaignEmail,
+} from "./mailMarketing.service";
 
 const QUEUE_NAME = "mailhub-marketing";
 const OUTBOX_BATCH_SIZE = 50;
@@ -23,7 +37,7 @@ function safeErrorType(error: unknown): string {
 }
 
 function redisConnection() {
-    const url = process.env.MAILHUB_REDIS_URL ?? process.env.REDIS_URL;
+    const url = envVars.MAILHUB_REDIS_URL ?? envVars.REDIS_URL;
     if (!url) throw new AppError(status.SERVICE_UNAVAILABLE, "Campaign queue is not configured.");
     try {
         return new IORedis(url, {
@@ -37,25 +51,10 @@ function redisConnection() {
 }
 
 function publicOrigin(environmentName: string, label: string): string {
-    const configured = process.env[environmentName];
-    let url: URL;
-    try {
-        if (!configured) throw new Error();
-        url = new URL(configured);
-    } catch {
-        throw new AppError(status.SERVICE_UNAVAILABLE, `${label} is not configured.`);
-    }
-    if (
-        (url.protocol !== "https:" && !(process.env.NODE_ENV !== "production" && url.protocol === "http:")) ||
-        url.username ||
-        url.password ||
-        url.pathname !== "/" ||
-        url.search ||
-        url.hash
-    ) {
-        throw new AppError(status.SERVICE_UNAVAILABLE, `${label} is invalid.`);
-    }
-    return url.origin;
+    const configured = environmentName === "MAILHUB_PUBLIC_URL"
+        ? envVars.MAILHUB_PUBLIC_URL
+        : envVars.MAILHUB_PUBLIC_API_URL;
+    return validateCampaignPublicOrigin(configured, label, envVars);
 }
 
 function unsubscribePageUrl(token: string): string {
@@ -85,7 +84,7 @@ async function publishOutbox(queue: Queue<CampaignJob>): Promise<void> {
         where: { status: "PENDING", availableAt: { lte: now } },
         orderBy: [{ availableAt: "asc" }, { id: "asc" }],
         take: OUTBOX_BATCH_SIZE,
-        select: { id: true, type: true },
+        select: { id: true, type: true, idempotencyKey: true },
     });
     for (const entry of entries) {
         const claimed = await prisma.campaignOutbox.updateMany({
@@ -95,7 +94,7 @@ async function publishOutbox(queue: Queue<CampaignJob>): Promise<void> {
         if (claimed.count !== 1) continue;
         try {
             await queue.add(entry.type, { outboxId: entry.id }, {
-                jobId: entry.id,
+                jobId: entry.idempotencyKey,
                 attempts: 5,
                 backoff: { type: "exponential", delay: 30_000 },
                 removeOnComplete: { age: 7 * 24 * 60 * 60 },
@@ -144,6 +143,7 @@ async function dispatchCampaign(campaignId: string): Promise<void> {
             organizationId: true,
             status: true,
             scheduledAt: true,
+            skippedCount: true,
             selectedLists: { select: { listId: true } },
         },
     });
@@ -155,6 +155,35 @@ async function dispatchCampaign(campaignId: string): Promise<void> {
         data: { status: "RUNNING", startedAt: new Date() },
     });
     const listIds = campaign.selectedLists.map((item) => item.listId);
+    if (campaign.skippedCount === null && listIds.length > 0) {
+        const [targetCount, eligibleCount] = await prisma.$transaction([
+            prisma.contact.count({
+                where: {
+                    organizationId: campaign.organizationId,
+                    status: { not: "ARCHIVED" },
+                    listMemberships: { some: { listId: { in: listIds } } },
+                },
+            }),
+            prisma.contact.count({
+                where: {
+                    organizationId: campaign.organizationId,
+                    status: "ACTIVE",
+                    marketingConsentAt: { not: null },
+                    listMemberships: { some: { listId: { in: listIds } } },
+                    suppressions: { none: { organizationId: campaign.organizationId } },
+                },
+            }),
+        ]);
+        await prisma.campaign.updateMany({
+            where: { id: campaignId, skippedCount: null },
+            data: { skippedCount: Math.max(0, targetCount - eligibleCount) },
+        });
+    } else if (campaign.skippedCount === null) {
+        await prisma.campaign.updateMany({
+            where: { id: campaignId, skippedCount: null },
+            data: { skippedCount: 0 },
+        });
+    }
     if (listIds.length === 0) {
         await finishCampaignIfIdle(campaignId);
         return;
@@ -220,21 +249,6 @@ async function dispatchCampaign(campaignId: string): Promise<void> {
     await finishCampaignIfIdle(campaignId);
 }
 
-function renderText(html: string): string {
-    return html
-        .replace(/<\s*br\s*\/?>/gi, "\n")
-        .replace(/<\/\s*(p|div|li|h[1-6])\s*>/gi, "\n")
-        .replace(/<[^>]*>/g, " ")
-        .replace(/&nbsp;/gi, " ")
-        .replace(/&amp;/gi, "&")
-        .replace(/&lt;/gi, "<")
-        .replace(/&gt;/gi, ">")
-        .replace(/&quot;/gi, "\"")
-        .replace(/&#39;/gi, "'")
-        .replace(/[ \t]+\n/g, "\n")
-        .trim();
-}
-
 async function getOrCreateUnsubscribeToken(
     context: { organizationId: string; contactId: string; campaignRecipientId: string },
 ): Promise<string> {
@@ -275,9 +289,29 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
         include: { campaign: { include: { emailTemplate: true } }, contact: true },
     });
     if (!recipient) return;
-    if (["SENT", "OPENED", "CLICKED", "REPLIED", "FAILED", "UNSUBSCRIBED"].includes(recipient.status)) return;
+    if (["SENT", "OPENED", "CLICKED", "REPLIED", "FAILED", "UNSUBSCRIBED", "CANCELED"].includes(recipient.status)) return;
+    if (recipient.attemptCount >= MAX_CAMPAIGN_RECIPIENT_ATTEMPTS) {
+        await prisma.campaignRecipient.updateMany({
+            where: {
+                id: recipientId,
+                status: { in: [...ACTIVE_RECIPIENT_STATUSES] },
+                attemptCount: { gte: MAX_CAMPAIGN_RECIPIENT_ATTEMPTS },
+            },
+            data: { status: "FAILED", lastErrorCode: "ATTEMPT_LIMIT_REACHED" },
+        });
+        await finishCampaignIfIdle(recipient.campaignId);
+        return;
+    }
     const campaign = recipient.campaign;
     const contact = recipient.contact;
+    if (campaign.status === "CANCELED") {
+        await prisma.campaignRecipient.updateMany({
+            where: { id: recipientId, status: { in: [...ACTIVE_RECIPIENT_STATUSES] } },
+            data: { status: "CANCELED", lastErrorCode: "CAMPAIGN_CANCELED" },
+        });
+        await finishCampaignIfIdle(campaign.id);
+        return;
+    }
     if (
         !campaign.mailboxId ||
         !campaign.emailTemplate ||
@@ -304,11 +338,6 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
         return;
     }
 
-    const claimed = await prisma.campaignRecipient.updateMany({
-        where: { id: recipientId, status: { in: ["PENDING", "QUEUED", "RETRYING", "PROCESSING"] } },
-        data: { status: "PROCESSING", attemptCount: { increment: 1 }, startedAt: new Date() },
-    });
-    if (claimed.count !== 1) return;
     const attempt = recipient.attemptCount + 1;
     try {
         const currentContact = await prisma.contact.findFirst({
@@ -318,7 +347,7 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
                 status: "ACTIVE",
                 marketingConsentAt: { not: null },
             },
-            select: { id: true, email: true },
+            select: { id: true, email: true, name: true, company: true },
         });
         if (!currentContact) {
             await prisma.campaignRecipient.update({
@@ -345,11 +374,6 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
             await finishCampaignIfIdle(campaign.id);
             return;
         }
-        const stillProcessing = await prisma.campaignRecipient.findFirst({
-            where: { id: recipientId, status: "PROCESSING" },
-            select: { id: true },
-        });
-        if (!stillProcessing) return;
         const unsubscribeToken = await getOrCreateUnsubscribeToken({
             organizationId: campaign.organizationId,
             contactId: currentContact.id,
@@ -357,40 +381,143 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
         });
         const unsubscribeUrl = unsubscribePageUrl(unsubscribeToken);
         const oneClickUnsubscribeUrl = unsubscribeApiUrl(unsubscribeToken);
-        const subject = campaign.subjectLine ?? campaign.emailTemplate.subject;
-        const bodyHtml = campaign.emailTemplate.bodyHtml;
-        const html = `${bodyHtml}<hr><p>You received this email because you consented to marketing messages. <a href="${unsubscribeUrl}">Unsubscribe</a></p>`;
-        const text = `${campaign.emailTemplate.bodyText ?? renderText(bodyHtml)}\n\nUnsubscribe: ${unsubscribeUrl}`;
-        const result = await MailboxEmailService.send(campaign.organizationId, campaign.mailboxId, {
-            mode: "new",
-            to: [currentContact.email],
-            cc: [],
-            bcc: [],
-            subject,
-            html,
-            text,
-            attachments: [],
-            marketingUnsubscribeUrl: oneClickUnsubscribeUrl,
-        });
-        if (result.rejectedRecipients.length > 0 || !result.acceptedRecipients.length) {
-            await prisma.campaignRecipient.update({
-                where: { id: recipientId },
-                data: { status: "FAILED", lastErrorCode: "SMTP_REJECTED" },
+        const variables = {
+            email: currentContact.email,
+            firstName: currentContact.name?.trim().split(/\s+/)[0] ?? "",
+            company: currentContact.company ?? "",
+        };
+        const rendered = renderCampaignEmail(
+            campaign.emailTemplate,
+            campaign.subjectLine,
+            variables,
+            unsubscribeUrl,
+        );
+        const submission = await prisma.$transaction(async (transaction) => {
+            await transaction.$queryRaw`
+                SELECT pg_advisory_xact_lock(hashtextextended(${campaign.organizationId}, 0))
+            `;
+            const claimed = await transaction.campaignRecipient.updateMany({
+                where: {
+                    id: recipientId,
+                    status: { in: ["PENDING", "QUEUED", "RETRYING", "PROCESSING"] },
+                },
+                data: {
+                    status: "PROCESSING",
+                    attemptCount: { increment: 1 },
+                    startedAt: new Date(),
+                },
             });
-            await finishCampaignIfIdle(campaign.id);
-            return;
+            if (claimed.count !== 1) return { state: "skipped" as const };
+
+            const now = new Date();
+            const utcDayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+            const utcNextDayStart = new Date(utcDayStart.getTime() + 24 * 60 * 60 * 1000);
+            const recentWindowStart = new Date(now.getTime() - 60_000);
+            const settings = await transaction.mailHubSettings.findUnique({
+                where: { organizationId: campaign.organizationId },
+                select: { dailySendLimit: true, ratePerMinute: true },
+            });
+            const dailySubmitted = await transaction.campaignRecipient.count({
+                where: {
+                    id: { not: recipientId },
+                    campaign: { organizationId: campaign.organizationId },
+                    OR: [
+                        {
+                            status: { in: ["SENT", "OPENED", "CLICKED", "REPLIED"] },
+                            sentAt: { gte: utcDayStart, lt: utcNextDayStart },
+                        },
+                        {
+                            status: "PROCESSING",
+                            startedAt: { gte: utcDayStart, lt: utcNextDayStart },
+                        },
+                    ],
+                },
+            });
+            const recentSubmissions = await transaction.$queryRaw<Array<{
+                count: number;
+                oldest: Date | null;
+            }>>`
+                SELECT
+                    COUNT(*)::int AS "count",
+                    MIN(CASE
+                        WHEN r."status" IN ('SENT', 'OPENED', 'CLICKED', 'REPLIED') THEN r."sentAt"
+                        ELSE r."startedAt"
+                    END) AS "oldest"
+                FROM "campaign_recipient" r
+                INNER JOIN "campaign" c ON c."id" = r."campaignId"
+                WHERE c."organizationId" = ${campaign.organizationId}
+                  AND r."id" <> ${recipientId}
+                  AND (
+                    (r."status" IN ('SENT', 'OPENED', 'CLICKED', 'REPLIED') AND r."sentAt" >= ${recentWindowStart})
+                    OR (r."status" = 'PROCESSING' AND r."startedAt" >= ${recentWindowStart})
+                  )
+            `;
+            const throttleUntil = getCampaignThrottleUntil(now, {
+                dailySendLimit: settings?.dailySendLimit ?? null,
+                submittedToday: dailySubmitted,
+                ratePerMinute: settings?.ratePerMinute ??
+                    envVars.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? 60,
+                submittedInLastMinute: recentSubmissions[0]?.count ?? 0,
+                oldestRecentSubmission: recentSubmissions[0]?.oldest ?? null,
+            });
+            if (throttleUntil) {
+                await transaction.campaignRecipient.update({
+                    where: { id: recipientId },
+                    data: {
+                        status: "QUEUED",
+                        attemptCount: { decrement: 1 },
+                        startedAt: null,
+                    },
+                });
+                const dailyLimitDelayed = settings?.dailySendLimit != null &&
+                    dailySubmitted >= settings.dailySendLimit;
+                return { state: "deferred" as const, until: throttleUntil, dailyLimitDelayed };
+            }
+
+            const result = await MailboxEmailService.send(campaign.organizationId, campaign.mailboxId!, {
+                mode: "new",
+                to: [currentContact.email],
+                cc: [],
+                bcc: [],
+                subject: rendered.subject,
+                html: rendered.html,
+                text: rendered.text,
+                attachments: [],
+                marketingUnsubscribeUrl: oneClickUnsubscribeUrl,
+            }, { saveToSent: false });
+            if (result.rejectedRecipients.length > 0 || !result.acceptedRecipients.length) {
+                await transaction.campaignRecipient.update({
+                    where: { id: recipientId },
+                    data: { status: "FAILED", lastErrorCode: "SMTP_REJECTED" },
+                });
+                return { state: "failed" as const };
+            }
+            await transaction.campaignRecipient.update({
+                where: { id: recipientId },
+                data: {
+                    status: "SENT",
+                    sentAt: new Date(),
+                    providerMessageId: result.messageId,
+                    lastErrorCode: null,
+                },
+            });
+            return { state: "sent" as const };
+        }, { maxWait: 10_000, timeout: 180_000 });
+        if (submission.state === "deferred") {
+            await prisma.campaignOutbox.updateMany({
+                where: { id: job.data.outboxId, status: "PUBLISHED" },
+                data: {
+                    availableAt: submission.until,
+                    lastErrorCode: submission.dailyLimitDelayed ? "DAILY_LIMIT_DELAY" : "RATE_LIMIT_DELAY",
+                },
+            });
+            await delayCampaignJobUntil(job, submission.until);
         }
-        await prisma.campaignRecipient.update({
-            where: { id: recipientId },
-            data: {
-                status: "SENT",
-                sentAt: new Date(),
-                providerMessageId: result.messageId,
-                lastErrorCode: null,
-            },
-        });
-        await finishCampaignIfIdle(campaign.id);
+        if (submission.state === "sent" || submission.state === "failed") {
+            await finishCampaignIfIdle(campaign.id);
+        }
     } catch (error) {
+        if (error instanceof DelayedError) throw error;
         const attempts = typeof job.opts.attempts === "number" ? job.opts.attempts : 1;
         const exhausted = job.attemptsMade + 1 >= attempts;
         await prisma.campaignRecipient.update({
@@ -413,6 +540,10 @@ async function processOutboxJob(job: Job<CampaignJob>): Promise<void> {
         select: { id: true, campaignId: true, recipientId: true, type: true },
     });
     if (!outbox) return;
+    await prisma.campaignOutbox.updateMany({
+        where: { id: outbox.id, status: "PUBLISHED", lastErrorCode: { in: ["DAILY_LIMIT_DELAY", "RATE_LIMIT_DELAY"] } },
+        data: { lastErrorCode: null },
+    });
     if (outbox.type === "DISPATCH_CAMPAIGN") {
         await dispatchCampaign(outbox.campaignId);
         return;
@@ -423,20 +554,19 @@ async function processOutboxJob(job: Job<CampaignJob>): Promise<void> {
 export async function startCampaignWorker(): Promise<{
     close: () => Promise<void>;
 }> {
-    if (process.env.NODE_ENV !== "production" || process.env.MAILHUB_CAMPAIGN_WORKER_ENABLED !== "true") {
-        throw new AppError(status.SERVICE_UNAVAILABLE, "Campaign delivery worker is disabled outside explicitly enabled production.");
-    }
-    if (!/^[0-9a-fA-F]{64}$/.test(process.env.MAILHUB_UNSUBSCRIBE_TOKEN_KEY ?? "")) {
+    assertCampaignWorkerAllowed(envVars);
+    if (!envVars.MAILHUB_UNSUBSCRIBE_TOKEN_KEY) {
         throw new AppError(status.SERVICE_UNAVAILABLE, "Campaign unsubscribe encryption is not configured.");
     }
     publicOrigin("MAILHUB_PUBLIC_URL", "Campaign unsubscribe page URL");
     publicOrigin("MAILHUB_PUBLIC_API_URL", "Campaign unsubscribe API URL");
     const connection = redisConnection();
     const queue = new Queue<CampaignJob>(QUEUE_NAME, { connection });
-    const concurrency = Number(process.env.MAILHUB_CAMPAIGN_WORKER_CONCURRENCY ?? "4");
-    const rateLimit = Number(process.env.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? "60");
+    const concurrency = envVars.MAILHUB_CAMPAIGN_WORKER_CONCURRENCY ?? 4;
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 20 ||
-        !Number.isInteger(rateLimit) || rateLimit < 1 || rateLimit > 600) {
+        !Number.isInteger(envVars.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? 60) ||
+        (envVars.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? 60) < 1 ||
+        (envVars.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? 60) > 600) {
         await queue.close();
         await connection.quit();
         throw new AppError(status.SERVICE_UNAVAILABLE, "Campaign worker limits are invalid.");
@@ -447,7 +577,7 @@ export async function startCampaignWorker(): Promise<{
         {
             connection,
             concurrency,
-            limiter: { max: rateLimit, duration: 60_000 },
+            limiter: { max: 600, duration: 60_000 },
         },
     );
     const reportRedisError = (error: Error) => {

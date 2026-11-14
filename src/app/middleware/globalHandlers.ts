@@ -3,8 +3,52 @@ import status from "http-status";
 import { AppError } from "../errorHelpers/AppError";
 import { Prisma } from "../../../prisma/generated/prisma/client";
 import { ZodError } from "zod";
+import { envVars } from "../config/env";
 
-const isProd = process.env.NODE_ENV === "production";
+const isProd = envVars.NODE_ENV === "production";
+
+function safeSchemaIdentifier(value: unknown): string | undefined {
+    return typeof value === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(value)
+        ? value
+        : undefined;
+}
+
+function getMailHubErrorDiagnostics(error: unknown): Record<string, unknown> | undefined {
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        const metadata = error.meta as Record<string, unknown> | undefined;
+        const adapter = metadata?.driverAdapterError as Record<string, unknown> | undefined;
+        const cause = adapter?.cause as Record<string, unknown> | undefined;
+        const table = safeSchemaIdentifier(cause?.table ?? metadata?.table);
+        const column = safeSchemaIdentifier(cause?.column ?? metadata?.column_name);
+        return {
+            prismaCode: error.code,
+            ...(safeSchemaIdentifier(metadata?.modelName) ? { model: safeSchemaIdentifier(metadata?.modelName) } : {}),
+            ...(table ? { table } : {}),
+            ...(column ? { column } : {}),
+        };
+    }
+
+    if (error instanceof ZodError) {
+        const validationFields: Array<{ field: string; code: string }> = [];
+        for (const issue of error.issues) {
+            if (issue.code === "unrecognized_keys") {
+                validationFields.push(...issue.keys
+                    .filter((key) => key === "mailboxId" || key === "organizationId")
+                    .map((key) => ({ field: key, code: issue.code })));
+                continue;
+            }
+            validationFields.push({
+                field: issue.path.map(String).join("."),
+                code: issue.code,
+            });
+        }
+        return {
+            validationFields,
+        };
+    }
+
+    return undefined;
+}
 
 interface IErrorResponse {
     success: false;
@@ -14,6 +58,26 @@ interface IErrorResponse {
         details?: unknown;
     };
     stack?: string;
+}
+
+function getErrorCategory(path: string, statusCode: number): string {
+    if (statusCode === 413) return "VALIDATION";
+    if (path.startsWith("/api/v1/auth/") || statusCode === status.UNAUTHORIZED) {
+        return "AUTHENTICATION";
+    }
+    if (path.startsWith("/api/v1/mail-hub/") && path.includes("/mailboxes")) {
+        return "MAILBOX_CONFIGURATION";
+    }
+    if (statusCode >= 500) return "INTERNAL_SERVER_ERROR";
+    return "REQUEST";
+}
+
+function getSafeActualPath(req: Request): string {
+    const path = (typeof req.originalUrl === "string" ? req.originalUrl : req.path || "/").split("?")[0];
+    return path.split("/").map((segment) => {
+        if (segment.includes("@") || /^[A-Za-z0-9._~-]{32,}$/.test(segment)) return "[REDACTED]";
+        return segment;
+    }).join("/");
 }
 
 export function errorHandler(
@@ -181,6 +245,13 @@ export function errorHandler(
         }));
     }
 
+    // ---------- Oversized JSON body ----------
+    else if (err.type === "entity.too.large") {
+        statusCode = 413;
+        message = "The draft is too large. Remove large images or attachments.";
+        details = null;
+    }
+
     // ---------- Malformed JSON body (express.json() parse failure) ----------
     else if (err.type === "entity.parse.failed" || err instanceof SyntaxError && "body" in err) {
         statusCode = status.BAD_REQUEST;
@@ -220,15 +291,10 @@ export function errorHandler(
     }
 
     // ---------- Safe error classification log ----------
-    console.error({
-        name: typeof err.name === "string" ? err.name : "UnknownError",
-        code: typeof err.code === "string" ? err.code : undefined,
-        path: req.route?.path ? `${req.baseUrl}${req.route.path}` : req.baseUrl || "unmatched",
-        method: req.method,
-    });
-
     let code = "INTERNAL_SERVER_ERROR";
-    if (err.name === "ZodError" || finalStatusCode === status.BAD_REQUEST) {
+    if (err.type === "entity.too.large") {
+        code = "PAYLOAD_TOO_LARGE";
+    } else if (err.name === "ZodError" || finalStatusCode === status.BAD_REQUEST) {
         code = "VALIDATION_ERROR";
     } else if (finalStatusCode === status.UNAUTHORIZED) {
         code = "UNAUTHORIZED";
@@ -240,7 +306,42 @@ export function errorHandler(
         code = "CONFLICT";
     } else if (finalStatusCode === 422) {
         code = "UNPROCESSABLE_ENTITY";
+    } else if (finalStatusCode === status.SERVICE_UNAVAILABLE) {
+        code = "SERVICE_UNAVAILABLE";
+    } else if (finalStatusCode === status.BAD_GATEWAY) {
+        code = "BAD_GATEWAY";
+    } else if (finalStatusCode === status.GATEWAY_TIMEOUT) {
+        code = "GATEWAY_TIMEOUT";
     }
+
+    const actualPath = getSafeActualPath(req);
+    const matchedRoute = req.route?.path
+        ? `${req.mailHubBaseUrl ?? req.baseUrl}${req.route.path}`
+        : null;
+    const errorName = err && typeof err.name === "string" && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(err.name)
+        ? err.name
+        : "UnknownError";
+    const sensitiveMessage = /\b(password|passphrase|token|secret|cookie|authorization|credential|encryption key)\b/i.test(message);
+    const safeMessage = finalStatusCode >= 500 && !(err instanceof AppError) || sensitiveMessage
+        ? "Request failed."
+        : message;
+
+    const mailHubDiagnostics = !isProd && actualPath.startsWith("/api/v1/mail-hub/")
+        ? getMailHubErrorDiagnostics(err)
+        : undefined;
+
+    console.error({
+        requestId: req.requestId ?? "unavailable",
+        method: req.method,
+        actualPath,
+        matchedRoute,
+        statusCode: finalStatusCode,
+        errorName,
+        errorCode: code,
+        safeMessage,
+        category: getErrorCategory(actualPath, finalStatusCode),
+        ...(mailHubDiagnostics ? { diagnostics: mailHubDiagnostics } : {}),
+    });
 
     const response: IErrorResponse = {
         success: false,

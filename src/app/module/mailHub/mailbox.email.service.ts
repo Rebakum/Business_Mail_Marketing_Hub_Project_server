@@ -4,6 +4,7 @@ import sanitizeHtml from "sanitize-html";
 import status from "http-status";
 import { z } from "zod";
 import { Prisma } from "../../../../prisma/generated/prisma/client";
+import { envVars } from "@/app/config/env";
 import { AppError } from "@/app/errorHelpers/AppError";
 import { createMailboxCredentialCipher, type NullableMailboxCredentialEnvelope } from "@/app/lib/mailboxCredentials";
 import {
@@ -13,6 +14,7 @@ import {
 } from "@/app/lib/mailboxNetwork";
 import { validateMailboxConnectionConfig, type MailboxConnectionConfig } from "@/app/lib/mailboxConfig";
 import { prisma } from "@/app/lib/prisma";
+import { recordMailboxVerification } from "./mailbox.service";
 import {
     decodeOutgoingAttachments,
     isAllowedAttachmentMimeType,
@@ -28,6 +30,7 @@ import type { SendEmailInput } from "./mailbox.validation";
 const mailboxEmailSelect = {
     id: true,
     organizationId: true,
+    provider: true,
     email: true,
     connectionConfig: true,
     credentialCiphertext: true,
@@ -44,7 +47,15 @@ interface MailboxRepository {
 
 export interface MailboxEmailEnvironment {
     MAILHUB_SMTP_ALLOWED_HOSTS?: string;
-    MAILHUB_SMTP_CONNECTION_TIMEOUT?: string;
+    MAILHUB_SMTP_CONNECTION_TIMEOUT?: string | number;
+}
+
+interface SmtpDiagnostic {
+    category: string;
+    originalErrorName: string;
+    errorCode?: string;
+    hostname: string;
+    connectionStage: string;
 }
 
 interface SmtpTransportOptions {
@@ -98,11 +109,20 @@ interface MailboxEmailDependencies {
     getEnvironment: () => MailboxEmailEnvironment;
     resolveHost: (host: string) => Promise<string[]>;
     createTransport: (options: SmtpTransportOptions) => SmtpClient;
+    buildRawMessage?: (mail: SendMailOptions) => Promise<Buffer>;
     decryptCredential: (
         envelope: NullableMailboxCredentialEnvelope,
         context?: { organizationId: string; mailboxId: string },
     ) => string;
+    recordVerification?: typeof recordMailboxVerification;
+    logDiagnostic?: (diagnostic: SmtpDiagnostic) => void;
+    logSentCopyFailure?: (diagnostic: { category: "sent_copy"; connectionStage: "message_generation" | "imap_append" }) => void;
     imap: {
+        appendSentMessage(
+            organizationId: string,
+            mailboxId: string,
+            rawMessage: Buffer,
+        ): Promise<boolean | null>;
         getMessage(
             organizationId: string,
             mailboxId: string,
@@ -130,8 +150,37 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 120_000;
 const MAX_MESSAGE_ID_LENGTH = 252;
 
-function safeError(statusCode: number, message: string): AppError {
-    return new AppError(statusCode, message);
+async function buildRawMessage(mail: SendMailOptions): Promise<Buffer> {
+    const streamTransport = nodemailer.createTransport({
+        streamTransport: true,
+        buffer: true,
+        newline: "windows",
+    });
+    try {
+        const result = await streamTransport.sendMail(mail);
+        if (!Buffer.isBuffer(result.message)) {
+            throw new Error("Nodemailer did not return a buffered message.");
+        }
+        return result.message;
+    } finally {
+        streamTransport.close();
+    }
+}
+
+function logSentCopyFailure(
+    dependencies: MailboxEmailDependencies,
+    connectionStage: "message_generation" | "imap_append",
+): void {
+    const diagnostic = { category: "sent_copy" as const, connectionStage };
+    if (dependencies.logSentCopyFailure) {
+        dependencies.logSentCopyFailure(diagnostic);
+        return;
+    }
+    console.error("Mail Hub sent copy could not be saved.", diagnostic);
+}
+
+function safeError(statusCode: number, message: string, cause?: unknown): AppError {
+    return new AppError(statusCode, message, "", cause);
 }
 
 function readTimeout(environment: MailboxEmailEnvironment): number {
@@ -161,6 +210,75 @@ function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
     });
 }
 
+const SAFE_SMTP_ERROR_NAMES = new Set([
+    "Error",
+    "TypeError",
+    "RangeError",
+    "AggregateError",
+]);
+const SAFE_SMTP_ERROR_CODES = new Set([
+    "EAUTH",
+    "ETIMEDOUT",
+    "ECONNECTION",
+    "ECONNREFUSED",
+    "ECONNRESET",
+    "EHOSTUNREACH",
+    "ENETUNREACH",
+    "ENOTFOUND",
+    "EAI_AGAIN",
+    "ESOCKET",
+    "EPROTO",
+    "CERT_HAS_EXPIRED",
+    "ERR_TLS_CERT_ALTNAME_INVALID",
+    "ERR_SSL_WRONG_VERSION_NUMBER",
+    "CONNECT_TIMEOUT",
+    "GREETING_TIMEOUT",
+    "SOCKET_TIMEOUT",
+]);
+
+function logSmtpDiagnostic(
+    dependencies: MailboxEmailDependencies,
+    error: unknown,
+    hostname: string,
+    connectionStage: string,
+    syntheticCode?: string,
+): void {
+    const rawName = error !== null && typeof error === "object" && "name" in error &&
+        typeof error.name === "string"
+        ? error.name
+        : "UnknownError";
+    const rawCode = error !== null && typeof error === "object" && "code" in error &&
+        (typeof error.code === "string" || typeof error.code === "number")
+        ? String(error.code).toUpperCase()
+        : undefined;
+    const errorCode = syntheticCode ?? (rawCode && SAFE_SMTP_ERROR_CODES.has(rawCode) ? rawCode : undefined);
+    const category = errorCode === "EAUTH"
+        ? "authentication"
+        : errorCode?.includes("TIMEOUT")
+            ? "timeout"
+            : connectionStage === "host_allowlist" || connectionStage === "public_ip_validation"
+                ? "network_policy"
+                : connectionStage === "dns_resolution"
+                    ? "dns"
+                    : connectionStage === "credential_decryption"
+                        ? "credential"
+                        : connectionStage === "smtp_configuration"
+                            ? "configuration"
+                            : "smtp";
+    const diagnostic: SmtpDiagnostic = {
+        category,
+        originalErrorName: SAFE_SMTP_ERROR_NAMES.has(rawName) ? rawName : "UnknownError",
+        ...(errorCode ? { errorCode } : {}),
+        hostname,
+        connectionStage,
+    };
+    if (dependencies.logDiagnostic) {
+        dependencies.logDiagnostic(diagnostic);
+        return;
+    }
+    console.error("Mail Hub SMTP connection failure.", diagnostic);
+}
+
 function normalizeSmtpError(error: unknown): never {
     if (error instanceof AppError) throw error;
 
@@ -172,12 +290,12 @@ function normalizeSmtpError(error: unknown): never {
         : 0;
 
     if (code === "EAUTH" || code.includes("AUTH") || responseCode === 535 || responseCode === 534) {
-        throw safeError(status.BAD_GATEWAY, "SMTP authentication failed.");
+        throw safeError(status.BAD_GATEWAY, "SMTP authentication failed.", error);
     }
     if (code.includes("TIMEOUT") || code === "ETIMEDOUT") {
-        throw safeError(status.GATEWAY_TIMEOUT, "SMTP server connection timed out.");
+        throw safeError(status.GATEWAY_TIMEOUT, "SMTP server connection timed out.", error);
     }
-    throw safeError(status.BAD_GATEWAY, "SMTP server is unavailable or rejected the request.");
+    throw safeError(status.BAD_GATEWAY, "SMTP server is unavailable or rejected the request.", error);
 }
 
 function addressList(addresses: string[] | undefined): string[] {
@@ -265,7 +383,7 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
 
         let config: MailboxConnectionConfig;
         try {
-            config = validateMailboxConnectionConfig(mailbox.connectionConfig);
+            config = validateMailboxConnectionConfig(mailbox.connectionConfig, mailbox.provider);
         } catch {
             throw safeError(status.CONFLICT, "Mailbox connection configuration is invalid.");
         }
@@ -273,6 +391,13 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
 
         const allowedHosts = parseMailboxAllowedHosts(dependencies.getEnvironment().MAILHUB_SMTP_ALLOWED_HOSTS);
         if (!allowedHosts.has(config.smtp.host.toLowerCase())) {
+            logSmtpDiagnostic(
+                dependencies,
+                new Error("SMTP hostname is not allowlisted."),
+                config.smtp.host,
+                "host_allowlist",
+                "SMTP_HOST_NOT_ALLOWED",
+            );
             throw safeError(status.FORBIDDEN, "SMTP server host is not allowed.");
         }
 
@@ -282,8 +407,9 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
                 organizationId: mailbox.organizationId,
                 mailboxId: mailbox.id,
             });
-        } catch {
-            throw safeError(status.CONFLICT, "Mailbox credentials are unavailable.");
+        } catch (error) {
+            logSmtpDiagnostic(dependencies, error, config.smtp.host, "credential_decryption");
+            throw safeError(status.CONFLICT, "Mailbox credentials are unavailable.", error);
         }
 
         return { mailbox, config, smtp: config.smtp, credential };
@@ -292,7 +418,11 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
     async function withTransport<T>(
         organizationId: string,
         mailboxId: string,
-        action: (transport: SmtpClient, mailbox: MailboxEmailRecord) => Promise<T>,
+        action: (
+            transport: SmtpClient,
+            mailbox: MailboxEmailRecord,
+            config: MailboxConnectionConfig,
+        ) => Promise<T>,
     ): Promise<T> {
         const { mailbox, config, smtp, credential } = await getMailbox(organizationId, mailboxId);
         const timeout = readTimeout(dependencies.getEnvironment());
@@ -300,16 +430,24 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
         try {
             addresses = await withTimeout(dependencies.resolveHost(smtp.host), timeout);
         } catch (error) {
+            logSmtpDiagnostic(dependencies, error, smtp.host, "dns_resolution");
             if (error instanceof AppError) throw error;
             const code = error !== null && typeof error === "object" && "code" in error
                 ? String(error.code).toUpperCase()
                 : "";
             if (code.includes("TIMEOUT")) {
-                throw safeError(status.GATEWAY_TIMEOUT, "SMTP server connection timed out.");
+                throw safeError(status.GATEWAY_TIMEOUT, "SMTP server connection timed out.", error);
             }
-            throw safeError(status.BAD_GATEWAY, "SMTP server host could not be resolved.");
+            throw safeError(status.BAD_GATEWAY, "SMTP server host could not be resolved.", error);
         }
         if (addresses.length === 0 || addresses.some((address) => !isPublicMailboxAddress(address))) {
+            logSmtpDiagnostic(
+                dependencies,
+                new Error("SMTP host resolved to a non-public address."),
+                smtp.host,
+                "public_ip_validation",
+                "SMTP_HOST_NOT_PUBLIC",
+            );
             throw safeError(status.FORBIDDEN, "SMTP server host is not allowed.");
         }
 
@@ -328,13 +466,15 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
                 logger: false,
                 debug: false,
             });
-        } catch {
-            throw safeError(status.BAD_GATEWAY, "SMTP server connection could not be started.");
+        } catch (error) {
+            logSmtpDiagnostic(dependencies, error, smtp.host, "smtp_configuration");
+            throw safeError(status.BAD_GATEWAY, "SMTP server connection could not be started.", error);
         }
 
         try {
-            return await action(transport, mailbox);
+            return await action(transport, mailbox, config);
         } catch (error) {
+            logSmtpDiagnostic(dependencies, error, smtp.host, "smtp_operation");
             return normalizeSmtpError(error);
         } finally {
             transport.close();
@@ -342,15 +482,33 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
     }
 
     async function verifyConnection(organizationId: string, mailboxId: string): Promise<{ connected: true }> {
-        return withTransport(organizationId, mailboxId, async (transport) => {
-            await withTimeout(transport.verify(), readTimeout(dependencies.getEnvironment()));
-            return { connected: true };
-        });
+        try {
+            await withTransport(organizationId, mailboxId, async (transport) => {
+                await withTimeout(transport.verify(), readTimeout(dependencies.getEnvironment()));
+                return { connected: true };
+            });
+        } catch (error) {
+            if (!(error instanceof AppError && error.statusCode === status.NOT_FOUND)) {
+                await dependencies.recordVerification?.(organizationId, mailboxId, {
+                    connected: false,
+                    authenticationFailed: error instanceof AppError && /authentication failed/i.test(error.message),
+                });
+            }
+            throw error;
+        }
+        await dependencies.recordVerification?.(organizationId, mailboxId, { connected: true });
+        return { connected: true };
     }
 
-    async function send(organizationId: string, mailboxId: string, input: SendEmailInput) {
+    async function send(
+        organizationId: string,
+        mailboxId: string,
+        input: SendEmailInput,
+        options: { saveToSent?: boolean } = {},
+    ) {
         const outgoingAttachments = decodeOutgoingAttachments(input.attachments);
-        return withTransport(organizationId, mailboxId, async (transport, mailbox) => {
+        return withTransport(organizationId, mailboxId, async (transport, mailbox, config) => {
+            const shouldSaveToSent = options.saveToSent ?? true;
             let to = addressList(input.to);
             let cc = addressList(input.cc);
             const bcc = addressList(input.bcc);
@@ -480,11 +638,44 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
                     }
                     : {}),
             };
-            const result = await withTimeout(transport.sendMail(mail), readTimeout(dependencies.getEnvironment()));
+            let sentCopySaved: boolean | undefined;
+            let rawMessage: Buffer | undefined;
+            if (shouldSaveToSent && config.saveToSent) {
+                try {
+                    rawMessage = await (dependencies.buildRawMessage ?? buildRawMessage)(mail);
+                } catch {
+                    sentCopySaved = false;
+                    logSentCopyFailure(dependencies, "message_generation");
+                }
+            }
+
+            const result = await withTimeout(
+                transport.sendMail(rawMessage ? { ...mail, raw: rawMessage } : mail),
+                readTimeout(dependencies.getEnvironment()),
+            );
             const acceptedRecipients = safeRecipientDetails(result.accepted);
             const rejectedRecipients = safeRecipientDetails(result.rejected);
             if (acceptedRecipients.length === 0) {
                 throw safeError(status.BAD_GATEWAY, "SMTP server rejected all email recipients.");
+            }
+
+            if (shouldSaveToSent && config.saveToSent && rawMessage) {
+                try {
+                    const saved = await dependencies.imap.appendSentMessage(
+                        organizationId,
+                        mailbox.id,
+                        rawMessage,
+                    );
+                    if (saved === false) {
+                        sentCopySaved = false;
+                        logSentCopyFailure(dependencies, "imap_append");
+                    } else if (saved === true) {
+                        sentCopySaved = true;
+                    }
+                } catch {
+                    sentCopySaved = false;
+                    logSentCopyFailure(dependencies, "imap_append");
+                }
             }
             return {
                 messageId: result.messageId ?? null,
@@ -492,6 +683,7 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
                 rejectedCount: rejectedRecipients.length,
                 acceptedRecipients,
                 rejectedRecipients,
+                ...(sentCopySaved === undefined ? {} : { sentCopySaved }),
             };
         });
     }
@@ -508,13 +700,14 @@ const prismaMailboxRepository: MailboxRepository = {
     },
 };
 
-const mailboxCredentialCipher = createMailboxCredentialCipher();
+const mailboxCredentialCipher = createMailboxCredentialCipher(() => envVars);
 
 export const MailboxEmailService = createMailboxEmailService({
     repository: prismaMailboxRepository,
-    getEnvironment: () => process.env,
+    getEnvironment: () => envVars,
     resolveHost: (host) => resolvePublicMailboxAddresses(host),
     createTransport: (options) => nodemailer.createTransport(options),
     decryptCredential: (envelope, context) => mailboxCredentialCipher.decrypt(envelope, context),
+    recordVerification: recordMailboxVerification,
     imap: MailboxImapService,
 });

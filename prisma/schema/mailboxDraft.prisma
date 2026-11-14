@@ -1,0 +1,34 @@
+model MailboxDraft {
+    id             String   @id @default(uuid())
+    organizationId String
+    mailboxId      String
+    to             String[]
+    cc             String[]
+    bcc            String[]
+    subject        String   @default("")
+    bodyHtml       String   @default("")
+    bodyText       String   @default("")
+    createdAt      DateTime @default(now())
+    updatedAt      DateTime @updatedAt
+
+    mailbox     Mailbox                 @relation(fields: [mailboxId, organizationId], references: [id, organizationId], onDelete: Cascade)
+    attachments MailboxDraftAttachment[]
+
+    @@index([organizationId, mailboxId, updatedAt])
+    @@map("mailbox_draft")
+}
+
+model MailboxDraftAttachment {
+    id          String   @id @default(uuid())
+    draftId     String
+    filename    String
+    contentType String
+    content     Bytes
+    size        Int
+    createdAt   DateTime @default(now())
+
+    draft MailboxDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+
+    @@index([draftId])
+    @@map("mailbox_draft_attachment")
+}

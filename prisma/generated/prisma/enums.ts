@@ -79,6 +79,7 @@ export const CampaignStatus = {
   QUEUED: 'QUEUED',
   RUNNING: 'RUNNING',
   PAUSED: 'PAUSED',
+  CANCELED: 'CANCELED',
   COMPLETED: 'COMPLETED',
   FAILED: 'FAILED'
 } as const
@@ -97,7 +98,8 @@ export const RecipientStatus = {
   CLICKED: 'CLICKED',
   REPLIED: 'REPLIED',
   BOUNCED: 'BOUNCED',
-  UNSUBSCRIBED: 'UNSUBSCRIBED'
+  UNSUBSCRIBED: 'UNSUBSCRIBED',
+  CANCELED: 'CANCELED'
 } as const
 
 export type RecipientStatus = (typeof RecipientStatus)[keyof typeof RecipientStatus]

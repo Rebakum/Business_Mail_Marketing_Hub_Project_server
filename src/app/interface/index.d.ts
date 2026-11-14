@@ -5,6 +5,8 @@ declare global {
     namespace Express {
         interface Request {
             user?: IAuthenticatedUser
+            requestId?: string;
+            mailHubBaseUrl?: string;
         }
     }
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ImapFlow, ImapFlowOptions } from "imapflow";
 import { AppError } from "../src/app/errorHelpers/AppError";
-import { createMailboxImapService } from "../src/app/module/mailHub/mailbox.imap.service";
+import { createMailboxImapService, resolveFolderPath } from "../src/app/module/mailHub/mailbox.imap.service";
 
 const organizationId = "00000000-0000-4000-8000-000000000001";
 const otherOrganizationId = "00000000-0000-4000-8000-000000000002";
@@ -35,16 +35,26 @@ const attachmentSource = Buffer.from(
 
 function createFixture(options: {
     uids?: number[];
+    unreadUids?: number[];
+    uidsByFolder?: Record<string, number[]>;
+    unreadUidsByFolder?: Record<string, number[]>;
     uidValidity?: bigint;
     organizationExists?: boolean;
     host?: string;
+    allowedHosts?: string;
     resolvedAddresses?: string[];
     connectError?: unknown;
     source?: Buffer;
     trash?: boolean;
     moveError?: unknown;
     moveResult?: boolean;
+    flagUpdateResult?: boolean;
     folders?: string[];
+    savedDraftCount?: number;
+    countDraftsError?: unknown;
+    sentFolder?: { path: string; specialUse?: string };
+    appendError?: unknown;
+    appendResult?: boolean;
 } = {}) {
     const calls: {
         scopedIds: Array<[string, string]>;
@@ -54,9 +64,18 @@ function createFixture(options: {
         flagsRemoved: Array<[string, string[]]>;
         moves: Array<[string, string]>;
         deletes: string[];
+        appendedMessages: Array<[string, Buffer, string[]]>;
         clientOptions?: ImapFlowOptions;
         closed: number;
         loggedOut: number;
+        verificationOutcomes: Array<{ connected: boolean; authenticationFailed?: boolean }>;
+        diagnostics: Array<{
+            category: string;
+            originalErrorName: string;
+            errorCode?: string;
+            hostname?: string;
+            connectionStage: string;
+        }>;
     } = {
         scopedIds: [],
         fetchedUids: [],
@@ -65,8 +84,11 @@ function createFixture(options: {
         flagsRemoved: [],
         moves: [],
         deletes: [],
+        appendedMessages: [],
         closed: 0,
         loggedOut: 0,
+        verificationOutcomes: [],
+        diagnostics: [],
     };
 
     const mailbox = {
@@ -98,6 +120,11 @@ function createFixture(options: {
             return [
                 { path: "INBOX", delimiter: "/", specialUse: "\\Inbox" },
                 ...(options.trash ? [{ path: "Deleted Items", delimiter: "/", specialUse: "\\Trash" }] : []),
+                ...(options.sentFolder ? [{
+                    path: options.sentFolder.path,
+                    delimiter: "/",
+                    specialUse: options.sentFolder.specialUse,
+                }] : []),
                 ...(options.folders ?? []).map((path) => ({ path, delimiter: "/", specialUse: undefined })),
             ];
         },
@@ -105,13 +132,18 @@ function createFixture(options: {
             calls.openedFolders.push(folder);
             return { uidValidity: options.uidValidity ?? 10n, exists: options.uids?.length ?? 0 };
         },
-        async search() {
-            return options.uids ?? [];
+        async search(criteria?: { seen?: boolean }) {
+            const folder = calls.openedFolders.at(-1) ?? "INBOX";
+            if (criteria?.seen === false) {
+                return options.unreadUidsByFolder?.[folder] ?? options.unreadUids ?? options.uids ?? [];
+            }
+            return options.uidsByFolder?.[folder] ?? options.uids ?? [];
         },
         async fetchOne(sequence: string) {
             const uid = Number(sequence);
             calls.fetchedUids.push(uid);
-            if (!(options.uids ?? []).includes(uid)) return false;
+            const folder = calls.openedFolders.at(-1) ?? "INBOX";
+            if (!(options.uidsByFolder?.[folder] ?? options.uids ?? []).includes(uid)) return false;
             return {
                 uid,
                 source: options.source ?? source,
@@ -122,11 +154,11 @@ function createFixture(options: {
         },
         async messageFlagsAdd(uid: string, flags: string[]) {
             calls.flagsAdded.push([uid, flags]);
-            return true;
+            return options.flagUpdateResult ?? true;
         },
         async messageFlagsRemove(uid: string, flags: string[]) {
             calls.flagsRemoved.push([uid, flags]);
-            return true;
+            return options.flagUpdateResult ?? true;
         },
         async messageMove(uid: string, destination: string) {
             calls.moves.push([uid, destination]);
@@ -136,6 +168,11 @@ function createFixture(options: {
         async messageDelete(uid: string) {
             calls.deletes.push(uid);
             return true;
+        },
+        async append(path: string, content: Buffer, flags: string[]) {
+            calls.appendedMessages.push([path, content, flags]);
+            if (options.appendError) throw options.appendError;
+            return options.appendResult === false ? false : { uidValidity: 10n, uid: 42 };
         },
     } as unknown as ImapFlow;
 
@@ -149,12 +186,22 @@ function createFixture(options: {
                     ? null
                     : mailbox;
             },
+            async countDrafts() {
+                if (options.countDraftsError) throw options.countDraftsError;
+                return options.savedDraftCount ?? 0;
+            },
+        },
+        recordVerification: async (_organization, _requestedMailbox, outcome) => {
+            calls.verificationOutcomes.push(outcome);
         },
         getEnvironment: () => ({
-            MAILHUB_IMAP_ALLOWED_HOSTS: "imap.example.invalid",
+            MAILHUB_IMAP_ALLOWED_HOSTS: options.allowedHosts === undefined
+                ? "imap.example.invalid"
+                : options.allowedHosts,
             MAILHUB_IMAP_CONNECTION_TIMEOUT: "30000",
             MAILHUB_CURSOR_SIGNING_KEY: cursorKey,
         }),
+        logDiagnostic: (diagnostic) => calls.diagnostics.push(diagnostic),
         resolveHost: async () => options.resolvedAddresses ?? ["93.184.216.34"],
         createClient: (clientOptions) => {
             calls.clientOptions = clientOptions;
@@ -166,6 +213,45 @@ function createFixture(options: {
     return { service, calls };
 }
 
+test("Sent folder resolution prefers special-use and supports common fallback names", () => {
+    assert.equal(resolveFolderPath([
+        { path: "Sent Items" },
+        { path: "INBOX.Sent", specialUse: "\\Sent" },
+    ], "sent"), "INBOX.Sent");
+    for (const path of ["Sent", "INBOX.Sent", "Sent Items", "Sent Messages"]) {
+        assert.equal(resolveFolderPath([{ path }], "sent"), path);
+    }
+    assert.equal(resolveFolderPath([{ path: "INBOX" }], "sent"), null);
+});
+
+test("IMAP appends the exact raw message to Sent with the Seen flag", async () => {
+    const { service, calls } = createFixture({
+        sentFolder: { path: "INBOX.Sent", specialUse: "\\Sent" },
+    });
+    const raw = Buffer.from("From: a@example.invalid\r\n\r\nmessage");
+    assert.equal(await service.appendSentMessage(organizationId, mailboxId, raw), true);
+    assert.deepEqual(calls.appendedMessages, [["INBOX.Sent", raw, ["\\Seen"]]]);
+});
+
+test("IMAP skips append when no Sent folder exists and safely reports append failures", async () => {
+    const missing = createFixture();
+    assert.equal(await missing.service.appendSentMessage(organizationId, mailboxId, Buffer.from("message")), null);
+    assert.equal(missing.calls.appendedMessages.length, 0);
+
+    const failed = createFixture({
+        sentFolder: { path: "Sent" },
+        appendError: new Error("private message and password"),
+    });
+    await assert.rejects(
+        failed.service.appendSentMessage(organizationId, mailboxId, Buffer.from("private message")),
+        AppError,
+    );
+    assert.deepEqual(failed.calls.diagnostics.map(({ category, connectionStage }) => ({ category, connectionStage })), [
+        { category: "imap", connectionStage: "imap_operation" },
+    ]);
+    assert.doesNotMatch(JSON.stringify(failed.calls.diagnostics), /private message|password/);
+});
+
 test("IMAP connection uses TLS, pinned public DNS, and always cleans up", async () => {
     const { service, calls } = createFixture();
 
@@ -173,9 +259,22 @@ test("IMAP connection uses TLS, pinned public DNS, and always cleans up", async 
     assert.equal(calls.clientOptions?.host, "93.184.216.34");
     assert.equal(calls.clientOptions?.servername, "imap.example.invalid");
     assert.equal(calls.clientOptions?.secure, true);
+    assert.notEqual(calls.clientOptions?.doSTARTTLS, true);
     assert.equal(calls.clientOptions?.logger, false);
     assert.equal(calls.loggedOut, 1);
+});
+
+test("IMAP accepts a normalized Gmail hostname from a comma-separated exact allowlist", async () => {
+    const { service, calls } = createFixture({
+        host: " IMAP.GMAIL.COM ",
+        allowedHosts: " imap.other.invalid , IMAP.GMAIL.COM ",
+    });
+
+    assert.deepEqual(await service.testConnection(organizationId, mailboxId), { connected: true });
+    assert.equal(calls.clientOptions?.servername, "imap.gmail.com");
+    assert.deepEqual(calls.diagnostics, []);
     assert.equal(calls.closed, 0);
+    assert.deepEqual(calls.verificationOutcomes, [{ connected: true }]);
 });
 
 test("organization-scoped lookup rejects cross-organization mailbox access", async () => {
@@ -204,6 +303,56 @@ test("authentication errors are sanitized and failed connections are closed", as
         },
     );
     assert.equal(calls.closed, 1);
+    assert.deepEqual(calls.verificationOutcomes, [{ connected: false, authenticationFailed: true }]);
+    assert.deepEqual(calls.diagnostics, [{
+        category: "authentication",
+        originalErrorName: "Error",
+        errorCode: "AUTHENTICATIONFAILED",
+        hostname: "imap.example.invalid",
+        connectionStage: "imap_connect",
+    }]);
+});
+
+test("generic IMAP errors are logged with safe diagnostics without exception details", async () => {
+    const secretMessage = "synthetic password and private transport details";
+    const error = Object.assign(new Error(secretMessage), { code: "ECONNRESET" });
+    const { service, calls } = createFixture({ connectError: error });
+
+    await assert.rejects(
+        () => service.testConnection(organizationId, mailboxId),
+        (caught: unknown) => caught instanceof AppError &&
+            caught.statusCode === 502 &&
+            caught.message === "Mailbox server is unavailable or rejected the request.",
+    );
+
+    assert.deepEqual(calls.diagnostics, [{
+        category: "network",
+        originalErrorName: "Error",
+        errorCode: "ECONNRESET",
+        hostname: "imap.example.invalid",
+        connectionStage: "imap_connect",
+    }]);
+    assert.doesNotMatch(JSON.stringify(calls.diagnostics), /synthetic password|private transport details|stack/i);
+    assert.equal(calls.closed, 1);
+});
+
+test("unknown error names and codes are omitted from IMAP diagnostics", async () => {
+    const secretCode = "PRIVATEAPPASSWORDVALUE";
+    const error = Object.assign(new Error("private error details"), {
+        name: secretCode,
+        code: secretCode,
+    });
+    const { service, calls } = createFixture({ connectError: error });
+
+    await assert.rejects(() => service.testConnection(organizationId, mailboxId));
+
+    assert.deepEqual(calls.diagnostics, [{
+        category: "imap",
+        originalErrorName: "UnknownError",
+        hostname: "imap.example.invalid",
+        connectionStage: "imap_connect",
+    }]);
+    assert.doesNotMatch(JSON.stringify(calls.diagnostics), new RegExp(secretCode));
 });
 
 test("connection timeouts return a safe timeout error", async () => {
@@ -231,6 +380,20 @@ test("private DNS results and hosts outside the exact allowlist are rejected", a
         () => notAllowed.service.testConnection(organizationId, mailboxId),
         (error: unknown) => error instanceof AppError && error.statusCode === 403,
     );
+});
+
+test("IMAP rejects an empty allowlist safely", async () => {
+    const { service, calls } = createFixture({
+        host: "imap.gmail.com",
+        allowedHosts: "",
+    });
+
+    await assert.rejects(
+        () => service.testConnection(organizationId, mailboxId),
+        (error: unknown) => error instanceof AppError && error.statusCode === 403,
+    );
+    assert.equal(calls.clientOptions, undefined);
+    assert.equal(calls.diagnostics[0]?.errorCode, "IMAP_HOST_NOT_ALLOWED");
 });
 
 test("folder listing and message details stay read-only and sanitize HTML", async () => {
@@ -286,6 +449,52 @@ test("UID pagination is stable, signed, and rejects invalid or stale cursors", a
     );
 });
 
+test("folder counters report actual total, unread, and read messages without persistence", async () => {
+    const { service } = createFixture({
+        uidsByFolder: {
+            INBOX: [1, 2, 3],
+            Sent: [4, 5],
+            Drafts: [6],
+            Trash: [7, 8, 9, 10],
+        },
+        unreadUidsByFolder: {
+            INBOX: [2, 3],
+            Sent: [],
+            Drafts: [6],
+            Trash: [7],
+        },
+        folders: ["Sent", "Drafts", "Trash"],
+    });
+
+    assert.deepEqual(await service.getCounts(organizationId, mailboxId), {
+        inbox: { total: 3, unread: 2, read: 1 },
+        sent: { total: 2, unread: 0, read: 2 },
+        drafts: { total: 1, unread: 1, read: 0 },
+        trash: { total: 4, unread: 1, read: 3 },
+    });
+});
+
+test("saved drafts contribute to draft totals and count-query failures are not reported as zero", async () => {
+    const { service } = createFixture({
+        uidsByFolder: { Drafts: [1, 2] },
+        unreadUidsByFolder: { Drafts: [1, 2] },
+        folders: ["Sent", "Drafts", "Trash"],
+        savedDraftCount: 3,
+    });
+    const counts = await service.getCounts(organizationId, mailboxId);
+    assert.deepEqual(counts.drafts, { total: 5, unread: 2, read: 3 });
+
+    const queryError = new Error("draft table unavailable");
+    const failingFixture = createFixture({
+        folders: ["Sent", "Drafts", "Trash"],
+        countDraftsError: queryError,
+    });
+    await assert.rejects(
+        () => failingFixture.service.getCounts(organizationId, mailboxId),
+        (error: unknown) => error === queryError,
+    );
+});
+
 test("empty folders return no messages and unsupported folders are rejected", async () => {
     const { service } = createFixture();
     const empty = await service.listMessages(organizationId, mailboxId, "INBOX", 25);
@@ -302,16 +511,52 @@ test("read and unread operations update the selected folder through IMAP flags",
     const { service, calls } = createFixture({ uids: [7], folders: ["Archive/2026"] });
 
     assert.deepEqual(
-        await service.setMessageRead(organizationId, mailboxId, "Archive/2026", 7, true),
+        await service.setMessageRead(organizationId, mailboxId, "Archive/2026", 7, true, "10"),
         { uid: 7, unread: false },
     );
     assert.deepEqual(
-        await service.setMessageRead(organizationId, mailboxId, "Archive/2026", 7, false),
+        await service.setMessageRead(organizationId, mailboxId, "Archive/2026", 7, false, "10"),
         { uid: 7, unread: true },
     );
     assert.deepEqual(calls.flagsAdded, [["7", ["\\Seen"]]]);
     assert.deepEqual(calls.flagsRemoved, [["7", ["\\Seen"]]]);
     assert.deepEqual(calls.openedFolders, ["Archive/2026", "Archive/2026"]);
+});
+
+test("single and bulk read updates reject stale UIDVALIDITY and invalid UIDs", async () => {
+    const { service, calls } = createFixture({ uids: [7, 8] });
+
+    await assert.rejects(
+        () => service.setMessageRead(organizationId, mailboxId, "INBOX", 7, true, "9"),
+        (error: unknown) => error instanceof AppError && error.statusCode === 409,
+    );
+    await assert.rejects(
+        () => service.setMessageRead(organizationId, mailboxId, "INBOX", 0, true, "10"),
+        (error: unknown) => error instanceof AppError && error.statusCode === 400,
+    );
+    await assert.rejects(
+        () => service.setMessagesRead(organizationId, mailboxId, "INBOX", [7, 9], true, "10"),
+        (error: unknown) => error instanceof AppError && error.statusCode === 404,
+    );
+    assert.deepEqual(calls.flagsAdded, []);
+
+    assert.deepEqual(
+        await service.setMessagesRead(organizationId, mailboxId, "INBOX", [7, 8], true, "10"),
+        { updated: 2, unread: false },
+    );
+    assert.deepEqual(calls.flagsAdded, [["7,8", ["\\Seen"]]]);
+
+    assert.deepEqual(
+        await service.setMessagesRead(organizationId, mailboxId, "INBOX", [7, 8], false, "10"),
+        { updated: 2, unread: true },
+    );
+    assert.deepEqual(calls.flagsRemoved, [["7,8", ["\\Seen"]]]);
+
+    const failedUpdate = createFixture({ uids: [7], flagUpdateResult: false });
+    await assert.rejects(
+        () => failedUpdate.service.setMessageRead(organizationId, mailboxId, "INBOX", 7, true, "10"),
+        (error: unknown) => error instanceof AppError && error.statusCode === 502,
+    );
 });
 
 test("delete moves to Trash, permanently deletes only when Trash is absent, and never falls back on move failure", async () => {

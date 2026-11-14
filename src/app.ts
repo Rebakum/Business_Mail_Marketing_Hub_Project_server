@@ -1,12 +1,14 @@
 import express, { Application, Request, Response, NextFunction } from 'express';
+import { randomUUID } from "node:crypto";
+import status from "http-status";
 import { toNodeHandler } from "better-auth/node";
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import { auth } from "./app/lib/auth";
 import router from './app/module/routes';
-import { globalErrorHandler } from './app/errorHelpers/globalHandler';
+import { AppError } from "./app/errorHelpers/AppError";
 import { errorHandler } from './app/middleware/globalHandlers';
-import { notFound } from './app/middleware/notFound';
+import { useBodyParsers } from "./app/middleware/bodyParsers";
 import { envVars } from "./app/config/env";
 import { createAllowedOrigins, createOriginGuard } from "./app/lib/corsPolicy";
 import { createReadinessHandler, healthHandler } from "./app/lib/health";
@@ -17,6 +19,17 @@ export const app: Application = express();
 app.disable("x-powered-by");
 
 app.set("trust proxy", envVars.NODE_ENV === "production" ? 1 : false);
+
+app.use((req: Request, res: Response, next: NextFunction) => {
+    const suppliedId = req.get("x-request-id");
+    const requestId = suppliedId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(suppliedId)
+        ? suppliedId
+        : randomUUID();
+    req.requestId = requestId;
+    res.setHeader("X-Request-Id", requestId);
+    next();
+});
+
 const allowedOrigins = createAllowedOrigins({
     nodeEnv: envVars.NODE_ENV,
     frontendUrl: envVars.FRONTEND_URL,
@@ -30,7 +43,8 @@ app.use(
         origin: allowedOrigins,
         credentials: true,
         methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
-        allowedHeaders: ["Content-Type", "Authorization"],
+        allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+        exposedHeaders: ["X-Request-Id"],
     }),
 );
 
@@ -49,12 +63,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 app.all("/api/auth/*path", toNodeHandler(auth));
 
 // ── Body / Cookie parsers ─────────────────────────────────────────────────────
-app.use(
-    "/api/v1/mail-hub/organizations/:organizationId/mailboxes/:mailboxId/send",
-    express.json({ limit: "16mb" }),
-);
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+useBodyParsers(app);
 app.use(cookieParser()); // Required: populates req.cookies so authenticate() can read the accessToken
 
 // ── API routes ────────────────────────────────────────────────────────────────
@@ -69,15 +78,7 @@ app.get(
 
 // ── Error handling ────────────────────────────────────────────────────────────
 app.use((req: Request, res: Response, next: NextFunction) => {
-    res.status(404).json({
-        success: false,
-        error: {
-            code: "NOT_FOUND",
-            message: "API Route Not Found",
-        }
-    });
+    next(new AppError(status.NOT_FOUND, "API Route Not Found"));
 });
 
 app.use(errorHandler);
-
-app.use(notFound);

@@ -1,6 +1,7 @@
 import status from "http-status";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "../../../../prisma/generated/prisma/client";
+import { envVars } from "@/app/config/env";
 import { AppError } from "@/app/errorHelpers/AppError";
 import { prisma } from "@/app/lib/prisma";
 import {
@@ -52,6 +53,9 @@ interface MailboxUpdateData {
     provider?: string;
     connectionConfig?: MailboxConnectionConfig;
     credentialEnvelope?: MailboxCredentialEnvelope;
+    connectionStatus?: "UNCONFIGURED";
+    lastVerifiedAt?: null;
+    lastErrorCode?: null;
 }
 
 export interface MailboxRepository {
@@ -68,7 +72,7 @@ function toPublicConfiguration(record: MailboxRecord): MailboxConfiguration {
     try {
         return {
             ...record,
-            connectionConfig: validateMailboxConnectionConfig(record.connectionConfig),
+            connectionConfig: validateMailboxConnectionConfig(record.connectionConfig, record.provider),
         };
     } catch {
         throw new AppError(status.INTERNAL_SERVER_ERROR, "Mailbox configuration could not be read safely.");
@@ -98,7 +102,7 @@ export function createMailboxService(
         credential: string,
         context?: MailboxCredentialContext,
     ) => MailboxCredentialEnvelope =
-        createMailboxCredentialCipher().encrypt,
+        createMailboxCredentialCipher(() => envVars).encrypt,
 ) {
     async function requireOrganization(organizationId: string): Promise<void> {
         if (!(await repository.organizationExists(organizationId))) {
@@ -106,9 +110,9 @@ export function createMailboxService(
         }
     }
 
-    function validateConfig(input: unknown): MailboxConnectionConfig {
+    function validateConfig(input: unknown, provider?: string): MailboxConnectionConfig {
         try {
-            return validateMailboxConnectionConfig(input);
+            return validateMailboxConnectionConfig(input, provider);
         } catch (error) {
             if (error instanceof MailboxConfigurationError) {
                 throw new AppError(status.BAD_REQUEST, "Mailbox connection configuration is invalid.");
@@ -147,7 +151,7 @@ export function createMailboxService(
         ): Promise<MailboxConfiguration> {
             try {
                 await requireOrganization(organizationId);
-                const connectionConfig = validateConfig(input.connectionConfig);
+                const connectionConfig = validateConfig(input.connectionConfig, input.provider);
                 const id = randomUUID();
                 const context = { organizationId, mailboxId: id };
                 const credentialEnvelope = encrypt(input.credential, context);
@@ -204,10 +208,15 @@ export function createMailboxService(
                 if (input.email !== undefined) data.email = input.email;
                 if (input.provider !== undefined) data.provider = input.provider;
                 if (input.connectionConfig !== undefined) {
-                    data.connectionConfig = validateConfig(input.connectionConfig);
+                    data.connectionConfig = validateConfig(input.connectionConfig, input.provider ?? existing.provider);
                 }
                 if (input.credential !== undefined) {
                     data.credentialEnvelope = encrypt(input.credential, { organizationId, mailboxId });
+                }
+                if (input.connectionConfig !== undefined || input.credential !== undefined) {
+                    data.connectionStatus = "UNCONFIGURED";
+                    data.lastVerifiedAt = null;
+                    data.lastErrorCode = null;
                 }
 
                 const updatedCount = await repository.update(organizationId, mailboxId, data);
@@ -311,3 +320,25 @@ const prismaMailboxRepository: MailboxRepository = {
 };
 
 export const MailboxService = createMailboxService(prismaMailboxRepository);
+
+export async function recordMailboxVerification(
+    organizationId: string,
+    mailboxId: string,
+    outcome: { connected: boolean; authenticationFailed?: boolean },
+): Promise<void> {
+    try {
+        const result = await prisma.mailbox.updateMany({
+            where: { id: mailboxId, organizationId },
+            data: outcome.connected
+                ? { connectionStatus: "CONNECTED", lastVerifiedAt: new Date(), lastErrorCode: null }
+                : {
+                    connectionStatus: outcome.authenticationFailed ? "AUTH_FAILED" : "ERROR",
+                    lastErrorCode: outcome.authenticationFailed ? "AUTH_FAILED" : "CONNECTION_FAILED",
+                },
+        });
+        if (result.count !== 1) throw new AppError(status.NOT_FOUND, "Mailbox not found.");
+    } catch (error) {
+        if (error instanceof AppError) throw error;
+        throw new AppError(status.INTERNAL_SERVER_ERROR, "Mailbox verification status could not be saved.");
+    }
+}

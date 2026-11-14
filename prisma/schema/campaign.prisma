@@ -8,6 +8,7 @@ model Campaign {
     scheduledAt    DateTime?
     startedAt      DateTime?
     completedAt    DateTime?
+    skippedCount   Int?
     mailboxId      String?
     createdAt      DateTime       @default(now())
     updatedAt      DateTime       @updatedAt

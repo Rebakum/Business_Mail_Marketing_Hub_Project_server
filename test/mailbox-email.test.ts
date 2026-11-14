@@ -34,6 +34,13 @@ function createFixture(options: {
     verifyError?: unknown;
     sendError?: unknown;
     organization?: string;
+    smtpHost?: string;
+    smtpAllowlist?: string;
+    provider?: string;
+    saveToSent?: boolean;
+    appendResult?: boolean | null;
+    appendError?: unknown;
+    rawBuildError?: unknown;
     sendResult?: { accepted: unknown[]; rejected: unknown[] };
     sourceAttachments?: Array<{
         index: number;
@@ -58,6 +65,17 @@ function createFixture(options: {
         closed: number;
         decryptCount: number;
         attachmentReads: number[];
+        appendedMessages: Array<[string, string, Buffer]>;
+        rawBuilds: SendMailOptions[];
+        sentCopyDiagnostics: Array<{ category: string; connectionStage: string }>;
+        verificationOutcomes: Array<{ connected: boolean; authenticationFailed?: boolean }>;
+        diagnostics: Array<{
+            category: string;
+            originalErrorName: string;
+            errorCode?: string;
+            hostname: string;
+            connectionStage: string;
+        }>;
     } = {
         scopedIds: [],
         transportOptions: [],
@@ -65,6 +83,11 @@ function createFixture(options: {
         closed: 0,
         decryptCount: 0,
         attachmentReads: [],
+        appendedMessages: [],
+        rawBuilds: [],
+        sentCopyDiagnostics: [],
+        verificationOutcomes: [],
+        diagnostics: [],
     };
 
     const service = createMailboxEmailService({
@@ -77,30 +100,44 @@ function createFixture(options: {
                 return {
                     id: mailboxId,
                     organizationId: organization,
+                    provider: options.provider ?? "imap",
                     email: "support@example.invalid",
                     connectionConfig: {
                         host: "imap.example.invalid",
                         port: 993,
                         secure: true,
                         username: "support@example.invalid",
+                        ...(options.saveToSent === undefined ? {} : { saveToSent: options.saveToSent }),
                         smtp: {
-                            host: "smtp.example.invalid",
+                            host: options.smtpHost ?? "smtp.example.invalid",
                             port: 465,
                             secure: true,
                         },
                     },
-                    credentialCiphertext: Buffer.from("encrypted"),
+                                credentialCiphertext: Buffer.from("encrypted"),
                     credentialNonce: Buffer.alloc(12),
                     credentialAuthTag: Buffer.alloc(16),
                     credentialKeyVersion: "v1",
                 };
             },
         },
+        recordVerification: async (_organization, _requestedMailbox, outcome) => {
+            calls.verificationOutcomes.push(outcome);
+        },
         getEnvironment: () => ({
-            MAILHUB_SMTP_ALLOWED_HOSTS: "smtp.example.invalid",
+            MAILHUB_SMTP_ALLOWED_HOSTS: options.smtpAllowlist === undefined
+                ? "smtp.example.invalid"
+                : options.smtpAllowlist,
             MAILHUB_SMTP_CONNECTION_TIMEOUT: "30000",
         }),
+        logDiagnostic: (diagnostic) => calls.diagnostics.push(diagnostic),
+        logSentCopyFailure: (diagnostic) => calls.sentCopyDiagnostics.push(diagnostic),
         resolveHost: async () => ["93.184.216.34"],
+        buildRawMessage: async (mail) => {
+            calls.rawBuilds.push(mail);
+            if (options.rawBuildError) throw options.rawBuildError;
+            return Buffer.from("From: support@example.invalid\r\nSubject: exact sent message\r\n\r\nmessage body\r\n");
+        },
         createTransport(transportOptions) {
             calls.transportOptions.push(transportOptions);
             return {
@@ -148,6 +185,11 @@ function createFixture(options: {
             return secret;
         },
         imap: {
+            async appendSentMessage(organization, requestedMailboxId, rawMessage) {
+                calls.appendedMessages.push([organization, requestedMailboxId, rawMessage]);
+                if (options.appendError) throw options.appendError;
+                return options.appendResult === undefined ? true : options.appendResult;
+            },
             async getMessage() {
                 return {
                     ...sourceMessage,
@@ -179,6 +221,7 @@ test("SMTP verification and sending use the encrypted mailbox credential without
     const { service, calls } = createFixture();
 
     assert.deepEqual(await service.verifyConnection(organizationId, mailboxId), { connected: true });
+    assert.deepEqual(calls.verificationOutcomes, [{ connected: true }]);
     const result = await service.send(organizationId, mailboxId, sendEmailSchema.parse({
         to: ["first@example.invalid", "second@example.invalid"],
         cc: ["copy@example.invalid"],
@@ -197,6 +240,7 @@ test("SMTP verification and sending use the encrypted mailbox credential without
     assert.equal(result.messageId, "<sent@example.invalid>");
     assert.equal(result.acceptedCount, 4);
     assert.equal(result.rejectedCount, 0);
+    assert.equal(result.sentCopySaved, true);
     assert.deepEqual(result.acceptedRecipients, [
         "first@example.invalid",
         "second@example.invalid",
@@ -213,11 +257,115 @@ test("SMTP verification and sending use the encrypted mailbox credential without
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     });
     assert.equal(calls.messages[0].attachments?.[0].filename, "report.pdf");
+    assert.deepEqual(calls.messages[0].raw, calls.appendedMessages[0]?.[2]);
+    assert.equal(calls.appendedMessages[0]?.[0], organizationId);
+    assert.equal(calls.appendedMessages[0]?.[1], mailboxId);
+    assert.equal(calls.rawBuilds[0]?.attachments?.length, 1);
     assert.doesNotMatch(String(calls.messages[0].html), /<script/i);
     assert.equal(calls.transportOptions[0].auth.pass, secret);
     assert.equal(calls.transportOptions[0].logger, false);
     assert.equal(calls.closed, 2);
     assert.doesNotMatch(JSON.stringify(result), /synthetic-mailbox-password|encrypted/);
+});
+
+test("regular SMTP sends save the exact serialized message and tolerate Sent append failures", async () => {
+    const appendFailure = new Error(`${secret} Private message body`);
+    const { service, calls } = createFixture({ appendError: appendFailure });
+    const result = await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        to: ["recipient@example.invalid"],
+        subject: "Private subject",
+        text: "Private message body",
+        attachments: [{
+            filename: "report.pdf",
+            contentType: "application/pdf",
+            contentBase64: Buffer.from("%PDF-test-data").toString("base64"),
+        }],
+    }));
+
+    assert.equal(result.acceptedCount, 1);
+    assert.equal(result.sentCopySaved, false);
+    assert.equal(calls.messages.length, 1);
+    assert.equal(calls.appendedMessages.length, 1);
+    assert.deepEqual(calls.messages[0]?.raw, calls.appendedMessages[0]?.[2]);
+    assert.deepEqual(calls.sentCopyDiagnostics, [{
+        category: "sent_copy",
+        connectionStage: "imap_append",
+    }]);
+    assert.doesNotMatch(JSON.stringify(calls.sentCopyDiagnostics), /synthetic-mailbox-password|Private message body|Private subject/);
+});
+
+test("managed providers, disabled settings, campaigns, and test sends skip Sent-copy work", async () => {
+    for (const configuration of [
+        { provider: "gmail" },
+        { provider: "imap", smtpHost: "smtp.office365.com", smtpAllowlist: "smtp.office365.com" },
+        { provider: "imap", saveToSent: false },
+    ]) {
+        const { service, calls } = createFixture(configuration);
+        const result = await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+            to: ["recipient@example.invalid"],
+            subject: "Regular message",
+            text: "Body",
+        }));
+        assert.equal(result.sentCopySaved, undefined);
+        assert.equal(calls.rawBuilds.length, 0);
+        assert.equal(calls.appendedMessages.length, 0);
+    }
+
+    const { service, calls } = createFixture();
+    await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        to: ["recipient@example.invalid"],
+        subject: "Campaign or test",
+        text: "Body",
+    }), { saveToSent: false });
+    assert.equal(calls.rawBuilds.length, 0);
+    assert.equal(calls.appendedMessages.length, 0);
+});
+
+test("raw-message generation failure does not block SMTP submission", async () => {
+    const { service, calls } = createFixture({ rawBuildError: new Error(`${secret} content`) });
+    const result = await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        to: ["recipient@example.invalid"],
+        subject: "Message",
+        text: "Body",
+    }));
+    assert.equal(result.acceptedCount, 1);
+    assert.equal(result.sentCopySaved, false);
+    assert.equal(calls.messages.length, 1);
+    assert.equal(calls.appendedMessages.length, 0);
+    assert.deepEqual(calls.sentCopyDiagnostics, [{
+        category: "sent_copy",
+        connectionStage: "message_generation",
+    }]);
+});
+
+test("SMTP accepts a normalized Gmail hostname from a comma-separated exact allowlist", async () => {
+    const { service, calls } = createFixture({
+        smtpHost: " SMTP.GMAIL.COM ",
+        smtpAllowlist: " smtp.other.invalid , SMTP.GMAIL.COM ",
+    });
+
+    assert.deepEqual(await service.verifyConnection(organizationId, mailboxId), { connected: true });
+    assert.deepEqual(calls.verificationOutcomes, [{ connected: true }]);
+    assert.deepEqual(calls.diagnostics, []);
+});
+
+test("SMTP rejects misspelled or unlisted hosts and an empty allowlist before decrypting credentials", async () => {
+    for (const [smtpHost, smtpAllowlist] of [
+        ["smpt.gmail.com", "smtp.gmail.com"],
+        ["smtp.unknown.invalid", "smtp.gmail.com"],
+        ["smtp.gmail.com", ""],
+    ]) {
+        const { service, calls } = createFixture({ smtpHost, smtpAllowlist });
+
+        await assert.rejects(
+            () => service.verifyConnection(organizationId, mailboxId),
+            (error: unknown) => error instanceof AppError && error.statusCode === 403,
+        );
+        assert.equal(calls.decryptCount, 0);
+        assert.equal(calls.diagnostics[0]?.errorCode, "SMTP_HOST_NOT_ALLOWED");
+        assert.equal(calls.diagnostics[0]?.connectionStage, "host_allowlist");
+        assert.doesNotMatch(JSON.stringify(calls.diagnostics), new RegExp(secret));
+    }
 });
 
 test("SMTP authentication and delivery errors do not expose credentials or message content", async () => {
@@ -228,9 +376,12 @@ test("SMTP authentication and delivery errors do not expose credentials or messa
         (error: unknown) => error instanceof AppError &&
             error.statusCode === 502 &&
             /SMTP authentication failed/.test(error.message) &&
+            error.cause === passwordError &&
             !error.message.includes(secret) &&
             !error.message.includes("sensitive body"),
     );
+    assert.equal(failedVerify.calls.diagnostics[0]?.errorCode, "EAUTH");
+    assert.doesNotMatch(JSON.stringify(failedVerify.calls.diagnostics), /synthetic-mailbox-password|sensitive body/);
 
     const failedSend = createFixture({ sendError: passwordError });
     await assert.rejects(
@@ -244,6 +395,8 @@ test("SMTP authentication and delivery errors do not expose credentials or messa
             !error.message.includes(secret) &&
             !error.message.includes("Private message body"),
     );
+    assert.equal(failedSend.calls.diagnostics[0]?.errorCode, "EAUTH");
+    assert.doesNotMatch(JSON.stringify(failedSend.calls.diagnostics), /synthetic-mailbox-password|sensitive body/);
     assert.equal(failedVerify.calls.closed, 1);
     assert.equal(failedSend.calls.closed, 1);
 });
@@ -355,6 +508,7 @@ test("SMTP partial recipient rejection returns only safe recipient addresses", a
         rejectedCount: 2,
         acceptedRecipients: ["accepted@example.invalid"],
         rejectedRecipients: ["rejected@example.invalid", "second-rejected@example.invalid"],
+        sentCopySaved: true,
     });
     assert.doesNotMatch(JSON.stringify(result), /private provider diagnostics|must not be returned/);
 });
@@ -378,6 +532,7 @@ test("SMTP refuses cross-organization mailboxes and unapproved SMTP hosts", asyn
                 return {
                     id: mailboxId,
                     organizationId,
+                    provider: "imap",
                     email: "support@example.invalid",
                     connectionConfig: {
                         host: "imap.example.invalid",
@@ -400,6 +555,7 @@ test("SMTP refuses cross-organization mailboxes and unapproved SMTP hosts", asyn
         },
         decryptCredential: () => secret,
         imap: {
+            appendSentMessage: async () => true,
             getMessage: async () => sourceMessage,
             getMessageAttachment: async () => ({
                 filename: "report.pdf",

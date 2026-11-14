@@ -64,7 +64,10 @@ export const ModelName = {
   CampaignListSelection: 'CampaignListSelection',
   EmailTemplate: 'EmailTemplate',
   Invitation: 'Invitation',
+  MailHubSettings: 'MailHubSettings',
   Mailbox: 'Mailbox',
+  MailboxDraft: 'MailboxDraft',
+  MailboxDraftAttachment: 'MailboxDraftAttachment',
   Membership: 'Membership',
   Notification: 'Notification',
   Organization: 'Organization',
@@ -165,6 +168,7 @@ export const CampaignScalarFieldEnum = {
   scheduledAt: 'scheduledAt',
   startedAt: 'startedAt',
   completedAt: 'completedAt',
+  skippedCount: 'skippedCount',
   mailboxId: 'mailboxId',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
@@ -288,6 +292,18 @@ export const InvitationScalarFieldEnum = {
 export type InvitationScalarFieldEnum = (typeof InvitationScalarFieldEnum)[keyof typeof InvitationScalarFieldEnum]
 
 
+export const MailHubSettingsScalarFieldEnum = {
+  organizationId: 'organizationId',
+  dailySendLimit: 'dailySendLimit',
+  ratePerMinute: 'ratePerMinute',
+  defaultMailboxId: 'defaultMailboxId',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MailHubSettingsScalarFieldEnum = (typeof MailHubSettingsScalarFieldEnum)[keyof typeof MailHubSettingsScalarFieldEnum]
+
+
 export const MailboxScalarFieldEnum = {
   id: 'id',
   organizationId: 'organizationId',
@@ -309,6 +325,36 @@ export const MailboxScalarFieldEnum = {
 } as const
 
 export type MailboxScalarFieldEnum = (typeof MailboxScalarFieldEnum)[keyof typeof MailboxScalarFieldEnum]
+
+
+export const MailboxDraftScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  mailboxId: 'mailboxId',
+  to: 'to',
+  cc: 'cc',
+  bcc: 'bcc',
+  subject: 'subject',
+  bodyHtml: 'bodyHtml',
+  bodyText: 'bodyText',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MailboxDraftScalarFieldEnum = (typeof MailboxDraftScalarFieldEnum)[keyof typeof MailboxDraftScalarFieldEnum]
+
+
+export const MailboxDraftAttachmentScalarFieldEnum = {
+  id: 'id',
+  draftId: 'draftId',
+  filename: 'filename',
+  contentType: 'contentType',
+  content: 'content',
+  size: 'size',
+  createdAt: 'createdAt'
+} as const
+
+export type MailboxDraftAttachmentScalarFieldEnum = (typeof MailboxDraftAttachmentScalarFieldEnum)[keyof typeof MailboxDraftAttachmentScalarFieldEnum]
 
 
 export const MembershipScalarFieldEnum = {

@@ -10,12 +10,16 @@ import {
     mailboxMessagesQuerySchema,
     mailboxUidSchema,
     mailboxAttachmentIndexSchema,
+    mailboxBulkReadSchema,
     moveMailboxMessageSchema,
+    mailboxReadSchema,
+    saveMailboxDraftSchema,
     sendEmailSchema,
     updateMailboxSchema,
 } from "./mailbox.validation";
 import { MailboxImapService } from "./mailbox.imap.service";
 import { MailboxEmailService } from "./mailbox.email.service";
+import { MailboxDraftService } from "./mailboxDraft.service";
 
 function getPathId(value: string | string[] | undefined, fieldName: string): string {
     if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
@@ -126,6 +130,19 @@ export const MailboxController = {
         });
     }),
 
+    getCounts: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
+        const result = await MailboxImapService.getCounts(organizationId, mailboxId);
+
+        sendResponse(res, {
+            httpStatusCode: status.OK,
+            success: true,
+            message: "Mailbox message counts retrieved successfully.",
+            result,
+        });
+    }),
+
     listMessages: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
@@ -152,7 +169,14 @@ export const MailboxController = {
         const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
         const folder = mailboxFolderSchema.parse(req.params.folder);
         const uid = mailboxUidSchema.parse(req.params.uid);
-        const result = await MailboxImapService.getMessage(organizationId, mailboxId, folder, uid);
+        const query = mailboxReadSchema.parse(req.query);
+        const result = await MailboxImapService.getMessage(
+            organizationId,
+            mailboxId,
+            folder,
+            uid,
+            query.uidValidity,
+        );
 
         sendResponse(res, {
             httpStatusCode: status.OK,
@@ -168,12 +192,14 @@ export const MailboxController = {
         const folder = mailboxFolderSchema.parse(req.params.folder);
         const uid = mailboxUidSchema.parse(req.params.uid);
         const attachmentIndex = mailboxAttachmentIndexSchema.parse(req.params.attachmentIndex);
+        const query = mailboxReadSchema.parse(req.query);
         const attachment = await MailboxImapService.getMessageAttachment(
             organizationId,
             mailboxId,
             folder,
             uid,
             attachmentIndex,
+            query.uidValidity,
         );
         const fallbackFilename = attachment.filename
             .replace(/[^\x20-\x7e]/g, "_")
@@ -199,7 +225,15 @@ export const MailboxController = {
         const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
         const folder = mailboxFolderSchema.parse(req.params.folder);
         const uid = mailboxUidSchema.parse(req.params.uid);
-        const result = await MailboxImapService.setMessageRead(organizationId, mailboxId, folder, uid, true);
+        const input = mailboxReadSchema.parse(req.body);
+        const result = await MailboxImapService.setMessageRead(
+            organizationId,
+            mailboxId,
+            folder,
+            uid,
+            true,
+            input.uidValidity,
+        );
 
         sendResponse(res, {
             httpStatusCode: status.OK,
@@ -214,12 +248,62 @@ export const MailboxController = {
         const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
         const folder = mailboxFolderSchema.parse(req.params.folder);
         const uid = mailboxUidSchema.parse(req.params.uid);
-        const result = await MailboxImapService.setMessageRead(organizationId, mailboxId, folder, uid, false);
+        const input = mailboxReadSchema.parse(req.body);
+        const result = await MailboxImapService.setMessageRead(
+            organizationId,
+            mailboxId,
+            folder,
+            uid,
+            false,
+            input.uidValidity,
+        );
 
         sendResponse(res, {
             httpStatusCode: status.OK,
             success: true,
             message: "Mailbox message marked as unread.",
+            result,
+        });
+    }),
+
+    markManyRead: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
+        const folder = mailboxFolderSchema.parse(req.params.folder);
+        const input = mailboxBulkReadSchema.parse(req.body);
+        const result = await MailboxImapService.setMessagesRead(
+            organizationId,
+            mailboxId,
+            folder,
+            input.uids,
+            true,
+            input.uidValidity,
+        );
+        sendResponse(res, {
+            httpStatusCode: status.OK,
+            success: true,
+            message: "Mailbox messages marked as read.",
+            result,
+        });
+    }),
+
+    markManyUnread: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
+        const folder = mailboxFolderSchema.parse(req.params.folder);
+        const input = mailboxBulkReadSchema.parse(req.body);
+        const result = await MailboxImapService.setMessagesRead(
+            organizationId,
+            mailboxId,
+            folder,
+            input.uids,
+            false,
+            input.uidValidity,
+        );
+        sendResponse(res, {
+            httpStatusCode: status.OK,
+            success: true,
+            message: "Mailbox messages marked as unread.",
             result,
         });
     }),
@@ -287,6 +371,71 @@ export const MailboxController = {
                 ? "Email sent to accepted recipients; some recipients were rejected."
                 : "Email sent successfully.",
             result,
+        });
+    }),
+
+    listDrafts: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
+        const result = await MailboxDraftService.list(organizationId, mailboxId);
+        sendResponse(res, {
+            httpStatusCode: status.OK,
+            success: true,
+            message: "Saved drafts retrieved successfully.",
+            result,
+        });
+    }),
+
+    getDraft: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
+        const draftId = getPathId(req.params.draftId, "Draft ID");
+        const result = await MailboxDraftService.get(organizationId, mailboxId, draftId);
+        sendResponse(res, {
+            httpStatusCode: status.OK,
+            success: true,
+            message: "Saved draft retrieved successfully.",
+            result,
+        });
+    }),
+
+    createDraft: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
+        const input = saveMailboxDraftSchema.parse(req.body);
+        const result = await MailboxDraftService.create(organizationId, mailboxId, input);
+        sendResponse(res, {
+            httpStatusCode: status.CREATED,
+            success: true,
+            message: "Draft saved successfully.",
+            result,
+        });
+    }),
+
+    updateDraft: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
+        const draftId = getPathId(req.params.draftId, "Draft ID");
+        const input = saveMailboxDraftSchema.parse(req.body);
+        const result = await MailboxDraftService.update(organizationId, mailboxId, draftId, input);
+        sendResponse(res, {
+            httpStatusCode: status.OK,
+            success: true,
+            message: "Draft updated successfully.",
+            result,
+        });
+    }),
+
+    deleteDraft: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
+        const draftId = getPathId(req.params.draftId, "Draft ID");
+        await MailboxDraftService.delete(organizationId, mailboxId, draftId);
+        sendResponse(res, {
+            httpStatusCode: status.OK,
+            success: true,
+            message: "Draft deleted successfully.",
+            result: null,
         });
     }),
 };

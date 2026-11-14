@@ -107,10 +107,25 @@ export type EmailTemplate = Prisma.EmailTemplateModel
  */
 export type Invitation = Prisma.InvitationModel
 /**
+ * Model MailHubSettings
+ * 
+ */
+export type MailHubSettings = Prisma.MailHubSettingsModel
+/**
  * Model Mailbox
  * 
  */
 export type Mailbox = Prisma.MailboxModel
+/**
+ * Model MailboxDraft
+ * 
+ */
+export type MailboxDraft = Prisma.MailboxDraftModel
+/**
+ * Model MailboxDraftAttachment
+ * 
+ */
+export type MailboxDraftAttachment = Prisma.MailboxDraftAttachmentModel
 /**
  * Model Membership
  * 

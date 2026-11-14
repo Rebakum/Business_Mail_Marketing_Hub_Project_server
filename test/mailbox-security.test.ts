@@ -162,6 +162,7 @@ test("mailbox connection configuration validates host, port, secure setting and 
             port: 993,
             secure: true,
             username: "mailbox@example.com",
+            saveToSent: true,
         },
     );
 
@@ -206,6 +207,7 @@ test("mailbox connection configuration validates host, port, secure setting and 
             port: 993,
             secure: true,
             username: "support@example.com",
+            saveToSent: true,
             smtp: {
                 host: "smtp.example.com",
                 port: 465,
@@ -213,6 +215,20 @@ test("mailbox connection configuration validates host, port, secure setting and 
             },
         },
     );
+    assert.equal(validateMailboxConnectionConfig({
+        host: "imap.gmail.com",
+        port: 993,
+        secure: true,
+        username: "support@gmail.com",
+        smtp: { host: "smtp.gmail.com", port: 465, secure: true },
+    }, "gmail").saveToSent, false);
+    assert.equal(validateMailboxConnectionConfig({
+        host: "imap.example.com",
+        port: 993,
+        secure: true,
+        username: "support@example.com",
+        saveToSent: true,
+    }, "office365").saveToSent, true);
     assert.throws(
         () => validateMailboxConnectionConfig({
             host: "imap.example.com",

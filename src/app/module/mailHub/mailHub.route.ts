@@ -2,6 +2,7 @@ import { Router } from "express";
 import { authenticate } from "@/app/middleware/authenticates";
 import { requireSuperAdmin } from "@/app/middleware/requirePlatformRole";
 import { createAuthRateLimiter } from "@/app/middleware/authRateLimiter";
+import { campaignTestRateLimit } from "@/app/middleware/campaignTestRateLimiter";
 import { MailboxController } from "./mailbox.controller";
 import { MailMarketingController } from "./mailMarketing.controller";
 
@@ -17,10 +18,18 @@ const unsubscribeRateLimit = createAuthRateLimiter({
     message: "Too many unsubscribe requests. Please try again later.",
 });
 
+router.use((req, _res, next) => {
+    req.mailHubBaseUrl = req.baseUrl;
+    next();
+});
+
 router.post("/unsubscribe", unsubscribeRateLimit, MailMarketingController.unsubscribe);
 router.use(authenticate, requireSuperAdmin, mailHubRateLimit);
 
 router.get("/organizations", MailboxController.listOrganizations);
+router.get("/organizations/:organizationId/settings", MailMarketingController.getSettings);
+router.put("/organizations/:organizationId/settings", MailMarketingController.putSettings);
+router.get("/organizations/:organizationId/dashboard", MailMarketingController.getDashboard);
 router.get("/organizations/:organizationId/contacts", MailMarketingController.listContacts);
 router.post("/organizations/:organizationId/contacts", MailMarketingController.createContact);
 router.post("/organizations/:organizationId/contacts/import", MailMarketingController.importContacts);
@@ -43,7 +52,16 @@ router.delete("/organizations/:organizationId/templates/:templateId", MailMarket
 router.get("/organizations/:organizationId/campaigns", MailMarketingController.listCampaigns);
 router.post("/organizations/:organizationId/campaigns", MailMarketingController.createCampaign);
 router.post("/organizations/:organizationId/campaigns/:campaignId/preview", MailMarketingController.previewCampaign);
+router.get("/organizations/:organizationId/campaigns/:campaignId/recipients", MailMarketingController.listCampaignRecipients);
+router.get("/organizations/:organizationId/campaigns/:campaignId/summary", MailMarketingController.getCampaignSummary);
+router.post("/organizations/:organizationId/campaigns/:campaignId/retry-failed", MailMarketingController.retryFailedCampaign);
 router.post("/organizations/:organizationId/campaigns/:campaignId/queue", MailMarketingController.queueCampaign);
+router.post(
+    "/organizations/:organizationId/campaigns/:campaignId/test",
+    campaignTestRateLimit,
+    MailMarketingController.sendCampaignTestEmail,
+);
+router.post("/organizations/:organizationId/campaigns/:campaignId/cancel", MailMarketingController.cancelCampaign);
 router.get("/organizations/:organizationId/campaigns/:campaignId", MailMarketingController.getCampaign);
 router.patch("/organizations/:organizationId/campaigns/:campaignId", MailMarketingController.updateCampaign);
 
@@ -52,11 +70,34 @@ router.get("/organizations/:organizationId/mailboxes", MailboxController.list);
 router.get("/organizations/:organizationId/mailboxes/:mailboxId", MailboxController.get);
 router.patch("/organizations/:organizationId/mailboxes/:mailboxId", MailboxController.update);
 router.delete("/organizations/:organizationId/mailboxes/:mailboxId", MailboxController.delete);
+router.get("/organizations/:organizationId/mailboxes/:mailboxId/drafts", MailboxController.listDrafts);
+router.post("/organizations/:organizationId/mailboxes/:mailboxId/drafts", MailboxController.createDraft);
+router.get(
+    "/organizations/:organizationId/mailboxes/:mailboxId/drafts/:draftId",
+    MailboxController.getDraft,
+);
+router.put(
+    "/organizations/:organizationId/mailboxes/:mailboxId/drafts/:draftId",
+    MailboxController.updateDraft,
+);
+router.delete(
+    "/organizations/:organizationId/mailboxes/:mailboxId/drafts/:draftId",
+    MailboxController.deleteDraft,
+);
 router.post("/organizations/:organizationId/mailboxes/:mailboxId/test-connection", MailboxController.testConnection);
 router.post("/organizations/:organizationId/mailboxes/:mailboxId/test-smtp", MailboxController.testSmtpConnection);
 router.post("/organizations/:organizationId/mailboxes/:mailboxId/send", MailboxController.sendEmail);
 router.get("/organizations/:organizationId/mailboxes/:mailboxId/folders", MailboxController.listFolders);
+router.get("/organizations/:organizationId/mailboxes/:mailboxId/counts", MailboxController.getCounts);
 router.get("/organizations/:organizationId/mailboxes/:mailboxId/folders/:folder/messages", MailboxController.listMessages);
+router.patch(
+    "/organizations/:organizationId/mailboxes/:mailboxId/folders/:folder/messages/read",
+    MailboxController.markManyRead,
+);
+router.patch(
+    "/organizations/:organizationId/mailboxes/:mailboxId/folders/:folder/messages/unread",
+    MailboxController.markManyUnread,
+);
 router.get("/organizations/:organizationId/mailboxes/:mailboxId/folders/:folder/messages/:uid", MailboxController.getMessage);
 router.get(
     "/organizations/:organizationId/mailboxes/:mailboxId/folders/:folder/messages/:uid/attachments/:attachmentIndex",

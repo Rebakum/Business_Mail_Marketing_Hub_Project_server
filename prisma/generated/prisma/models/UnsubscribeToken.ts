@@ -574,10 +574,6 @@ export type UnsubscribeTokenUncheckedUpdateManyWithoutOrganizationNestedInput = 
   deleteMany?: Prisma.UnsubscribeTokenScalarWhereInput | Prisma.UnsubscribeTokenScalarWhereInput[]
 }
 
-export type BytesFieldUpdateOperationsInput = {
-  set?: runtime.Bytes
-}
-
 export type UnsubscribeTokenCreateWithoutCampaignRecipientInput = {
   id?: string
   tokenHash: string

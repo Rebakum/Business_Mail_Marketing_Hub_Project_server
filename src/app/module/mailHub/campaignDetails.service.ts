@@ -1,0 +1,418 @@
+import { AppError } from "@/app/errorHelpers/AppError";
+import status from "http-status";
+import { envVars } from "@/app/config/env";
+import { prisma } from "@/app/lib/prisma";
+import { signCursor, verifySignedCursor } from "@/app/lib/signedCursor";
+import { MAX_CAMPAIGN_RECIPIENT_ATTEMPTS } from "./mailMarketing.limits";
+
+const QUEUED_STATUSES = ["PENDING", "QUEUED", "PROCESSING", "RETRYING"] as const;
+const SUBMITTED_STATUSES = ["SENT", "OPENED", "CLICKED", "REPLIED"] as const;
+const FAILED_STATUSES = ["FAILED", "BOUNCED"] as const;
+
+export type CampaignRecipientGroup = "queued" | "submitted" | "failed" | "skipped" | "canceled";
+export type CampaignRecipientFilter = Exclude<CampaignRecipientGroup, "canceled">;
+
+export function mapCampaignRecipientStatus(
+    internalStatus: string,
+    lastErrorCode: string | null,
+): CampaignRecipientGroup {
+    if ((SUBMITTED_STATUSES as readonly string[]).includes(internalStatus)) return "submitted";
+    if ((FAILED_STATUSES as readonly string[]).includes(internalStatus)) return "failed";
+    if ((QUEUED_STATUSES as readonly string[]).includes(internalStatus)) return "queued";
+    if (internalStatus === "UNSUBSCRIBED" && lastErrorCode === "SUPPRESSED") return "skipped";
+    if (internalStatus === "CANCELED") return "canceled";
+    return "skipped";
+}
+
+export interface CampaignRecipientRecord {
+    id: string;
+    status: string;
+    attemptCount: number;
+    lastErrorCode: string | null;
+    sentAt: Date | null;
+    providerMessageId: string | null;
+    contact: { email: string };
+}
+
+export function toPublicCampaignRecipient(recipient: CampaignRecipientRecord) {
+    return {
+        id: recipient.id,
+        email: recipient.contact.email,
+        status: mapCampaignRecipientStatus(recipient.status, recipient.lastErrorCode),
+        attemptCount: recipient.attemptCount,
+        lastErrorCode: recipient.lastErrorCode,
+        sentAt: recipient.sentAt?.toISOString() ?? null,
+        providerMessageId: recipient.providerMessageId,
+    };
+}
+
+function appError(code: number, message: string): AppError {
+    return new AppError(code, message);
+}
+
+function cursorKey(): string {
+    const key = envVars.MAILHUB_CURSOR_SIGNING_KEY;
+    if (!key || Buffer.byteLength(key) < 32) {
+        throw appError(status.SERVICE_UNAVAILABLE, "Campaign pagination is not configured.");
+    }
+    return key;
+}
+
+interface CampaignRecipientCursor {
+    version: 1;
+    organizationId: string;
+    campaignId: string;
+    filter: CampaignRecipientFilter | null;
+    lastId: string;
+}
+
+export function parseCampaignRecipientCursor(
+    raw: string,
+    organizationId: string,
+    campaignId: string,
+    filter: CampaignRecipientFilter | undefined,
+    key = cursorKey(),
+): CampaignRecipientCursor {
+    const payload = verifySignedCursor(raw, key, "Campaign recipient cursor is invalid or expired.");
+    if (
+        payload === null ||
+        typeof payload !== "object" ||
+        !("version" in payload) ||
+        !("organizationId" in payload) ||
+        !("campaignId" in payload) ||
+        !("filter" in payload) ||
+        !("lastId" in payload) ||
+        payload.version !== 1 ||
+        payload.organizationId !== organizationId ||
+        payload.campaignId !== campaignId ||
+        payload.filter !== (filter ?? null) ||
+        typeof payload.lastId !== "string" ||
+        !/^[0-9a-f-]{36}$/i.test(payload.lastId)
+    ) {
+        throw appError(status.BAD_REQUEST, "Campaign recipient cursor is invalid or expired.");
+    }
+    return payload as CampaignRecipientCursor;
+}
+
+export function createCampaignRecipientPage<T extends { id: string }>(
+    records: T[],
+    limit: number,
+    context: Omit<CampaignRecipientCursor, "lastId">,
+    key: string,
+) {
+    const hasMore = records.length > limit;
+    const items = records.slice(0, limit);
+    const last = items.at(-1);
+    return {
+        items,
+        nextCursor: hasMore && last
+            ? signCursor({ ...context, lastId: last.id } satisfies CampaignRecipientCursor, key)
+            : null,
+    };
+}
+
+export async function listCampaignRecipients(
+    organizationId: string,
+    campaignId: string,
+    input: { status?: CampaignRecipientFilter; cursor?: string; limit: number },
+) {
+    try {
+        const campaign = await prisma.campaign.findFirst({
+            where: { id: campaignId, organizationId },
+            select: { id: true },
+        });
+        if (!campaign) throw appError(status.NOT_FOUND, "Campaign not found.");
+
+        const cursor = input.cursor
+            ? parseCampaignRecipientCursor(input.cursor, organizationId, campaignId, input.status)
+            : undefined;
+        const statuses = input.status === "queued"
+            ? [...QUEUED_STATUSES]
+            : input.status === "submitted"
+                ? [...SUBMITTED_STATUSES]
+                : input.status === "failed"
+                    ? [...FAILED_STATUSES]
+                    : undefined;
+        const where = {
+            campaignId,
+            ...(statuses ? { status: { in: statuses } } : {}),
+            ...(input.status === "skipped"
+                ? { status: "UNSUBSCRIBED" as const, lastErrorCode: "SUPPRESSED" }
+                : {}),
+            ...(cursor ? { id: { gt: cursor.lastId } } : {}),
+        };
+        const recipients = await prisma.campaignRecipient.findMany({
+            where,
+            orderBy: { id: "asc" },
+            take: input.limit + 1,
+            select: {
+                id: true,
+                status: true,
+                attemptCount: true,
+                lastErrorCode: true,
+                sentAt: true,
+                providerMessageId: true,
+                contact: { select: { email: true } },
+            },
+        });
+        const page = createCampaignRecipientPage(
+            recipients,
+            input.limit,
+            {
+                version: 1,
+                organizationId,
+                campaignId,
+                filter: input.status ?? null,
+            },
+            cursorKey(),
+        );
+        return {
+            items: page.items.map(toPublicCampaignRecipient),
+            nextCursor: page.nextCursor,
+        };
+    } catch (error) {
+        if (error instanceof AppError) throw error;
+        throw appError(status.INTERNAL_SERVER_ERROR, "Campaign recipients could not be retrieved.");
+    }
+}
+
+function countStatus(
+    counts: Array<{ status: string; _count: { _all: number } }>,
+    statuses: readonly string[],
+): number {
+    return counts.reduce(
+        (total, row) => total + (statuses.includes(row.status) ? row._count._all : 0),
+        0,
+    );
+}
+
+export async function getCampaignSummary(organizationId: string, campaignId: string) {
+    try {
+        const campaign = await prisma.campaign.findFirst({
+            where: { id: campaignId, organizationId },
+            select: {
+                id: true,
+                name: true,
+                status: true,
+                createdAt: true,
+                startedAt: true,
+                completedAt: true,
+                mailbox: { select: { email: true } },
+                selectedLists: { select: { listId: true } },
+                skippedCount: true,
+            },
+        });
+        if (!campaign) throw appError(status.NOT_FOUND, "Campaign not found.");
+
+        const [recipientCount, grouped, settings, dailyLimitDelay] = await Promise.all([
+            prisma.campaignRecipient.count({ where: { campaignId } }),
+            prisma.campaignRecipient.groupBy({
+                by: ["status"],
+                where: { campaignId },
+                _count: { _all: true },
+            }),
+            prisma.mailHubSettings.findUnique({
+                where: { organizationId },
+                select: { dailySendLimit: true, ratePerMinute: true },
+            }),
+            prisma.campaignOutbox.findFirst({
+                where: {
+                    campaignId,
+                    status: "PUBLISHED",
+                    lastErrorCode: "DAILY_LIMIT_DELAY",
+                    availableAt: { gt: new Date() },
+                },
+                orderBy: { availableAt: "desc" },
+                select: { availableAt: true },
+            }),
+        ]);
+        let skipped = campaign.skippedCount ?? 0;
+        let eligible = recipientCount;
+        if (campaign.skippedCount === null && campaign.selectedLists.length > 0) {
+            const listIds = campaign.selectedLists.map(({ listId }) => listId);
+            const [targetCount, eligibleCount] = await prisma.$transaction([
+                prisma.contact.count({
+                    where: {
+                        organizationId,
+                        status: { not: "ARCHIVED" },
+                        listMemberships: { some: { listId: { in: listIds } } },
+                    },
+                }),
+                prisma.contact.count({
+                    where: {
+                        organizationId,
+                        status: "ACTIVE",
+                        marketingConsentAt: { not: null },
+                        listMemberships: { some: { listId: { in: listIds } } },
+                        suppressions: { none: { organizationId } },
+                    },
+                }),
+            ]);
+            skipped = Math.max(0, targetCount - eligibleCount);
+            if (recipientCount === 0) eligible = eligibleCount;
+        }
+
+        const queued = countStatus(grouped, QUEUED_STATUSES);
+        const submitted = countStatus(grouped, SUBMITTED_STATUSES);
+        const failed = countStatus(grouped, FAILED_STATUSES);
+        const skippedRows = countStatus(grouped, ["UNSUBSCRIBED"]);
+        const canceled = countStatus(grouped, ["CANCELED"]);
+        return {
+            id: campaign.id,
+            name: campaign.name,
+            status: campaign.status,
+            sender: campaign.mailbox?.email ?? "No mailbox",
+            createdAt: campaign.createdAt.toISOString(),
+            startedAt: campaign.startedAt?.toISOString() ?? null,
+            completedAt: campaign.completedAt?.toISOString() ?? null,
+            ratePerMinute: settings?.ratePerMinute ?? envVars.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? 60,
+            dailySendLimit: settings?.dailySendLimit ?? null,
+            dailyLimitDelayUntil: dailyLimitDelay?.availableAt.toISOString() ?? null,
+            counts: {
+                eligible,
+                queued,
+                submitted,
+                failed,
+                skipped: skipped + skippedRows,
+                canceled,
+            },
+        };
+    } catch (error) {
+        if (error instanceof AppError) throw error;
+        throw appError(status.INTERNAL_SERVER_ERROR, "Campaign summary could not be retrieved.");
+    }
+}
+
+export interface CampaignRetryRecipient {
+    id: string;
+    attemptCount: number;
+}
+
+export interface CampaignRetryTransaction {
+    findCampaign(organizationId: string, campaignId: string): Promise<{ id: string; status: string } | null>;
+    findRetryableRecipients(organizationId: string, campaignId: string, maxAttempts: number): Promise<CampaignRetryRecipient[]>;
+    claimRecipient(organizationId: string, campaignId: string, recipient: CampaignRetryRecipient, maxAttempts: number): Promise<boolean>;
+    resetOutbox(recipientId: string, attemptCount: number): Promise<void>;
+    resumeCampaign(organizationId: string, campaignId: string): Promise<boolean>;
+}
+
+export interface CampaignRetryDatabase {
+    transaction<T>(
+        organizationId: string,
+        campaignId: string,
+        operation: (transaction: CampaignRetryTransaction) => Promise<T>,
+    ): Promise<T>;
+}
+
+export function createRetryFailedCampaignService(database: CampaignRetryDatabase) {
+    return async (organizationId: string, campaignId: string): Promise<{ retried: number }> => {
+        try {
+            return await database.transaction(organizationId, campaignId, async (transaction) => {
+                const campaign = await transaction.findCampaign(organizationId, campaignId);
+                if (!campaign) throw appError(status.NOT_FOUND, "Campaign not found.");
+                if (campaign.status === "CANCELED") {
+                    throw appError(status.CONFLICT, "Canceled campaigns cannot be retried.");
+                }
+                if (!await transaction.resumeCampaign(organizationId, campaignId)) {
+                    throw appError(status.CONFLICT, "Canceled campaigns cannot be retried.");
+                }
+
+                const candidates = await transaction.findRetryableRecipients(
+                    organizationId,
+                    campaignId,
+                    MAX_CAMPAIGN_RECIPIENT_ATTEMPTS,
+                );
+                let retried = 0;
+                for (const recipient of candidates) {
+                    const claimed = await transaction.claimRecipient(
+                        organizationId,
+                        campaignId,
+                        recipient,
+                        MAX_CAMPAIGN_RECIPIENT_ATTEMPTS,
+                    );
+                    if (!claimed) continue;
+                    await transaction.resetOutbox(recipient.id, recipient.attemptCount);
+                    retried += 1;
+                }
+                if (retried === 0) throw appError(status.CONFLICT, "No failed recipients are eligible for retry.");
+                return { retried };
+            });
+        } catch (error) {
+            if (error instanceof AppError) throw error;
+            throw appError(status.INTERNAL_SERVER_ERROR, "Failed recipients could not be queued for retry.");
+        }
+    };
+}
+
+const retryFailedCampaign = createRetryFailedCampaignService({
+    transaction: (organizationId, campaignId, operation) => prisma.$transaction(async (transaction) => {
+        await transaction.$queryRaw`
+            SELECT pg_advisory_xact_lock(hashtextextended(${campaignId}, 0))
+        `;
+        return operation({
+        findCampaign: (organizationId, campaignId) => transaction.campaign.findFirst({
+            where: { id: campaignId, organizationId },
+            select: { id: true, status: true },
+        }),
+        findRetryableRecipients: (organizationId, campaignId, maxAttempts) => transaction.campaignRecipient.findMany({
+            where: {
+                campaignId,
+                status: "FAILED",
+                attemptCount: { lt: maxAttempts },
+                contact: {
+                    organizationId,
+                    status: "ACTIVE",
+                    marketingConsentAt: { not: null },
+                    suppressions: { none: { organizationId } },
+                },
+            },
+            orderBy: { id: "asc" },
+            select: { id: true, attemptCount: true },
+        }),
+        claimRecipient: async (organizationId, campaignId, recipient, maxAttempts) => {
+            const changed = await transaction.campaignRecipient.updateMany({
+                where: {
+                    id: recipient.id,
+                    campaignId,
+                    status: "FAILED",
+                    attemptCount: { equals: recipient.attemptCount, lt: maxAttempts },
+                    contact: {
+                        organizationId,
+                        status: "ACTIVE",
+                        marketingConsentAt: { not: null },
+                        suppressions: { none: { organizationId } },
+                    },
+                },
+                data: { status: "QUEUED", lastErrorCode: null, startedAt: null },
+            });
+            return changed.count === 1;
+        },
+        resetOutbox: async (recipientId, attemptCount) => {
+            await transaction.campaignOutbox.update({
+                where: { recipientId },
+                data: {
+                    idempotencyKey: `recipient-${recipientId}-retry-${attemptCount}`,
+                    status: "PENDING",
+                    availableAt: new Date(),
+                    publishedAt: null,
+                    attempts: 0,
+                    lastErrorCode: null,
+                },
+            });
+        },
+        resumeCampaign: async (organizationId, campaignId) => {
+            const result = await transaction.campaign.updateMany({
+                where: { id: campaignId, organizationId, status: { not: "CANCELED" } },
+                data: { status: "RUNNING", completedAt: null },
+            });
+            return result.count === 1;
+        },
+        });
+    }),
+});
+
+export const CampaignDetailsService = {
+    listRecipients: listCampaignRecipients,
+    getSummary: getCampaignSummary,
+    retryFailed: retryFailedCampaign,
+};

@@ -410,7 +410,10 @@ export const ModelName = {
   CampaignListSelection: 'CampaignListSelection',
   EmailTemplate: 'EmailTemplate',
   Invitation: 'Invitation',
+  MailHubSettings: 'MailHubSettings',
   Mailbox: 'Mailbox',
+  MailboxDraft: 'MailboxDraft',
+  MailboxDraftAttachment: 'MailboxDraftAttachment',
   Membership: 'Membership',
   Notification: 'Notification',
   Organization: 'Organization',
@@ -433,7 +436,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "session" | "account" | "verification" | "campaign" | "campaignOutbox" | "campaignRecipient" | "contact" | "contactList" | "contactListMember" | "campaignListSelection" | "emailTemplate" | "invitation" | "mailbox" | "membership" | "notification" | "organization" | "plan" | "subscription" | "suppression" | "unsubscribeToken"
+    modelProps: "user" | "session" | "account" | "verification" | "campaign" | "campaignOutbox" | "campaignRecipient" | "contact" | "contactList" | "contactListMember" | "campaignListSelection" | "emailTemplate" | "invitation" | "mailHubSettings" | "mailbox" | "mailboxDraft" | "mailboxDraftAttachment" | "membership" | "notification" | "organization" | "plan" | "subscription" | "suppression" | "unsubscribeToken"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1399,6 +1402,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    MailHubSettings: {
+      payload: Prisma.$MailHubSettingsPayload<ExtArgs>
+      fields: Prisma.MailHubSettingsFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MailHubSettingsFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailHubSettingsPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MailHubSettingsFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailHubSettingsPayload>
+        }
+        findFirst: {
+          args: Prisma.MailHubSettingsFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailHubSettingsPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MailHubSettingsFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailHubSettingsPayload>
+        }
+        findMany: {
+          args: Prisma.MailHubSettingsFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailHubSettingsPayload>[]
+        }
+        create: {
+          args: Prisma.MailHubSettingsCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailHubSettingsPayload>
+        }
+        createMany: {
+          args: Prisma.MailHubSettingsCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MailHubSettingsCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailHubSettingsPayload>[]
+        }
+        delete: {
+          args: Prisma.MailHubSettingsDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailHubSettingsPayload>
+        }
+        update: {
+          args: Prisma.MailHubSettingsUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailHubSettingsPayload>
+        }
+        deleteMany: {
+          args: Prisma.MailHubSettingsDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MailHubSettingsUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MailHubSettingsUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailHubSettingsPayload>[]
+        }
+        upsert: {
+          args: Prisma.MailHubSettingsUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailHubSettingsPayload>
+        }
+        aggregate: {
+          args: Prisma.MailHubSettingsAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMailHubSettings>
+        }
+        groupBy: {
+          args: Prisma.MailHubSettingsGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MailHubSettingsGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MailHubSettingsCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MailHubSettingsCountAggregateOutputType> | number
+        }
+      }
+    }
     Mailbox: {
       payload: Prisma.$MailboxPayload<ExtArgs>
       fields: Prisma.MailboxFieldRefs
@@ -1470,6 +1547,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.MailboxCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.MailboxCountAggregateOutputType> | number
+        }
+      }
+    }
+    MailboxDraft: {
+      payload: Prisma.$MailboxDraftPayload<ExtArgs>
+      fields: Prisma.MailboxDraftFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MailboxDraftFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MailboxDraftFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftPayload>
+        }
+        findFirst: {
+          args: Prisma.MailboxDraftFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MailboxDraftFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftPayload>
+        }
+        findMany: {
+          args: Prisma.MailboxDraftFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftPayload>[]
+        }
+        create: {
+          args: Prisma.MailboxDraftCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftPayload>
+        }
+        createMany: {
+          args: Prisma.MailboxDraftCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MailboxDraftCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftPayload>[]
+        }
+        delete: {
+          args: Prisma.MailboxDraftDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftPayload>
+        }
+        update: {
+          args: Prisma.MailboxDraftUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftPayload>
+        }
+        deleteMany: {
+          args: Prisma.MailboxDraftDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MailboxDraftUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MailboxDraftUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftPayload>[]
+        }
+        upsert: {
+          args: Prisma.MailboxDraftUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftPayload>
+        }
+        aggregate: {
+          args: Prisma.MailboxDraftAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMailboxDraft>
+        }
+        groupBy: {
+          args: Prisma.MailboxDraftGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MailboxDraftGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MailboxDraftCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MailboxDraftCountAggregateOutputType> | number
+        }
+      }
+    }
+    MailboxDraftAttachment: {
+      payload: Prisma.$MailboxDraftAttachmentPayload<ExtArgs>
+      fields: Prisma.MailboxDraftAttachmentFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MailboxDraftAttachmentFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftAttachmentPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MailboxDraftAttachmentFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftAttachmentPayload>
+        }
+        findFirst: {
+          args: Prisma.MailboxDraftAttachmentFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftAttachmentPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MailboxDraftAttachmentFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftAttachmentPayload>
+        }
+        findMany: {
+          args: Prisma.MailboxDraftAttachmentFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftAttachmentPayload>[]
+        }
+        create: {
+          args: Prisma.MailboxDraftAttachmentCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftAttachmentPayload>
+        }
+        createMany: {
+          args: Prisma.MailboxDraftAttachmentCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MailboxDraftAttachmentCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftAttachmentPayload>[]
+        }
+        delete: {
+          args: Prisma.MailboxDraftAttachmentDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftAttachmentPayload>
+        }
+        update: {
+          args: Prisma.MailboxDraftAttachmentUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftAttachmentPayload>
+        }
+        deleteMany: {
+          args: Prisma.MailboxDraftAttachmentDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MailboxDraftAttachmentUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MailboxDraftAttachmentUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftAttachmentPayload>[]
+        }
+        upsert: {
+          args: Prisma.MailboxDraftAttachmentUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailboxDraftAttachmentPayload>
+        }
+        aggregate: {
+          args: Prisma.MailboxDraftAttachmentAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMailboxDraftAttachment>
+        }
+        groupBy: {
+          args: Prisma.MailboxDraftAttachmentGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MailboxDraftAttachmentGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MailboxDraftAttachmentCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MailboxDraftAttachmentCountAggregateOutputType> | number
         }
       }
     }
@@ -2105,6 +2330,7 @@ export const CampaignScalarFieldEnum = {
   scheduledAt: 'scheduledAt',
   startedAt: 'startedAt',
   completedAt: 'completedAt',
+  skippedCount: 'skippedCount',
   mailboxId: 'mailboxId',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
@@ -2228,6 +2454,18 @@ export const InvitationScalarFieldEnum = {
 export type InvitationScalarFieldEnum = (typeof InvitationScalarFieldEnum)[keyof typeof InvitationScalarFieldEnum]
 
 
+export const MailHubSettingsScalarFieldEnum = {
+  organizationId: 'organizationId',
+  dailySendLimit: 'dailySendLimit',
+  ratePerMinute: 'ratePerMinute',
+  defaultMailboxId: 'defaultMailboxId',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MailHubSettingsScalarFieldEnum = (typeof MailHubSettingsScalarFieldEnum)[keyof typeof MailHubSettingsScalarFieldEnum]
+
+
 export const MailboxScalarFieldEnum = {
   id: 'id',
   organizationId: 'organizationId',
@@ -2249,6 +2487,36 @@ export const MailboxScalarFieldEnum = {
 } as const
 
 export type MailboxScalarFieldEnum = (typeof MailboxScalarFieldEnum)[keyof typeof MailboxScalarFieldEnum]
+
+
+export const MailboxDraftScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  mailboxId: 'mailboxId',
+  to: 'to',
+  cc: 'cc',
+  bcc: 'bcc',
+  subject: 'subject',
+  bodyHtml: 'bodyHtml',
+  bodyText: 'bodyText',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MailboxDraftScalarFieldEnum = (typeof MailboxDraftScalarFieldEnum)[keyof typeof MailboxDraftScalarFieldEnum]
+
+
+export const MailboxDraftAttachmentScalarFieldEnum = {
+  id: 'id',
+  draftId: 'draftId',
+  filename: 'filename',
+  contentType: 'contentType',
+  content: 'content',
+  size: 'size',
+  createdAt: 'createdAt'
+} as const
+
+export type MailboxDraftAttachmentScalarFieldEnum = (typeof MailboxDraftAttachmentScalarFieldEnum)[keyof typeof MailboxDraftAttachmentScalarFieldEnum]
 
 
 export const MembershipScalarFieldEnum = {
@@ -2492,6 +2760,20 @@ export type ListEnumCampaignStatusFieldRefInput<$PrismaModel> = FieldRefInputTyp
 
 
 /**
+ * Reference to a field of type 'Int'
+ */
+export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int'>
+    
+
+
+/**
+ * Reference to a field of type 'Int[]'
+ */
+export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int[]'>
+    
+
+
+/**
  * Reference to a field of type 'CampaignOutboxType'
  */
 export type EnumCampaignOutboxTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignOutboxType'>
@@ -2516,20 +2798,6 @@ export type EnumCampaignOutboxStatusFieldRefInput<$PrismaModel> = FieldRefInputT
  * Reference to a field of type 'CampaignOutboxStatus[]'
  */
 export type ListEnumCampaignOutboxStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignOutboxStatus[]'>
-    
-
-
-/**
- * Reference to a field of type 'Int'
- */
-export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int'>
-    
-
-
-/**
- * Reference to a field of type 'Int[]'
- */
-export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int[]'>
     
 
 
@@ -2864,7 +3132,10 @@ export type GlobalOmitConfig = {
   campaignListSelection?: Prisma.CampaignListSelectionOmit
   emailTemplate?: Prisma.EmailTemplateOmit
   invitation?: Prisma.InvitationOmit
+  mailHubSettings?: Prisma.MailHubSettingsOmit
   mailbox?: Prisma.MailboxOmit
+  mailboxDraft?: Prisma.MailboxDraftOmit
+  mailboxDraftAttachment?: Prisma.MailboxDraftAttachmentOmit
   membership?: Prisma.MembershipOmit
   notification?: Prisma.NotificationOmit
   organization?: Prisma.OrganizationOmit
