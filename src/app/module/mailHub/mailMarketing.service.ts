@@ -801,7 +801,7 @@ export async function getDashboardData(organizationId: string) {
     const [eligibleContacts, suppressedContacts, campaignsThisMonth, sendingCampaigns, submittedToday,
         suppressionCounts, mailboxes, failedCount, activeCampaign, submittedByDay, failedByDay, settings] =
         await Promise.all([
-            readDashboardMetric(["summary"], () => prisma.contact.count({
+            readDashboardMetric(["eligibleContacts"], () => prisma.contact.count({
                 where: {
                     organizationId,
                     status: "ACTIVE",
@@ -809,10 +809,10 @@ export async function getDashboardData(organizationId: string) {
                     suppressions: { none: { organizationId } },
                 },
             }), 0, degradedMetrics),
-            readDashboardMetric(["summary"], () => prisma.suppression.count({ where: { organizationId } }), 0, degradedMetrics),
-            readDashboardMetric(["summary"], () => prisma.campaign.count({ where: { organizationId, createdAt: { gte: monthStart } } }), 0, degradedMetrics),
-            readDashboardMetric(["summary"], () => prisma.campaign.count({ where: { organizationId, status: "RUNNING" } }), 0, degradedMetrics),
-            readDashboardMetric(["summary"], () => prisma.campaignRecipient.count({
+            readDashboardMetric(["suppressedContacts"], () => prisma.suppression.count({ where: { organizationId } }), 0, degradedMetrics),
+            readDashboardMetric(["campaignsThisMonth"], () => prisma.campaign.count({ where: { organizationId, createdAt: { gte: monthStart } } }), 0, degradedMetrics),
+            readDashboardMetric(["sendingCampaigns"], () => prisma.campaign.count({ where: { organizationId, status: "RUNNING" } }), 0, degradedMetrics),
+            readDashboardMetric(["submittedToday"], () => prisma.campaignRecipient.count({
                 where: {
                     campaign: { organizationId },
                     sentAt: { gte: today, lt: tomorrow },
@@ -855,7 +855,7 @@ export async function getDashboardData(organizationId: string) {
                   AND r."status" IN ('FAILED', 'BOUNCED')
                 GROUP BY 1
             `), [], degradedMetrics),
-            readDashboardMetric(["summary"], () => prisma.mailHubSettings.findUnique({
+            readDashboardMetric(["providerDailyLimit", "runningCampaign"], () => prisma.mailHubSettings.findUnique({
                 where: { organizationId },
                 select: { dailySendLimit: true, ratePerMinute: true },
             }), null, degradedMetrics),

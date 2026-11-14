@@ -55,16 +55,23 @@ const draftListSelect = {
 
 type MailboxDraftRecord = Prisma.MailboxDraftGetPayload<{ select: typeof draftSelect }>;
 
-type PreparedMailboxDraft = ReturnType<typeof prepareDraft>;
+type PreparedMailboxDraft = {
+    to: string[];
+    cc: string[];
+    bcc: string[];
+    subject: string;
+    bodyHtml: string;
+    bodyText: string;
+    attachments?: Array<{
+        filename: string;
+        contentType: string;
+        content: Uint8Array<ArrayBuffer>;
+        size: number;
+    }>;
+};
 type PreparedNewMailboxDraft = Omit<PreparedMailboxDraft, "attachments"> & {
     attachments: NonNullable<PreparedMailboxDraft["attachments"]>;
 };
-
-function prepareDraft(
-    input: SaveMailboxDraftInput & { attachments: NonNullable<SaveMailboxDraftInput["attachments"]> },
-): PreparedNewMailboxDraft;
-function prepareDraft(input: SaveMailboxDraftInput): PreparedMailboxDraft;
-function prepareDraft(input: SaveMailboxDraftInput): PreparedMailboxDraft {
 
 interface MailboxDraftRepository {
     list(organizationId: string, mailboxId: string): Promise<Array<Prisma.MailboxDraftGetPayload<{ select: typeof draftListSelect }>>>;
@@ -83,7 +90,11 @@ function notFound(): AppError {
     return new AppError(status.NOT_FOUND, "Saved draft not found.");
 }
 
-function prepareDraft(input: SaveMailboxDraftInput) {
+function prepareDraft(
+    input: SaveMailboxDraftInput & { attachments: NonNullable<SaveMailboxDraftInput["attachments"]> },
+): PreparedNewMailboxDraft;
+function prepareDraft(input: SaveMailboxDraftInput): PreparedMailboxDraft;
+function prepareDraft(input: SaveMailboxDraftInput): PreparedMailboxDraft {
     const attachments = input.attachments === undefined
         ? undefined
         : decodeOutgoingAttachments(input.attachments);
