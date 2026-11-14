@@ -36,7 +36,7 @@ export const updateMailboxSchema = z.object({
 );
 
 export const mailboxMessagesQuerySchema = z.object({
-    limit: z.coerce.number().int().min(1).max(50).default(25),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
     cursor: z.string().min(1).max(2048).optional(),
 }).strict();
 
