@@ -62,12 +62,10 @@ test("missing required variables fail with the variable name", () => {
     assert.throws(() => loadEnvVariables(environment), /BETTER_AUTH_SECRET is required/);
 });
 
-test("production requires Mail Hub encryption, host allowlists, cursor, and unsubscribe keys at startup", () => {
+test("production requires Mail Hub encryption, cursor, and unsubscribe keys at startup", () => {
     for (const variable of [
         "MAILHUB_ENCRYPTION_KEY",
         "MAILHUB_ENCRYPTION_KEY_VERSION",
-        "MAILHUB_IMAP_ALLOWED_HOSTS",
-        "MAILHUB_SMTP_ALLOWED_HOSTS",
         "MAILHUB_CURSOR_SIGNING_KEY",
         "MAILHUB_UNSUBSCRIBE_TOKEN_KEY",
     ]) {
@@ -75,6 +73,25 @@ test("production requires Mail Hub encryption, host allowlists, cursor, and unsu
         delete environment[variable];
         assert.throws(() => loadEnvVariables(environment), new RegExp(`${variable} is required`));
     }
+});
+
+test("production supports dynamic public-host validation when optional allowlists are unset", () => {
+    const environment = validEnvironment();
+    delete environment.MAILHUB_IMAP_ALLOWED_HOSTS;
+    delete environment.MAILHUB_SMTP_ALLOWED_HOSTS;
+    const config = loadEnvVariables(environment);
+    assert.equal(config.MAILHUB_IMAP_ALLOWED_HOSTS, undefined);
+    assert.equal(config.MAILHUB_SMTP_ALLOWED_HOSTS, undefined);
+});
+
+test("an explicitly empty mailbox allowlist remains strict mode", () => {
+    const config = loadEnvVariables({
+        ...validEnvironment(),
+        MAILHUB_IMAP_ALLOWED_HOSTS: "",
+        MAILHUB_SMTP_ALLOWED_HOSTS: "  ",
+    });
+    assert.equal(config.MAILHUB_IMAP_ALLOWED_HOSTS, "");
+    assert.equal(config.MAILHUB_SMTP_ALLOWED_HOSTS, "");
 });
 
 test("invalid URLs are rejected", () => {
@@ -118,7 +135,7 @@ test("invalid encryption, cursor, unsubscribe keys and wildcard hostnames are re
     );
     assert.throws(
         () => loadEnvVariables({ ...validEnvironment(), MAILHUB_SMTP_ALLOWED_HOSTS: "*.example.invalid" }),
-        /MAILHUB_SMTP_ALLOWED_HOSTS must contain exact hostnames/,
+        /MAILHUB_SMTP_ALLOWED_HOSTS must contain exact public DNS hostnames/,
     );
 });
 

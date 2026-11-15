@@ -154,6 +154,7 @@ export const MailboxController = {
             folder,
             query.limit,
             query.cursor,
+            query.q,
         );
 
         sendResponse(res, {

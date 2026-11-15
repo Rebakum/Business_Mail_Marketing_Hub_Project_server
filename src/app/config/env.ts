@@ -1,4 +1,5 @@
 import dotenv from "dotenv";
+import { normalizeMailboxHostname } from "../lib/mailboxNetwork";
 
 dotenv.config();
 
@@ -124,21 +125,11 @@ function validateUrl(
 }
 
 function validateHostAllowlist(name: string, value: string | undefined): string | undefined {
-    if (!value) return undefined;
-    const hosts = value.split(",").map((host) => host.trim().toLowerCase());
-    if (hosts.some((host) => !host || host.includes("*"))) {
-        throw new Error(`Environment variable ${name} must contain exact hostnames without wildcards.`);
-    }
-    for (const host of hosts) {
-        const labels = host.split(".");
-        if (
-            host.length > 253 ||
-            labels.some((label) =>
-                !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label),
-            )
-        ) {
-            throw new Error(`Environment variable ${name} must contain exact hostnames without ports or schemes.`);
-        }
+    if (value === undefined) return undefined;
+    if (!value.trim()) return "";
+    const hosts = value.split(",").map((host) => normalizeMailboxHostname(host.trim()));
+    if (hosts.some((host) => host === null)) {
+        throw new Error(`Environment variable ${name} must contain exact public DNS hostnames without wildcards.`);
     }
     return [...new Set(hosts)].join(",");
 }
@@ -235,8 +226,6 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         for (const name of [
             "MAILHUB_ENCRYPTION_KEY",
             "MAILHUB_ENCRYPTION_KEY_VERSION",
-            "MAILHUB_IMAP_ALLOWED_HOSTS",
-            "MAILHUB_SMTP_ALLOWED_HOSTS",
             "MAILHUB_CURSOR_SIGNING_KEY",
             "MAILHUB_UNSUBSCRIBE_TOKEN_KEY",
         ]) {
@@ -344,11 +333,11 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         MAILHUB_SMTP_CONNECTION_TIMEOUT: smtpTimeout,
         MAILHUB_IMAP_ALLOWED_HOSTS: validateHostAllowlist(
             "MAILHUB_IMAP_ALLOWED_HOSTS",
-            optionalValue(environment, "MAILHUB_IMAP_ALLOWED_HOSTS"),
+            environment.MAILHUB_IMAP_ALLOWED_HOSTS,
         ),
         MAILHUB_SMTP_ALLOWED_HOSTS: validateHostAllowlist(
             "MAILHUB_SMTP_ALLOWED_HOSTS",
-            optionalValue(environment, "MAILHUB_SMTP_ALLOWED_HOSTS"),
+            environment.MAILHUB_SMTP_ALLOWED_HOSTS,
         ),
         MAILHUB_CURSOR_SIGNING_KEY: cursorSigningKey,
         MAILHUB_ALLOW_LOCAL_DEV: allowLocalDev,

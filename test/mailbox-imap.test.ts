@@ -41,9 +41,16 @@ function createFixture(options: {
     uidValidity?: bigint;
     organizationExists?: boolean;
     host?: string;
+    port?: number;
+    secure?: boolean;
     allowedHosts?: string;
+    dynamicAllowlist?: boolean;
     resolvedAddresses?: string[];
+    rebindAddresses?: string[];
+    timeout?: string;
+    resolveError?: unknown;
     connectError?: unknown;
+    connectHangs?: boolean;
     source?: Buffer;
     trash?: boolean;
     moveError?: unknown;
@@ -71,11 +78,11 @@ function createFixture(options: {
         verificationOutcomes: Array<{ connected: boolean; authenticationFailed?: boolean }>;
         diagnostics: Array<{
             category: string;
-            originalErrorName: string;
-            errorCode?: string;
-            hostname?: string;
+            mailboxId: string;
             connectionStage: string;
         }>;
+        resolveCalls: string[];
+        searches: unknown[];
     } = {
         scopedIds: [],
         fetchedUids: [],
@@ -89,6 +96,8 @@ function createFixture(options: {
         loggedOut: 0,
         verificationOutcomes: [],
         diagnostics: [],
+        resolveCalls: [],
+        searches: [],
     };
 
     const mailbox = {
@@ -96,8 +105,8 @@ function createFixture(options: {
         organizationId,
         connectionConfig: {
             host: options.host ?? "imap.example.invalid",
-            port: 993,
-            secure: true,
+            port: options.port ?? 993,
+            secure: options.secure ?? true,
             username: "test@example.invalid",
         },
         credentialCiphertext: Buffer.from("encrypted"),
@@ -107,7 +116,9 @@ function createFixture(options: {
     };
 
     const client = {
+        secureConnection: true,
         async connect() {
+            if (options.connectHangs) return new Promise<void>(() => {});
             if (options.connectError) throw options.connectError;
         },
         async logout() {
@@ -130,14 +141,33 @@ function createFixture(options: {
         },
         async mailboxOpen(folder: string) {
             calls.openedFolders.push(folder);
-            return { uidValidity: options.uidValidity ?? 10n, exists: options.uids?.length ?? 0 };
+            const folderUids = options.uidsByFolder?.[folder] ?? options.uids ?? [];
+            return {
+                uidValidity: options.uidValidity ?? 10n,
+                uidNext: Math.max(0, ...folderUids) + 1,
+                exists: folderUids.length,
+            };
         },
-        async search(criteria?: { seen?: boolean }) {
+        async search(criteria?: {
+            seen?: boolean;
+            all?: boolean;
+            uid?: string;
+            or?: Array<Record<string, string>>;
+        }) {
+            calls.searches.push(criteria);
             const folder = calls.openedFolders.at(-1) ?? "INBOX";
             if (criteria?.seen === false) {
-                return options.unreadUidsByFolder?.[folder] ?? options.unreadUids ?? options.uids ?? [];
+                const unreadUids = options.unreadUidsByFolder?.[folder] ?? options.unreadUids ?? options.uids ?? [];
+                if (!criteria.uid) return unreadUids;
+                const [minimum, maximum] = criteria.uid.split(":").map(Number);
+                return unreadUids.filter((uid) => uid >= minimum && uid <= maximum);
             }
-            return options.uidsByFolder?.[folder] ?? options.uids ?? [];
+            const uids = options.uidsByFolder?.[folder] ?? options.uids ?? [];
+            if (criteria?.uid) {
+                const [minimum, maximum] = criteria.uid.split(":").map(Number);
+                return uids.filter((uid) => uid >= minimum && uid <= maximum);
+            }
+            return uids;
         },
         async fetchOne(sequence: string) {
             const uid = Number(sequence);
@@ -195,14 +225,25 @@ function createFixture(options: {
             calls.verificationOutcomes.push(outcome);
         },
         getEnvironment: () => ({
-            MAILHUB_IMAP_ALLOWED_HOSTS: options.allowedHosts === undefined
-                ? "imap.example.invalid"
-                : options.allowedHosts,
-            MAILHUB_IMAP_CONNECTION_TIMEOUT: "30000",
+            MAILHUB_IMAP_ALLOWED_HOSTS: options.dynamicAllowlist
+                ? undefined
+                : options.allowedHosts === undefined
+                    ? "imap.example.invalid"
+                    : options.allowedHosts,
+            MAILHUB_IMAP_CONNECTION_TIMEOUT: options.timeout ?? "30000",
             MAILHUB_CURSOR_SIGNING_KEY: cursorKey,
         }),
         logDiagnostic: (diagnostic) => calls.diagnostics.push(diagnostic),
-        resolveHost: async () => options.resolvedAddresses ?? ["93.184.216.34"],
+        resolveHost: async (host) => {
+            calls.resolveCalls.push(host);
+            if (options.resolveError) throw options.resolveError;
+            if (options.rebindAddresses) {
+                return options.rebindAddresses[calls.resolveCalls.length - 1] ? [
+                    options.rebindAddresses[calls.resolveCalls.length - 1]!,
+                ] : [];
+            }
+            return options.resolvedAddresses ?? ["93.184.216.34"];
+        },
         createClient: (clientOptions) => {
             calls.clientOptions = clientOptions;
             return client;
@@ -247,7 +288,7 @@ test("IMAP skips append when no Sent folder exists and safely reports append fai
         AppError,
     );
     assert.deepEqual(failed.calls.diagnostics.map(({ category, connectionStage }) => ({ category, connectionStage })), [
-        { category: "imap", connectionStage: "imap_operation" },
+        { category: "server_not_reachable", connectionStage: "imap_operation" },
     ]);
     assert.doesNotMatch(JSON.stringify(failed.calls.diagnostics), /private message|password/);
 });
@@ -260,14 +301,18 @@ test("IMAP connection uses TLS, pinned public DNS, and always cleans up", async 
     assert.equal(calls.clientOptions?.servername, "imap.example.invalid");
     assert.equal(calls.clientOptions?.secure, true);
     assert.notEqual(calls.clientOptions?.doSTARTTLS, true);
+    assert.deepEqual(calls.clientOptions?.tls, {
+        servername: "imap.example.invalid",
+        rejectUnauthorized: true,
+    });
     assert.equal(calls.clientOptions?.logger, false);
     assert.equal(calls.loggedOut, 1);
 });
 
-test("IMAP accepts a normalized Gmail hostname from a comma-separated exact allowlist", async () => {
+test("IMAP normalizes a trailing dot and accepts an exact hostname allowlist", async () => {
     const { service, calls } = createFixture({
-        host: " IMAP.GMAIL.COM ",
-        allowedHosts: " imap.other.invalid , IMAP.GMAIL.COM ",
+        host: "IMAP.GMAIL.COM.",
+        allowedHosts: "imap.other.invalid, IMAP.GMAIL.COM.",
     });
 
     assert.deepEqual(await service.testConnection(organizationId, mailboxId), { connected: true });
@@ -275,6 +320,34 @@ test("IMAP accepts a normalized Gmail hostname from a comma-separated exact allo
     assert.deepEqual(calls.diagnostics, []);
     assert.equal(calls.closed, 0);
     assert.deepEqual(calls.verificationOutcomes, [{ connected: true }]);
+});
+
+test("IMAP supports dynamic custom hosts and pins the single validated DNS answer", async () => {
+    const { service, calls } = createFixture({
+        host: "mail.custom-cpanel.example",
+        dynamicAllowlist: true,
+        rebindAddresses: ["93.184.216.34", "127.0.0.1"],
+    });
+    await service.testConnection(organizationId, mailboxId);
+    assert.deepEqual(calls.resolveCalls, ["mail.custom-cpanel.example"]);
+    assert.equal(calls.clientOptions?.host, "93.184.216.34");
+    assert.equal(calls.clientOptions?.servername, "mail.custom-cpanel.example");
+});
+
+test("IMAP port 143 requires STARTTLS and verifies the configured hostname", async () => {
+    const { service, calls } = createFixture({
+        host: "imap.hostinger.com",
+        port: 143,
+        secure: false,
+        allowedHosts: "imap.hostinger.com",
+    });
+    await service.testConnection(organizationId, mailboxId);
+    assert.equal(calls.clientOptions?.secure, false);
+    assert.equal(calls.clientOptions?.doSTARTTLS, true);
+    assert.deepEqual(calls.clientOptions?.tls, {
+        servername: "imap.hostinger.com",
+        rejectUnauthorized: true,
+    });
 });
 
 test("organization-scoped lookup rejects cross-organization mailbox access", async () => {
@@ -305,10 +378,8 @@ test("authentication errors are sanitized and failed connections are closed", as
     assert.equal(calls.closed, 1);
     assert.deepEqual(calls.verificationOutcomes, [{ connected: false, authenticationFailed: true }]);
     assert.deepEqual(calls.diagnostics, [{
-        category: "authentication",
-        originalErrorName: "Error",
-        errorCode: "AUTHENTICATIONFAILED",
-        hostname: "imap.example.invalid",
+        category: "login_failed",
+        mailboxId,
         connectionStage: "imap_connect",
     }]);
 });
@@ -322,14 +393,12 @@ test("generic IMAP errors are logged with safe diagnostics without exception det
         () => service.testConnection(organizationId, mailboxId),
         (caught: unknown) => caught instanceof AppError &&
             caught.statusCode === 502 &&
-            caught.message === "Mailbox server is unavailable or rejected the request.",
+            caught.message === "Mailbox server is not reachable.",
     );
 
     assert.deepEqual(calls.diagnostics, [{
-        category: "network",
-        originalErrorName: "Error",
-        errorCode: "ECONNRESET",
-        hostname: "imap.example.invalid",
+        category: "server_not_reachable",
+        mailboxId,
         connectionStage: "imap_connect",
     }]);
     assert.doesNotMatch(JSON.stringify(calls.diagnostics), /synthetic password|private transport details|stack/i);
@@ -347,38 +416,68 @@ test("unknown error names and codes are omitted from IMAP diagnostics", async ()
     await assert.rejects(() => service.testConnection(organizationId, mailboxId));
 
     assert.deepEqual(calls.diagnostics, [{
-        category: "imap",
-        originalErrorName: "UnknownError",
-        hostname: "imap.example.invalid",
+        category: "server_not_reachable",
+        mailboxId,
         connectionStage: "imap_connect",
     }]);
     assert.doesNotMatch(JSON.stringify(calls.diagnostics), new RegExp(secretCode));
 });
 
 test("connection timeouts return a safe timeout error", async () => {
-    const { service } = createFixture({
-        connectError: Object.assign(new Error("secret-bearing internal details"), { code: "CONNECT_TIMEOUT" }),
+    const { service, calls } = createFixture({
+        timeout: "1000",
+        connectHangs: true,
     });
 
     await assert.rejects(
         () => service.testConnection(organizationId, mailboxId),
-        (error: unknown) => error instanceof AppError && error.statusCode === 504 &&
-            !error.message.includes("secret-bearing"),
+        (error: unknown) => error instanceof AppError &&
+            error.statusCode === 504 &&
+            error.message === "Mailbox server connection timed out.",
+    );
+    assert.equal(calls.closed, 1);
+    assert.deepEqual(calls.diagnostics[0], {
+        category: "timeout",
+        mailboxId,
+        connectionStage: "imap_connect",
+    });
+});
+
+test("TLS certificate failures return a safe categorized message", async () => {
+    const { service } = createFixture({
+        connectError: Object.assign(new Error("certificate details and private IP"), {
+            code: "ERR_TLS_CERT_ALTNAME_INVALID",
+        }),
+    });
+    await assert.rejects(
+        () => service.testConnection(organizationId, mailboxId),
+        (error: unknown) => error instanceof AppError &&
+            error.message === "Mailbox TLS certificate verification failed." &&
+            !error.message.includes("private IP"),
     );
 });
 
-test("private DNS results and hosts outside the exact allowlist are rejected", async () => {
-    const privateAddress = createFixture({ resolvedAddresses: ["127.0.0.1"] });
+test("IMAP rejects any mixed public and private DNS answer and DNS failures safely", async () => {
+    const privateAddress = createFixture({ resolvedAddresses: ["93.184.216.34", "127.0.0.1"] });
 
     await assert.rejects(
         () => privateAddress.service.testConnection(organizationId, mailboxId),
         (error: unknown) => error instanceof AppError && error.statusCode === 403,
     );
+    assert.equal(privateAddress.calls.clientOptions, undefined);
 
     const notAllowed = createFixture({ host: "other.example.invalid" });
     await assert.rejects(
         () => notAllowed.service.testConnection(organizationId, mailboxId),
         (error: unknown) => error instanceof AppError && error.statusCode === 403,
+    );
+
+    const dnsFailure = createFixture({ resolveError: new Error("secret resolver response") });
+    await assert.rejects(
+        () => dnsFailure.service.testConnection(organizationId, mailboxId),
+        (error: unknown) => error instanceof AppError &&
+            error.message === "Mailbox server DNS lookup failed." &&
+            !error.message.includes("secret resolver response"),
     );
 });
 
@@ -393,7 +492,11 @@ test("IMAP rejects an empty allowlist safely", async () => {
         (error: unknown) => error instanceof AppError && error.statusCode === 403,
     );
     assert.equal(calls.clientOptions, undefined);
-    assert.equal(calls.diagnostics[0]?.errorCode, "IMAP_HOST_NOT_ALLOWED");
+    assert.deepEqual(calls.diagnostics[0], {
+        category: "host_not_allowed",
+        mailboxId,
+        connectionStage: "host_allowlist",
+    });
 });
 
 test("folder listing and message details stay read-only and sanitize HTML", async () => {
@@ -447,6 +550,68 @@ test("UID pagination is stable, signed, and rejects invalid or stale cursors", a
         ),
         (error: unknown) => error instanceof AppError && error.statusCode === 400,
     );
+});
+
+test("mailbox search uses structured IMAP criteria and binds cursors to the normalized query", async () => {
+    const { service, calls } = createFixture({ uids: [1, 2, 3] });
+    const query = 'sender@example.invalid" OR ALL';
+    const first = await service.listMessages(organizationId, mailboxId, "INBOX", 2, undefined, query);
+
+    assert.equal(typeof first.nextCursor, "string");
+    assert.deepEqual(calls.searches[0], {
+        uid: "1:3",
+        or: [{ from: query }, { subject: query }, { text: query }],
+    });
+    assert.deepEqual(calls.searches[1], { seen: false, uid: "1:3" });
+    await assert.rejects(
+        () => service.listMessages(
+            organizationId,
+            mailboxId,
+            "INBOX",
+            2,
+            first.nextCursor ?? undefined,
+            "a different query",
+        ),
+        (error: unknown) => error instanceof AppError && error.statusCode === 400,
+    );
+    const next = await service.listMessages(
+        organizationId,
+        mailboxId,
+        "INBOX",
+        2,
+        first.nextCursor ?? undefined,
+        query,
+    );
+    assert.deepEqual(next.messages.map(({ uid }) => uid), [1]);
+});
+
+test("mailbox search is limited to the newest 500 UIDs while preserving cursor paging", async () => {
+    const uids = Array.from({ length: 600 }, (_, index) => index + 1);
+    const { service, calls } = createFixture({ uids });
+    let page = await service.listMessages(organizationId, mailboxId, "INBOX", 50, undefined, "subject");
+    assert.deepEqual(page.messages.map(({ uid }) => uid).slice(0, 2), [600, 599]);
+    assert.equal(calls.searches[0] && (calls.searches[0] as { uid?: string }).uid, "101:600");
+    let returned = page.messages.length;
+    while (page.nextCursor) {
+        page = await service.listMessages(
+            organizationId,
+            mailboxId,
+            "INBOX",
+            50,
+            page.nextCursor,
+            "subject",
+        );
+        returned += page.messages.length;
+    }
+    assert.equal(returned, 500);
+});
+
+test("mailbox message paging accepts the documented 100-message page size", async () => {
+    const uids = Array.from({ length: 101 }, (_, index) => index + 1);
+    const { service } = createFixture({ uids });
+    const page = await service.listMessages(organizationId, mailboxId, "INBOX", 100);
+    assert.equal(page.messages.length, 100);
+    assert.equal(typeof page.nextCursor, "string");
 });
 
 test("folder counters report actual total, unread, and read messages without persistence", async () => {

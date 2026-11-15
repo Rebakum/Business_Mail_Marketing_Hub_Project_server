@@ -35,7 +35,15 @@ function createFixture(options: {
     sendError?: unknown;
     organization?: string;
     smtpHost?: string;
+    smtpPort?: number;
+    smtpSecure?: boolean;
     smtpAllowlist?: string;
+    dynamicAllowlist?: boolean;
+    rebindAddresses?: string[];
+    timeout?: string;
+    verifyHangs?: boolean;
+    resolvedAddresses?: string[];
+    resolveError?: unknown;
     provider?: string;
     saveToSent?: boolean;
     appendResult?: boolean | null;
@@ -60,7 +68,19 @@ function createFixture(options: {
 } = {}) {
     const calls: {
         scopedIds: Array<[string, string]>;
-        transportOptions: Array<{ auth: { user: string; pass: string }; logger: false }>;
+        transportOptions: Array<{
+            host: string;
+            port: number;
+            secure: boolean;
+            requireTLS: boolean;
+            auth: { user: string; pass: string };
+            tls: { servername: string; rejectUnauthorized: true };
+            connectionTimeout: number;
+            greetingTimeout: number;
+            socketTimeout: number;
+            logger: false;
+            debug: false;
+        }>;
         messages: SendMailOptions[];
         closed: number;
         decryptCount: number;
@@ -71,11 +91,10 @@ function createFixture(options: {
         verificationOutcomes: Array<{ connected: boolean; authenticationFailed?: boolean }>;
         diagnostics: Array<{
             category: string;
-            originalErrorName: string;
-            errorCode?: string;
-            hostname: string;
+            mailboxId: string;
             connectionStage: string;
         }>;
+        resolveCalls: string[];
     } = {
         scopedIds: [],
         transportOptions: [],
@@ -88,6 +107,7 @@ function createFixture(options: {
         sentCopyDiagnostics: [],
         verificationOutcomes: [],
         diagnostics: [],
+        resolveCalls: [],
     };
 
     const service = createMailboxEmailService({
@@ -110,8 +130,8 @@ function createFixture(options: {
                         ...(options.saveToSent === undefined ? {} : { saveToSent: options.saveToSent }),
                         smtp: {
                             host: options.smtpHost ?? "smtp.example.invalid",
-                            port: 465,
-                            secure: true,
+                            port: options.smtpPort ?? 465,
+                            secure: options.smtpSecure ?? true,
                         },
                     },
                                 credentialCiphertext: Buffer.from("encrypted"),
@@ -125,14 +145,24 @@ function createFixture(options: {
             calls.verificationOutcomes.push(outcome);
         },
         getEnvironment: () => ({
-            MAILHUB_SMTP_ALLOWED_HOSTS: options.smtpAllowlist === undefined
-                ? "smtp.example.invalid"
-                : options.smtpAllowlist,
-            MAILHUB_SMTP_CONNECTION_TIMEOUT: "30000",
+            MAILHUB_SMTP_ALLOWED_HOSTS: options.dynamicAllowlist
+                ? undefined
+                : options.smtpAllowlist === undefined
+                    ? "smtp.example.invalid"
+                    : options.smtpAllowlist,
+            MAILHUB_SMTP_CONNECTION_TIMEOUT: options.timeout ?? "30000",
         }),
         logDiagnostic: (diagnostic) => calls.diagnostics.push(diagnostic),
         logSentCopyFailure: (diagnostic) => calls.sentCopyDiagnostics.push(diagnostic),
-        resolveHost: async () => ["93.184.216.34"],
+        resolveHost: async (host) => {
+            calls.resolveCalls.push(host);
+            if (options.resolveError) throw options.resolveError;
+            if (options.rebindAddresses) {
+                const address = options.rebindAddresses[calls.resolveCalls.length - 1];
+                return address ? [address] : [];
+            }
+            return options.resolvedAddresses ?? ["93.184.216.34"];
+        },
         buildRawMessage: async (mail) => {
             calls.rawBuilds.push(mail);
             if (options.rawBuildError) throw options.rawBuildError;
@@ -142,6 +172,7 @@ function createFixture(options: {
             calls.transportOptions.push(transportOptions);
             return {
                 async verify() {
+                    if (options.verifyHangs) return new Promise<boolean>(() => {});
                     if (options.verifyError) throw options.verifyError;
                     return true;
                 },
@@ -338,15 +369,93 @@ test("raw-message generation failure does not block SMTP submission", async () =
     }]);
 });
 
-test("SMTP accepts a normalized Gmail hostname from a comma-separated exact allowlist", async () => {
+test("SMTP normalizes a trailing dot and accepts an exact hostname allowlist", async () => {
     const { service, calls } = createFixture({
-        smtpHost: " SMTP.GMAIL.COM ",
-        smtpAllowlist: " smtp.other.invalid , SMTP.GMAIL.COM ",
+        smtpHost: "SMTP.GMAIL.COM.",
+        smtpAllowlist: "smtp.other.invalid, SMTP.GMAIL.COM.",
     });
 
     assert.deepEqual(await service.verifyConnection(organizationId, mailboxId), { connected: true });
     assert.deepEqual(calls.verificationOutcomes, [{ connected: true }]);
     assert.deepEqual(calls.diagnostics, []);
+    assert.equal(calls.transportOptions[0].host, "93.184.216.34");
+    assert.equal(calls.transportOptions[0].tls.servername, "smtp.gmail.com");
+    assert.equal(calls.transportOptions[0].tls.rejectUnauthorized, true);
+});
+
+test("SMTP permits a dynamic custom host while pinning DNS and preserving TLS hostname verification", async () => {
+    const { service, calls } = createFixture({
+        smtpHost: "smtp.custom-cpanel.example",
+        dynamicAllowlist: true,
+        rebindAddresses: ["93.184.216.34", "127.0.0.1"],
+    });
+    await service.verifyConnection(organizationId, mailboxId);
+    assert.deepEqual(calls.resolveCalls, ["smtp.custom-cpanel.example"]);
+    assert.equal(calls.transportOptions[0].host, "93.184.216.34");
+    assert.equal(calls.transportOptions[0].tls.servername, "smtp.custom-cpanel.example");
+});
+
+test("SMTP port 587 requires STARTTLS", async () => {
+    const { service, calls } = createFixture({
+        smtpHost: "smtp.stackmail.com",
+        smtpPort: 587,
+        smtpSecure: false,
+        smtpAllowlist: "smtp.stackmail.com",
+    });
+    await service.verifyConnection(organizationId, mailboxId);
+    assert.equal(calls.transportOptions[0].port, 587);
+    assert.equal(calls.transportOptions[0].secure, false);
+    assert.equal(calls.transportOptions[0].requireTLS, true);
+});
+
+test("SMTP rejects mixed public/private DNS answers and sanitizes DNS failures", async () => {
+    const mixed = createFixture({
+        dynamicAllowlist: true,
+        resolvedAddresses: ["93.184.216.34", "169.254.169.254"],
+    });
+    await assert.rejects(
+        () => mixed.service.verifyConnection(organizationId, mailboxId),
+        (error: unknown) => error instanceof AppError && error.statusCode === 403,
+    );
+    assert.equal(mixed.calls.transportOptions.length, 0);
+
+    const dnsFailure = createFixture({
+        dynamicAllowlist: true,
+        resolveError: new Error("resolver leaked private answer"),
+    });
+    await assert.rejects(
+        () => dnsFailure.service.verifyConnection(organizationId, mailboxId),
+        (error: unknown) => error instanceof AppError &&
+            error.message === "SMTP server DNS lookup failed." &&
+            !error.message.includes("private answer"),
+    );
+    assert.equal(dnsFailure.calls.diagnostics[0]?.category, "dns_failure");
+    assert.doesNotMatch(JSON.stringify(dnsFailure.calls.diagnostics), /resolver leaked/);
+});
+
+test("SMTP TLS failures and timeouts are categorized without exposing transport details", async () => {
+    const tlsFailure = createFixture({
+        verifyError: Object.assign(new Error("certificate and internal IP"), {
+            code: "ERR_TLS_CERT_ALTNAME_INVALID",
+        }),
+    });
+    await assert.rejects(
+        () => tlsFailure.service.verifyConnection(organizationId, mailboxId),
+        (error: unknown) => error instanceof AppError &&
+            error.message === "SMTP TLS certificate verification failed." &&
+            !error.message.includes("internal IP"),
+    );
+    assert.equal(tlsFailure.calls.diagnostics[0]?.category, "tls_certificate");
+
+    const timeout = createFixture({ timeout: "1000", verifyHangs: true });
+    await assert.rejects(
+        () => timeout.service.verifyConnection(organizationId, mailboxId),
+        (error: unknown) => error instanceof AppError &&
+            error.statusCode === 504 &&
+            error.message === "SMTP server connection timed out.",
+    );
+    assert.equal(timeout.calls.diagnostics[0]?.category, "timeout");
+    assert.equal(timeout.calls.closed, 1);
 });
 
 test("SMTP rejects misspelled or unlisted hosts and an empty allowlist before decrypting credentials", async () => {
@@ -362,7 +471,8 @@ test("SMTP rejects misspelled or unlisted hosts and an empty allowlist before de
             (error: unknown) => error instanceof AppError && error.statusCode === 403,
         );
         assert.equal(calls.decryptCount, 0);
-        assert.equal(calls.diagnostics[0]?.errorCode, "SMTP_HOST_NOT_ALLOWED");
+        assert.equal(calls.diagnostics[0]?.category, "host_not_allowed");
+        assert.equal(calls.diagnostics[0]?.mailboxId, mailboxId);
         assert.equal(calls.diagnostics[0]?.connectionStage, "host_allowlist");
         assert.doesNotMatch(JSON.stringify(calls.diagnostics), new RegExp(secret));
     }
@@ -380,7 +490,7 @@ test("SMTP authentication and delivery errors do not expose credentials or messa
             !error.message.includes(secret) &&
             !error.message.includes("sensitive body"),
     );
-    assert.equal(failedVerify.calls.diagnostics[0]?.errorCode, "EAUTH");
+    assert.equal(failedVerify.calls.diagnostics[0]?.category, "login_failed");
     assert.doesNotMatch(JSON.stringify(failedVerify.calls.diagnostics), /synthetic-mailbox-password|sensitive body/);
 
     const failedSend = createFixture({ sendError: passwordError });
@@ -395,7 +505,7 @@ test("SMTP authentication and delivery errors do not expose credentials or messa
             !error.message.includes(secret) &&
             !error.message.includes("Private message body"),
     );
-    assert.equal(failedSend.calls.diagnostics[0]?.errorCode, "EAUTH");
+    assert.equal(failedSend.calls.diagnostics[0]?.category, "login_failed");
     assert.doesNotMatch(JSON.stringify(failedSend.calls.diagnostics), /synthetic-mailbox-password|sensitive body/);
     assert.equal(failedVerify.calls.closed, 1);
     assert.equal(failedSend.calls.closed, 1);

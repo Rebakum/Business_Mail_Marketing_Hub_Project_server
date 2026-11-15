@@ -1,28 +1,48 @@
-import { isIP } from "node:net";
 import { z } from "zod";
-
-const hostnamePattern =
-    /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(?:\.(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?))*\.?$/;
+import { mailboxPortPolicy, normalizeMailboxHostname } from "./mailboxNetwork";
 
 const mailboxConnectionConfigSchema = z.object({
-    host: z.string().trim().min(1).max(253).refine(
-        (host) => isIP(host) !== 0 || hostnamePattern.test(host),
-        "Host must be a valid hostname or IP address.",
-    ),
+    host: z.string().transform((host, context) => {
+        const normalized = normalizeMailboxHostname(host);
+        if (!normalized) {
+            context.addIssue({ code: "custom", message: "Host must be a valid public DNS hostname." });
+            return z.NEVER;
+        }
+        return normalized;
+    }),
     port: z.number().int().min(1).max(65535),
     secure: z.boolean(),
     username: z.string().trim().min(1).max(320),
     saveToSent: z.boolean().optional(),
     smtp: z.object({
-        host: z.string().trim().min(1).max(253).refine(
-            (host) => isIP(host) !== 0 || hostnamePattern.test(host),
-            "Host must be a valid hostname or IP address.",
-        ),
+        host: z.string().transform((host, context) => {
+            const normalized = normalizeMailboxHostname(host);
+            if (!normalized) {
+                context.addIssue({ code: "custom", message: "Host must be a valid public DNS hostname." });
+                return z.NEVER;
+            }
+            return normalized;
+        }),
         port: z.number().int().min(1).max(65535),
         secure: z.boolean(),
         username: z.string().trim().min(1).max(320).optional(),
     }).strict().optional(),
-}).strict();
+}).strict().superRefine((config, context) => {
+    if (!mailboxPortPolicy("IMAP", config.port, config.secure)) {
+        context.addIssue({
+            code: "custom",
+            path: ["port"],
+            message: "IMAP must use port 993 with implicit TLS or port 143 with STARTTLS.",
+        });
+    }
+    if (config.smtp && !mailboxPortPolicy("SMTP", config.smtp.port, config.smtp.secure)) {
+        context.addIssue({
+            code: "custom",
+            path: ["smtp", "port"],
+            message: "SMTP must use port 465 with implicit TLS or port 587 with STARTTLS.",
+        });
+    }
+});
 
 export type MailboxConnectionConfig = z.infer<typeof mailboxConnectionConfigSchema>;
 export type MailboxSmtpConnectionConfig = NonNullable<MailboxConnectionConfig["smtp"]>;
@@ -58,13 +78,11 @@ export function validateMailboxConnectionConfig(input: unknown, provider?: strin
         hostSavesSentMail(result.data.smtp?.host);
     return {
         ...result.data,
-        host: result.data.host.toLowerCase(),
         saveToSent: result.data.saveToSent ?? !providerSavesSentMail,
         ...(result.data.smtp
             ? {
                 smtp: {
                     ...result.data.smtp,
-                    host: result.data.smtp.host.toLowerCase(),
                 },
             }
             : {}),

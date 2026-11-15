@@ -38,6 +38,12 @@ export const updateMailboxSchema = z.object({
 export const mailboxMessagesQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(100).default(25),
     cursor: z.string().min(1).max(2048).optional(),
+    q: z.string()
+        .trim()
+        .min(1)
+        .max(100)
+        .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Search query contains control characters.")
+        .optional(),
 }).strict();
 
 export const mailboxFolderSchema = z.string().trim().min(1).max(255);

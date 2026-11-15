@@ -219,6 +219,8 @@ export const ContactScalarFieldEnum = {
   organizationId: 'organizationId',
   email: 'email',
   name: 'name',
+  firstName: 'firstName',
+  lastName: 'lastName',
   company: 'company',
   jobTitle: 'jobTitle',
   source: 'source',

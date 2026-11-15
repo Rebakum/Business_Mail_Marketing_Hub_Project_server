@@ -13,3 +13,10 @@ test("mailbox message limit rejects values outside the allowed integer range", (
         assert.equal(mailboxMessagesQuerySchema.safeParse({ limit }).success, false);
     }
 });
+
+test("mailbox search is trimmed, limited to 100 characters, and rejects control characters", () => {
+    assert.equal(mailboxMessagesQuerySchema.parse({ q: "  sender@example.invalid  " }).q, "sender@example.invalid");
+    for (const q of [" ", "x".repeat(101), "subject\nword", "subject\u007fword"]) {
+        assert.equal(mailboxMessagesQuerySchema.safeParse({ q }).success, false);
+    }
+});

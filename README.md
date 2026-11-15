@@ -29,8 +29,8 @@ The Mail Hub uses the existing server database and authenticated Super Admin ses
 | `MAILHUB_REDIS_URL` | Optional override | Redis/Rediss URL for Mail Hub; an empty value is treated as unset and falls back to `REDIS_URL`. |
 | `MAILHUB_IMAP_CONNECTION_TIMEOUT` | Optional; runtime default 30000 ms | Positive integer from 1000 through 120000. |
 | `MAILHUB_SMTP_CONNECTION_TIMEOUT` | Optional; runtime default 30000 ms | Positive integer from 1000 through 120000. |
-| `MAILHUB_IMAP_ALLOWED_HOSTS` | Optional at startup; required to permit IMAP hosts | Comma-separated exact hostnames; schemes, ports, empty entries, and wildcards are rejected. |
-| `MAILHUB_SMTP_ALLOWED_HOSTS` | Optional at startup; required to permit SMTP hosts | Comma-separated exact hostnames; schemes, ports, empty entries, and wildcards are rejected. |
+| `MAILHUB_IMAP_ALLOWED_HOSTS` | Optional | When set, only comma-separated exact hostnames are permitted. When unset, validated public DNS hostnames are permitted. |
+| `MAILHUB_SMTP_ALLOWED_HOSTS` | Optional | When set, only comma-separated exact hostnames are permitted. When unset, validated public DNS hostnames are permitted. |
 | `MAILHUB_CURSOR_SIGNING_KEY` | Optional at startup; required for paginated mailbox reads | At least 32 bytes; signs inbox pagination cursors. |
 | `MAILHUB_CAMPAIGN_WORKER_ENABLED` | Optional; worker remains disabled unless `true` | Strict boolean (`true`/`false`). The worker independently requires `NODE_ENV=production`. |
 | `MAILHUB_CAMPAIGN_WORKER_CONCURRENCY` | Optional; runtime default `4` | Positive integer, maximum 20. |
@@ -62,7 +62,9 @@ Mailbox IMAP settings remain in `Mailbox.connectionConfig`. Configure SMTP in th
 }
 ```
 
-`smtp.username` is optional and defaults to the mailbox IMAP username. Configure `MAILHUB_SMTP_ALLOWED_HOSTS` as a comma-separated exact host allowlist; SMTP hosts must resolve only to public IP addresses. `MAILHUB_SMTP_CONNECTION_TIMEOUT` is optional and defaults to 30 seconds. Non-implicit TLS SMTP connections require STARTTLS.
+`smtp.username` is optional and defaults to the mailbox IMAP username. Mail servers must use IMAP 993 (implicit TLS) or 143 (required STARTTLS), and SMTP 465 (implicit TLS) or 587 (required STARTTLS); all other ports are rejected. Certificate and hostname verification are always enabled. Connections resolve A and AAAA records immediately before use, reject any non-public result, and connect to a pinned resolved IP while retaining the configured DNS name for TLS verification.
+
+The optional `MAILHUB_IMAP_ALLOWED_HOSTS` and `MAILHUB_SMTP_ALLOWED_HOSTS` settings are strict modes: if set, each protocol permits only exact listed hostnames. If unset, dynamic hostname validation permits qualifying public DNS names without a per-provider `.env` or backend-code change. Hostnames must be fully qualified DNS names; IP literals, local/reserved names, schemes, userinfo, ports, paths, and whitespace are rejected. IDN names are normalized to lowercase punycode, and a final dot is removed. DNS must resolve successfully and every answer must be public. The timeout settings default to 30 seconds and cap each connection attempt.
 
 All Mail Hub routes require an authenticated `SUPER_ADMIN` and organization-scoped mailbox access. Available operations include:
 
@@ -153,7 +155,7 @@ The additive migration `20261114180000_add_mailhub_settings` creates per-organiz
 
 - [ ] Set `NODE_ENV=production`, `PORT`, `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `FRONTEND_URL`, `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `ACCESS_TOKEN_EXPIRES_IN`, and `REFRESH_TOKEN_EXPIRES_IN`. Set `CORS_ALLOWED_ORIGINS` to the exact public HTTPS client origin(s). The server rejects missing required values, malformed URLs, absent production CORS origins, non-HTTPS production origins, and `MAILHUB_ALLOW_LOCAL_DEV=true` during environment loading.
 - [ ] Set `MAILHUB_ENCRYPTION_KEY` to a protected 64-hex-character 32-byte key and `MAILHUB_ENCRYPTION_KEY_VERSION` to its version. Preserve old versions in `MAILHUB_PREVIOUS_ENCRYPTION_KEYS` during key rotation.
-- [ ] Set `MAILHUB_IMAP_ALLOWED_HOSTS` and `MAILHUB_SMTP_ALLOWED_HOSTS` to exact provider hostnames only (comma-separated, no wildcard, port, or scheme). Set `MAILHUB_CURSOR_SIGNING_KEY` to at least 32 bytes and `MAILHUB_UNSUBSCRIBE_TOKEN_KEY` to a separate protected 64-hex-character key. The server requires these Mail Hub values at production startup.
+- [ ] Optionally set `MAILHUB_IMAP_ALLOWED_HOSTS` and `MAILHUB_SMTP_ALLOWED_HOSTS` to exact hostnames for strict mode (comma-separated, no wildcard, port, or scheme); leave unset for dynamic public-host validation. Set `MAILHUB_CURSOR_SIGNING_KEY` to at least 32 bytes and `MAILHUB_UNSUBSCRIBE_TOKEN_KEY` to a separate protected 64-hex-character key.
 - [ ] Set `MAILHUB_IMAP_CONNECTION_TIMEOUT` and `MAILHUB_SMTP_CONNECTION_TIMEOUT` to 1000–120000 ms if overriding the 30000 ms defaults.
 - [ ] In the separate campaign worker service, set `MAILHUB_CAMPAIGN_WORKER_ENABLED=true`, `MAILHUB_ALLOW_LOCAL_DEV=false`, `REDIS_URL` or `MAILHUB_REDIS_URL`, `MAILHUB_UNSUBSCRIBE_TOKEN_KEY`, and HTTPS origin-only `MAILHUB_PUBLIC_URL` and `MAILHUB_PUBLIC_API_URL`. Configure `MAILHUB_CAMPAIGN_WORKER_CONCURRENCY` (1–20) and `MAILHUB_CAMPAIGN_RATE_PER_MINUTE` (1–600) as needed. The worker refuses missing/invalid policy, key, public URL, limits, or Redis readiness and prints only allowlisted safe startup errors; Redis must be reachable.
 - [ ] `MAILHUB_CAMPAIGN_BATCH_SIZE` and `MAILHUB_CAMPAIGN_MAX_RETRIES` are parsed for compatibility but are not consumed by the campaign runtime. Per-organization settings and the worker's fixed bounded batch/retry behavior remain authoritative.
@@ -162,4 +164,4 @@ The additive migration `20261114180000_add_mailhub_settings` creates per-organiz
 - [ ] Configure the Render API and campaign worker as separate services. Deploy the API first so its `preDeployCommand` runs `npx prisma migrate deploy`; then deploy/enable the worker against the same database and Redis. The worker is enabled independently and must not run as a second API process.
 - [ ] Review the production audit results for both packages and complete [the Mail Hub smoke checklist](../docs/mailhub-smoke-test.md) before enabling real campaign traffic.
 
-The campaign worker imports the shared production environment loader, so configure `MAILHUB_IMAP_ALLOWED_HOSTS` and `MAILHUB_CURSOR_SIGNING_KEY` on the worker service as well as the API. The worker does not use IMAP or cursor signing for campaign delivery, but production startup requires both values in every process.
+The campaign worker imports the shared production environment loader, so use the same optional strict host policy on the worker service and API when strict mode is desired. The worker sends through the same validated and pinned SMTP service as API sends.

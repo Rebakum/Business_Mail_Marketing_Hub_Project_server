@@ -62,6 +62,17 @@ export const MailMarketingController = {
         respond(res, await MarketingService.listContacts(organizationId, query), "Contacts retrieved successfully.");
     }),
 
+    exportContacts: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const query = contactListQuerySchema.pick({ search: true, status: true, listId: true }).parse(req.query);
+        const csv = await MarketingService.exportContactsCsv(organizationId, query);
+        res
+            .status(status.OK)
+            .setHeader("Content-Disposition", 'attachment; filename="contacts.csv"')
+            .type("text/csv; charset=utf-8")
+            .send(csv);
+    }),
+
     createContact: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const input = contactInputSchema.parse(req.body);

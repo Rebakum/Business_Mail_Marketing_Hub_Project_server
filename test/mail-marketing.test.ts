@@ -6,6 +6,7 @@ import {
     decryptUnsubscribeToken,
     assertCampaignQueueRequirements,
     campaignOrganizationScope,
+    escapeContactCsvCell,
     generateCampaignPlainText,
     parseContactsCsv,
     readDashboardMetric,
@@ -56,10 +57,13 @@ test("marketing contacts require a recorded consent source when consent is enabl
 
     const parsed = contactInputSchema.parse({
         email: "  PERSON@example.invalid ",
+        firstName: "Ada",
+        lastName: "Lovelace",
         marketingConsent: true,
         consentSource: "signup form",
     });
     assert.equal(parsed.email, "person@example.invalid");
+    assert.equal(parsed.firstName, "Ada");
 });
 
 test("campaign lists must contain unique organization resource references", () => {
@@ -82,6 +86,7 @@ test("CSV import validates headers and reports invalid and duplicate rows", () =
     ].join("\n"));
     assert.equal(parsed.contacts.length, 1);
     assert.equal(parsed.contacts[0].name, "Ada");
+    assert.equal(parsed.contacts[0].firstName, "Ada");
     assert.equal(parsed.contacts[0].marketingConsent, true);
     assert.equal(parsed.duplicates, 1);
     assert.deepEqual(parsed.invalidRows, [4]);
@@ -91,14 +96,46 @@ test("CSV import validates headers and reports invalid and duplicate rows", () =
     );
 });
 
+test("CSV import supports first and last name columns and legacy name values", () => {
+    const parsed = parseContactsCsv([
+        "email,firstname,lastname",
+        "ada@example.invalid,Ada,Lovelace",
+        "grace@example.invalid,,Hopper",
+    ].join("\n"));
+    assert.deepEqual(parsed.contacts.map(({ firstName, lastName, name }) => ({ firstName, lastName, name })), [
+        { firstName: "Ada", lastName: "Lovelace", name: "Ada Lovelace" },
+        { firstName: null, lastName: "Hopper", name: "Hopper" },
+    ]);
+    const legacy = parseContactsCsv("email,name\nalan@example.invalid,Alan Turing");
+    assert.deepEqual(
+        [legacy.contacts[0].firstName, legacy.contacts[0].lastName, legacy.contacts[0].name],
+        ["Alan", "Turing", "Alan Turing"],
+    );
+});
+
+test("contact CSV escaping quotes values and neutralizes formula prefixes", () => {
+    assert.equal(escapeContactCsvCell("=1+1"), "\"'=1+1\"");
+    assert.equal(escapeContactCsvCell("+SUM(A1:A2)"), "\"'+SUM(A1:A2)\"");
+    assert.equal(escapeContactCsvCell("-1"), "\"'-1\"");
+    assert.equal(escapeContactCsvCell("@example"), "\"'@example\"");
+    assert.equal(escapeContactCsvCell("Ada \"L\""), "\"Ada \"\"L\"\"\"");
+});
+
 test("template personalization escapes HTML data and blanks unknown variables", () => {
     assert.equal(
         renderMarketingTemplate(
-            "<p>{{firstName}} · {{email}} · {{company}} · {{unknown}}</p>",
-            { firstName: "<Ada>", email: "ada@example.invalid", company: "A&B" },
+            "<p>{{firstName}} {{lastName}} · {{email}} · {{company}} · {{unknown}}</p>",
+            { firstName: "<Ada>", lastName: "Lovelace", email: "ada@example.invalid", company: "A&B" },
             true,
         ),
-        "<p>&lt;Ada&gt; · ada@example.invalid · A&amp;B · </p>",
+        "<p>&lt;Ada&gt; Lovelace · ada@example.invalid · A&amp;B · </p>",
+    );
+});
+
+test("missing known and unknown marketing variables render as blank", () => {
+    assert.equal(
+        renderMarketingTemplate("{{firstName}}|{{lastName}}|{{email}}|{{company}}|{{other}}", {}),
+        "||||",
     );
 });
 

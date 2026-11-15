@@ -1,4 +1,3 @@
-import { isIP } from "node:net";
 import nodemailer, { type SendMailOptions } from "nodemailer";
 import sanitizeHtml from "sanitize-html";
 import status from "http-status";
@@ -9,7 +8,8 @@ import { AppError } from "@/app/errorHelpers/AppError";
 import { createMailboxCredentialCipher, type NullableMailboxCredentialEnvelope } from "@/app/lib/mailboxCredentials";
 import {
     isPublicMailboxAddress,
-    parseMailboxAllowedHosts,
+    isMailboxHostAllowed,
+    MailboxNetworkPolicyError,
     resolvePublicMailboxAddresses,
 } from "@/app/lib/mailboxNetwork";
 import { validateMailboxConnectionConfig, type MailboxConnectionConfig } from "@/app/lib/mailboxConfig";
@@ -52,9 +52,7 @@ export interface MailboxEmailEnvironment {
 
 interface SmtpDiagnostic {
     category: string;
-    originalErrorName: string;
-    errorCode?: string;
-    hostname: string;
+    mailboxId: string;
     connectionStage: string;
 }
 
@@ -64,7 +62,7 @@ interface SmtpTransportOptions {
     secure: boolean;
     requireTLS: boolean;
     auth: { user: string; pass: string };
-    tls: { servername?: string };
+    tls: { servername: string; rejectUnauthorized: true };
     connectionTimeout: number;
     greetingTimeout: number;
     socketTimeout: number;
@@ -210,66 +208,36 @@ function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
     });
 }
 
-const SAFE_SMTP_ERROR_NAMES = new Set([
-    "Error",
-    "TypeError",
-    "RangeError",
-    "AggregateError",
-]);
-const SAFE_SMTP_ERROR_CODES = new Set([
-    "EAUTH",
-    "ETIMEDOUT",
-    "ECONNECTION",
-    "ECONNREFUSED",
-    "ECONNRESET",
-    "EHOSTUNREACH",
-    "ENETUNREACH",
-    "ENOTFOUND",
-    "EAI_AGAIN",
-    "ESOCKET",
-    "EPROTO",
-    "CERT_HAS_EXPIRED",
-    "ERR_TLS_CERT_ALTNAME_INVALID",
-    "ERR_SSL_WRONG_VERSION_NUMBER",
-    "CONNECT_TIMEOUT",
-    "GREETING_TIMEOUT",
-    "SOCKET_TIMEOUT",
-]);
-
 function logSmtpDiagnostic(
     dependencies: MailboxEmailDependencies,
     error: unknown,
-    hostname: string,
+    mailboxId: string,
     connectionStage: string,
     syntheticCode?: string,
 ): void {
-    const rawName = error !== null && typeof error === "object" && "name" in error &&
-        typeof error.name === "string"
-        ? error.name
-        : "UnknownError";
     const rawCode = error !== null && typeof error === "object" && "code" in error &&
         (typeof error.code === "string" || typeof error.code === "number")
         ? String(error.code).toUpperCase()
-        : undefined;
-    const errorCode = syntheticCode ?? (rawCode && SAFE_SMTP_ERROR_CODES.has(rawCode) ? rawCode : undefined);
-    const category = errorCode === "EAUTH"
-        ? "authentication"
-        : errorCode?.includes("TIMEOUT")
-            ? "timeout"
-            : connectionStage === "host_allowlist" || connectionStage === "public_ip_validation"
-                ? "network_policy"
-                : connectionStage === "dns_resolution"
-                    ? "dns"
-                    : connectionStage === "credential_decryption"
-                        ? "credential"
-                        : connectionStage === "smtp_configuration"
-                            ? "configuration"
-                            : "smtp";
+        : "";
+    const code = syntheticCode ?? rawCode;
+    const category = connectionStage === "host_allowlist" || connectionStage === "public_ip_validation"
+        ? "host_not_allowed"
+        : connectionStage === "dns_resolution"
+            ? "dns_failure"
+            : code === "EAUTH" || code.includes("AUTH")
+                ? "login_failed"
+                : code.includes("TIMEOUT")
+                    ? "timeout"
+                    : code.includes("TLS") || code.includes("CERT") || code === "EPROTO"
+                        ? "tls_certificate"
+                        : connectionStage === "credential_decryption"
+                            ? "credential"
+                            : connectionStage === "smtp_configuration"
+                                ? "configuration"
+                                : "server_not_reachable";
     const diagnostic: SmtpDiagnostic = {
         category,
-        originalErrorName: SAFE_SMTP_ERROR_NAMES.has(rawName) ? rawName : "UnknownError",
-        ...(errorCode ? { errorCode } : {}),
-        hostname,
+        mailboxId,
         connectionStage,
     };
     if (dependencies.logDiagnostic) {
@@ -295,7 +263,10 @@ function normalizeSmtpError(error: unknown): never {
     if (code.includes("TIMEOUT") || code === "ETIMEDOUT") {
         throw safeError(status.GATEWAY_TIMEOUT, "SMTP server connection timed out.", error);
     }
-    throw safeError(status.BAD_GATEWAY, "SMTP server is unavailable or rejected the request.", error);
+    if (code.includes("TLS") || code.includes("CERT") || code === "EPROTO") {
+        throw safeError(status.BAD_GATEWAY, "SMTP TLS certificate verification failed.", error);
+    }
+    throw safeError(status.BAD_GATEWAY, "SMTP server is not reachable.", error);
 }
 
 function addressList(addresses: string[] | undefined): string[] {
@@ -389,15 +360,8 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
         }
         if (!config.smtp) throw safeError(status.CONFLICT, "SMTP settings are not configured for this mailbox.");
 
-        const allowedHosts = parseMailboxAllowedHosts(dependencies.getEnvironment().MAILHUB_SMTP_ALLOWED_HOSTS);
-        if (!allowedHosts.has(config.smtp.host.toLowerCase())) {
-            logSmtpDiagnostic(
-                dependencies,
-                new Error("SMTP hostname is not allowlisted."),
-                config.smtp.host,
-                "host_allowlist",
-                "SMTP_HOST_NOT_ALLOWED",
-            );
+        if (!isMailboxHostAllowed(config.smtp.host, dependencies.getEnvironment().MAILHUB_SMTP_ALLOWED_HOSTS)) {
+            logSmtpDiagnostic(dependencies, new Error("Host policy rejected the hostname."), mailboxId, "host_allowlist");
             throw safeError(status.FORBIDDEN, "SMTP server host is not allowed.");
         }
 
@@ -408,7 +372,7 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
                 mailboxId: mailbox.id,
             });
         } catch (error) {
-            logSmtpDiagnostic(dependencies, error, config.smtp.host, "credential_decryption");
+            logSmtpDiagnostic(dependencies, error, mailboxId, "credential_decryption");
             throw safeError(status.CONFLICT, "Mailbox credentials are unavailable.", error);
         }
 
@@ -426,28 +390,27 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
     ): Promise<T> {
         const { mailbox, config, smtp, credential } = await getMailbox(organizationId, mailboxId);
         const timeout = readTimeout(dependencies.getEnvironment());
+        const deadline = Date.now() + timeout;
+        const remaining = () => Math.max(1, deadline - Date.now());
         let addresses: string[];
         try {
-            addresses = await withTimeout(dependencies.resolveHost(smtp.host), timeout);
+            addresses = await withTimeout(dependencies.resolveHost(smtp.host), remaining());
         } catch (error) {
-            logSmtpDiagnostic(dependencies, error, smtp.host, "dns_resolution");
-            if (error instanceof AppError) throw error;
+            if (error instanceof MailboxNetworkPolicyError && error.category === "host_not_allowed") {
+                logSmtpDiagnostic(dependencies, error, mailboxId, "public_ip_validation");
+                throw safeError(status.FORBIDDEN, "SMTP server host is not allowed.");
+            }
             const code = error !== null && typeof error === "object" && "code" in error
                 ? String(error.code).toUpperCase()
                 : "";
+            logSmtpDiagnostic(dependencies, error, mailboxId, code.includes("TIMEOUT") ? "smtp_connect" : "dns_resolution");
             if (code.includes("TIMEOUT")) {
-                throw safeError(status.GATEWAY_TIMEOUT, "SMTP server connection timed out.", error);
+                throw safeError(status.GATEWAY_TIMEOUT, "SMTP server connection timed out.");
             }
-            throw safeError(status.BAD_GATEWAY, "SMTP server host could not be resolved.", error);
+            throw safeError(status.BAD_GATEWAY, "SMTP server DNS lookup failed.");
         }
         if (addresses.length === 0 || addresses.some((address) => !isPublicMailboxAddress(address))) {
-            logSmtpDiagnostic(
-                dependencies,
-                new Error("SMTP host resolved to a non-public address."),
-                smtp.host,
-                "public_ip_validation",
-                "SMTP_HOST_NOT_PUBLIC",
-            );
+            logSmtpDiagnostic(dependencies, new Error("DNS address policy rejected the result."), mailboxId, "public_ip_validation");
             throw safeError(status.FORBIDDEN, "SMTP server host is not allowed.");
         }
 
@@ -459,22 +422,22 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
                 secure: smtp.secure,
                 requireTLS: !smtp.secure,
                 auth: { user: smtp.username ?? config.username, pass: credential },
-                tls: { servername: isIP(smtp.host) ? undefined : smtp.host },
-                connectionTimeout: timeout,
-                greetingTimeout: timeout,
-                socketTimeout: timeout,
+                tls: { servername: smtp.host, rejectUnauthorized: true },
+                connectionTimeout: remaining(),
+                greetingTimeout: remaining(),
+                socketTimeout: remaining(),
                 logger: false,
                 debug: false,
             });
         } catch (error) {
-            logSmtpDiagnostic(dependencies, error, smtp.host, "smtp_configuration");
+            logSmtpDiagnostic(dependencies, error, mailboxId, "smtp_configuration");
             throw safeError(status.BAD_GATEWAY, "SMTP server connection could not be started.", error);
         }
 
         try {
-            return await action(transport, mailbox, config);
+            return await withTimeout(action(transport, mailbox, config), remaining());
         } catch (error) {
-            logSmtpDiagnostic(dependencies, error, smtp.host, "smtp_operation");
+            logSmtpDiagnostic(dependencies, error, mailboxId, "smtp_operation");
             return normalizeSmtpError(error);
         } finally {
             transport.close();

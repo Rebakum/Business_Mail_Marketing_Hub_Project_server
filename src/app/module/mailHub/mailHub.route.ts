@@ -12,6 +12,11 @@ const mailHubRateLimit = createAuthRateLimiter({
     windowMs: 60_000,
     message: "Too many Mail Hub requests. Please try again later.",
 });
+const mailboxConnectionTestRateLimit = createAuthRateLimiter({
+    max: 10,
+    windowMs: 60_000,
+    message: "Too many mailbox connection tests. Please try again later.",
+});
 const unsubscribeRateLimit = createAuthRateLimiter({
     max: 30,
     windowMs: 60_000,
@@ -31,6 +36,7 @@ router.get("/organizations/:organizationId/settings", MailMarketingController.ge
 router.put("/organizations/:organizationId/settings", MailMarketingController.putSettings);
 router.get("/organizations/:organizationId/dashboard", MailMarketingController.getDashboard);
 router.get("/organizations/:organizationId/contacts", MailMarketingController.listContacts);
+router.get("/organizations/:organizationId/contacts/export", MailMarketingController.exportContacts);
 router.post("/organizations/:organizationId/contacts", MailMarketingController.createContact);
 router.post("/organizations/:organizationId/contacts/import", MailMarketingController.importContacts);
 router.patch("/organizations/:organizationId/contacts/:contactId", MailMarketingController.updateContact);
@@ -84,8 +90,16 @@ router.delete(
     "/organizations/:organizationId/mailboxes/:mailboxId/drafts/:draftId",
     MailboxController.deleteDraft,
 );
-router.post("/organizations/:organizationId/mailboxes/:mailboxId/test-connection", MailboxController.testConnection);
-router.post("/organizations/:organizationId/mailboxes/:mailboxId/test-smtp", MailboxController.testSmtpConnection);
+router.post(
+    "/organizations/:organizationId/mailboxes/:mailboxId/test-connection",
+    mailboxConnectionTestRateLimit,
+    MailboxController.testConnection,
+);
+router.post(
+    "/organizations/:organizationId/mailboxes/:mailboxId/test-smtp",
+    mailboxConnectionTestRateLimit,
+    MailboxController.testSmtpConnection,
+);
 router.post("/organizations/:organizationId/mailboxes/:mailboxId/send", MailboxController.sendEmail);
 router.get("/organizations/:organizationId/mailboxes/:mailboxId/folders", MailboxController.listFolders);
 router.get("/organizations/:organizationId/mailboxes/:mailboxId/counts", MailboxController.getCounts);

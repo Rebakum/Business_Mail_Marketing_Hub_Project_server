@@ -6,6 +6,8 @@ const email = z.string().trim().email().max(320).transform((value) => value.toLo
 const contactFieldsSchema = z.object({
     email,
     name: z.string().trim().max(160).optional(),
+    firstName: z.string().trim().max(160).optional(),
+    lastName: z.string().trim().max(160).optional(),
     company: z.string().trim().max(160).optional(),
     jobTitle: z.string().trim().max(160).optional(),
     marketingConsent: z.boolean().default(false),
@@ -30,6 +32,7 @@ export const contactListQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
     search: z.string().trim().max(200).optional(),
     status: z.enum(["ACTIVE", "UNSUBSCRIBED", "SUPPRESSED", "ARCHIVED"]).optional(),
+    listId: uuid.optional(),
 }).strict();
 
 export const csvImportSchema = z.object({

@@ -29,6 +29,8 @@ export type ContactMinAggregateOutputType = {
   organizationId: string | null
   email: string | null
   name: string | null
+  firstName: string | null
+  lastName: string | null
   company: string | null
   jobTitle: string | null
   source: string | null
@@ -43,6 +45,8 @@ export type ContactMaxAggregateOutputType = {
   organizationId: string | null
   email: string | null
   name: string | null
+  firstName: string | null
+  lastName: string | null
   company: string | null
   jobTitle: string | null
   source: string | null
@@ -57,6 +61,8 @@ export type ContactCountAggregateOutputType = {
   organizationId: number
   email: number
   name: number
+  firstName: number
+  lastName: number
   company: number
   jobTitle: number
   source: number
@@ -73,6 +79,8 @@ export type ContactMinAggregateInputType = {
   organizationId?: true
   email?: true
   name?: true
+  firstName?: true
+  lastName?: true
   company?: true
   jobTitle?: true
   source?: true
@@ -87,6 +95,8 @@ export type ContactMaxAggregateInputType = {
   organizationId?: true
   email?: true
   name?: true
+  firstName?: true
+  lastName?: true
   company?: true
   jobTitle?: true
   source?: true
@@ -101,6 +111,8 @@ export type ContactCountAggregateInputType = {
   organizationId?: true
   email?: true
   name?: true
+  firstName?: true
+  lastName?: true
   company?: true
   jobTitle?: true
   source?: true
@@ -188,6 +200,8 @@ export type ContactGroupByOutputType = {
   organizationId: string
   email: string
   name: string | null
+  firstName: string | null
+  lastName: string | null
   company: string | null
   jobTitle: string | null
   source: string | null
@@ -223,6 +237,8 @@ export type ContactWhereInput = {
   organizationId?: Prisma.StringFilter<"Contact"> | string
   email?: Prisma.StringFilter<"Contact"> | string
   name?: Prisma.StringNullableFilter<"Contact"> | string | null
+  firstName?: Prisma.StringNullableFilter<"Contact"> | string | null
+  lastName?: Prisma.StringNullableFilter<"Contact"> | string | null
   company?: Prisma.StringNullableFilter<"Contact"> | string | null
   jobTitle?: Prisma.StringNullableFilter<"Contact"> | string | null
   source?: Prisma.StringNullableFilter<"Contact"> | string | null
@@ -241,6 +257,8 @@ export type ContactOrderByWithRelationInput = {
   organizationId?: Prisma.SortOrder
   email?: Prisma.SortOrder
   name?: Prisma.SortOrderInput | Prisma.SortOrder
+  firstName?: Prisma.SortOrderInput | Prisma.SortOrder
+  lastName?: Prisma.SortOrderInput | Prisma.SortOrder
   company?: Prisma.SortOrderInput | Prisma.SortOrder
   jobTitle?: Prisma.SortOrderInput | Prisma.SortOrder
   source?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -263,6 +281,8 @@ export type ContactWhereUniqueInput = Prisma.AtLeast<{
   organizationId?: Prisma.StringFilter<"Contact"> | string
   email?: Prisma.StringFilter<"Contact"> | string
   name?: Prisma.StringNullableFilter<"Contact"> | string | null
+  firstName?: Prisma.StringNullableFilter<"Contact"> | string | null
+  lastName?: Prisma.StringNullableFilter<"Contact"> | string | null
   company?: Prisma.StringNullableFilter<"Contact"> | string | null
   jobTitle?: Prisma.StringNullableFilter<"Contact"> | string | null
   source?: Prisma.StringNullableFilter<"Contact"> | string | null
@@ -281,6 +301,8 @@ export type ContactOrderByWithAggregationInput = {
   organizationId?: Prisma.SortOrder
   email?: Prisma.SortOrder
   name?: Prisma.SortOrderInput | Prisma.SortOrder
+  firstName?: Prisma.SortOrderInput | Prisma.SortOrder
+  lastName?: Prisma.SortOrderInput | Prisma.SortOrder
   company?: Prisma.SortOrderInput | Prisma.SortOrder
   jobTitle?: Prisma.SortOrderInput | Prisma.SortOrder
   source?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -301,6 +323,8 @@ export type ContactScalarWhereWithAggregatesInput = {
   organizationId?: Prisma.StringWithAggregatesFilter<"Contact"> | string
   email?: Prisma.StringWithAggregatesFilter<"Contact"> | string
   name?: Prisma.StringNullableWithAggregatesFilter<"Contact"> | string | null
+  firstName?: Prisma.StringNullableWithAggregatesFilter<"Contact"> | string | null
+  lastName?: Prisma.StringNullableWithAggregatesFilter<"Contact"> | string | null
   company?: Prisma.StringNullableWithAggregatesFilter<"Contact"> | string | null
   jobTitle?: Prisma.StringNullableWithAggregatesFilter<"Contact"> | string | null
   source?: Prisma.StringNullableWithAggregatesFilter<"Contact"> | string | null
@@ -315,6 +339,8 @@ export type ContactCreateInput = {
   organizationId: string
   email: string
   name?: string | null
+  firstName?: string | null
+  lastName?: string | null
   company?: string | null
   jobTitle?: string | null
   source?: string | null
@@ -333,6 +359,8 @@ export type ContactUncheckedCreateInput = {
   organizationId: string
   email: string
   name?: string | null
+  firstName?: string | null
+  lastName?: string | null
   company?: string | null
   jobTitle?: string | null
   source?: string | null
@@ -351,6 +379,8 @@ export type ContactUpdateInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -369,6 +399,8 @@ export type ContactUncheckedUpdateInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -387,6 +419,8 @@ export type ContactCreateManyInput = {
   organizationId: string
   email: string
   name?: string | null
+  firstName?: string | null
+  lastName?: string | null
   company?: string | null
   jobTitle?: string | null
   source?: string | null
@@ -401,6 +435,8 @@ export type ContactUpdateManyMutationInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -415,6 +451,8 @@ export type ContactUncheckedUpdateManyInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -439,6 +477,8 @@ export type ContactCountOrderByAggregateInput = {
   organizationId?: Prisma.SortOrder
   email?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  firstName?: Prisma.SortOrder
+  lastName?: Prisma.SortOrder
   company?: Prisma.SortOrder
   jobTitle?: Prisma.SortOrder
   source?: Prisma.SortOrder
@@ -453,6 +493,8 @@ export type ContactMaxOrderByAggregateInput = {
   organizationId?: Prisma.SortOrder
   email?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  firstName?: Prisma.SortOrder
+  lastName?: Prisma.SortOrder
   company?: Prisma.SortOrder
   jobTitle?: Prisma.SortOrder
   source?: Prisma.SortOrder
@@ -467,6 +509,8 @@ export type ContactMinOrderByAggregateInput = {
   organizationId?: Prisma.SortOrder
   email?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  firstName?: Prisma.SortOrder
+  lastName?: Prisma.SortOrder
   company?: Prisma.SortOrder
   jobTitle?: Prisma.SortOrder
   source?: Prisma.SortOrder
@@ -548,6 +592,8 @@ export type ContactCreateWithoutCampaignLinksInput = {
   organizationId: string
   email: string
   name?: string | null
+  firstName?: string | null
+  lastName?: string | null
   company?: string | null
   jobTitle?: string | null
   source?: string | null
@@ -565,6 +611,8 @@ export type ContactUncheckedCreateWithoutCampaignLinksInput = {
   organizationId: string
   email: string
   name?: string | null
+  firstName?: string | null
+  lastName?: string | null
   company?: string | null
   jobTitle?: string | null
   source?: string | null
@@ -598,6 +646,8 @@ export type ContactUpdateWithoutCampaignLinksInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -615,6 +665,8 @@ export type ContactUncheckedUpdateWithoutCampaignLinksInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -632,6 +684,8 @@ export type ContactCreateWithoutListMembershipsInput = {
   organizationId: string
   email: string
   name?: string | null
+  firstName?: string | null
+  lastName?: string | null
   company?: string | null
   jobTitle?: string | null
   source?: string | null
@@ -649,6 +703,8 @@ export type ContactUncheckedCreateWithoutListMembershipsInput = {
   organizationId: string
   email: string
   name?: string | null
+  firstName?: string | null
+  lastName?: string | null
   company?: string | null
   jobTitle?: string | null
   source?: string | null
@@ -682,6 +738,8 @@ export type ContactUpdateWithoutListMembershipsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -699,6 +757,8 @@ export type ContactUncheckedUpdateWithoutListMembershipsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -716,6 +776,8 @@ export type ContactCreateWithoutSuppressionsInput = {
   organizationId: string
   email: string
   name?: string | null
+  firstName?: string | null
+  lastName?: string | null
   company?: string | null
   jobTitle?: string | null
   source?: string | null
@@ -733,6 +795,8 @@ export type ContactUncheckedCreateWithoutSuppressionsInput = {
   organizationId: string
   email: string
   name?: string | null
+  firstName?: string | null
+  lastName?: string | null
   company?: string | null
   jobTitle?: string | null
   source?: string | null
@@ -766,6 +830,8 @@ export type ContactUpdateWithoutSuppressionsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -783,6 +849,8 @@ export type ContactUncheckedUpdateWithoutSuppressionsInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -800,6 +868,8 @@ export type ContactCreateWithoutUnsubscribeTokensInput = {
   organizationId: string
   email: string
   name?: string | null
+  firstName?: string | null
+  lastName?: string | null
   company?: string | null
   jobTitle?: string | null
   source?: string | null
@@ -817,6 +887,8 @@ export type ContactUncheckedCreateWithoutUnsubscribeTokensInput = {
   organizationId: string
   email: string
   name?: string | null
+  firstName?: string | null
+  lastName?: string | null
   company?: string | null
   jobTitle?: string | null
   source?: string | null
@@ -850,6 +922,8 @@ export type ContactUpdateWithoutUnsubscribeTokensInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -867,6 +941,8 @@ export type ContactUncheckedUpdateWithoutUnsubscribeTokensInput = {
   organizationId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -942,6 +1018,8 @@ export type ContactSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   organizationId?: boolean
   email?: boolean
   name?: boolean
+  firstName?: boolean
+  lastName?: boolean
   company?: boolean
   jobTitle?: boolean
   source?: boolean
@@ -961,6 +1039,8 @@ export type ContactSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   organizationId?: boolean
   email?: boolean
   name?: boolean
+  firstName?: boolean
+  lastName?: boolean
   company?: boolean
   jobTitle?: boolean
   source?: boolean
@@ -975,6 +1055,8 @@ export type ContactSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   organizationId?: boolean
   email?: boolean
   name?: boolean
+  firstName?: boolean
+  lastName?: boolean
   company?: boolean
   jobTitle?: boolean
   source?: boolean
@@ -989,6 +1071,8 @@ export type ContactSelectScalar = {
   organizationId?: boolean
   email?: boolean
   name?: boolean
+  firstName?: boolean
+  lastName?: boolean
   company?: boolean
   jobTitle?: boolean
   source?: boolean
@@ -998,7 +1082,7 @@ export type ContactSelectScalar = {
   createdAt?: boolean
 }
 
-export type ContactOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "email" | "name" | "company" | "jobTitle" | "source" | "status" | "marketingConsentAt" | "consentSource" | "createdAt", ExtArgs["result"]["contact"]>
+export type ContactOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "email" | "name" | "firstName" | "lastName" | "company" | "jobTitle" | "source" | "status" | "marketingConsentAt" | "consentSource" | "createdAt", ExtArgs["result"]["contact"]>
 export type ContactInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   campaignLinks?: boolean | Prisma.Contact$campaignLinksArgs<ExtArgs>
   listMemberships?: boolean | Prisma.Contact$listMembershipsArgs<ExtArgs>
@@ -1022,6 +1106,8 @@ export type $ContactPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     organizationId: string
     email: string
     name: string | null
+    firstName: string | null
+    lastName: string | null
     company: string | null
     jobTitle: string | null
     source: string | null
@@ -1460,6 +1546,8 @@ export interface ContactFieldRefs {
   readonly organizationId: Prisma.FieldRef<"Contact", 'String'>
   readonly email: Prisma.FieldRef<"Contact", 'String'>
   readonly name: Prisma.FieldRef<"Contact", 'String'>
+  readonly firstName: Prisma.FieldRef<"Contact", 'String'>
+  readonly lastName: Prisma.FieldRef<"Contact", 'String'>
   readonly company: Prisma.FieldRef<"Contact", 'String'>
   readonly jobTitle: Prisma.FieldRef<"Contact", 'String'>
   readonly source: Prisma.FieldRef<"Contact", 'String'>

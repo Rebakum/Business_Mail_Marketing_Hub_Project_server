@@ -1,4 +1,3 @@
-import { isIP } from "node:net";
 import { ImapFlow, type ImapFlowOptions } from "imapflow";
 import { simpleParser } from "mailparser";
 import type { AddressObject } from "mailparser";
@@ -9,8 +8,9 @@ import { envVars } from "@/app/config/env";
 import { AppError } from "@/app/errorHelpers/AppError";
 import {
     isPublicMailboxAddress,
-    parseMailboxAllowedHosts,
-    resolvePublicMailboxAddresses,
+    isMailboxHostAllowed,
+    MailboxNetworkPolicyError,
+    resolveMailboxAddresses,
 } from "@/app/lib/mailboxNetwork";
 import {
     createMailboxCredentialCipher,
@@ -67,9 +67,7 @@ interface ImapDependencies {
 
 interface ImapDiagnostic {
     category: string;
-    originalErrorName: string;
-    errorCode?: string;
-    hostname?: string;
+    mailboxId: string;
     connectionStage: string;
 }
 
@@ -90,95 +88,47 @@ interface MailboxCursor {
     folder: string;
     uidValidity: string;
     beforeUid: number;
+    query: string;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_SOURCE_BYTES = 16 * 1024 * 1024;
-const MAX_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 100;
+const MAX_SEARCH_WINDOW = 500;
 const PREVIEW_LENGTH = 240;
-const SAFE_IMAP_ERROR_NAMES = new Set([
-    "Error",
-    "TypeError",
-    "RangeError",
-    "ReferenceError",
-    "SyntaxError",
-    "AggregateError",
-    "AppError",
-    "MailboxCredentialEncryptionError",
-]);
-const SAFE_IMAP_ERROR_CODES = new Set([
-    "AUTHENTICATIONFAILED",
-    "LOGINFAILED",
-    "CONNECT_TIMEOUT",
-    "GREETING_TIMEOUT",
-    "SOCKET_TIMEOUT",
-    "ETIMEDOUT",
-    "ECONNREFUSED",
-    "ECONNRESET",
-    "ECONNABORTED",
-    "EHOSTUNREACH",
-    "ENETUNREACH",
-    "ENOTFOUND",
-    "EAI_AGAIN",
-    "EPIPE",
-    "EPROTO",
-    "CERT_HAS_EXPIRED",
-    "DEPTH_ZERO_SELF_SIGNED_CERT",
-    "ERR_TLS_CERT_ALTNAME_INVALID",
-    "ERR_TLS_HANDSHAKE_TIMEOUT",
-    "ERR_SSL_WRONG_VERSION_NUMBER",
-    "ERR_TLS_CERTIFICATE_REQUIRED",
-]);
-
 function safeError(statusCode: number, message: string): AppError {
     return new AppError(statusCode, message);
-}
-
-function diagnosticErrorName(error: unknown): string {
-    if (error === null || typeof error !== "object" || !("name" in error) || typeof error.name !== "string") {
-        return "UnknownError";
-    }
-    return SAFE_IMAP_ERROR_NAMES.has(error.name) ? error.name : "UnknownError";
-}
-
-function diagnosticErrorCode(error: unknown): string | undefined {
-    if (error === null || typeof error !== "object" || !("code" in error)) return undefined;
-    const code = error.code;
-    if (typeof code !== "string" && typeof code !== "number") return undefined;
-    const normalized = String(code).toUpperCase();
-    return SAFE_IMAP_ERROR_CODES.has(normalized) ? normalized : undefined;
-}
-
-function diagnosticCategory(errorCode: string | undefined, stage: string): string {
-    if (errorCode?.includes("AUTH") || errorCode === "LOGINFAILED") return "authentication";
-    if (errorCode?.includes("TIMEOUT")) return "timeout";
-    if (errorCode?.startsWith("ERR_TLS") || errorCode?.startsWith("CERT") || errorCode === "EPROTO") {
-        return "tls";
-    }
-    if (["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH"].includes(errorCode ?? "")) {
-        return "network";
-    }
-    if (stage === "dns_resolution") return "dns";
-    if (stage === "credential_decryption") return "credential";
-    if (stage === "host_allowlist" || stage === "public_ip_validation") return "network_policy";
-    if (stage === "mailbox_configuration" || stage === "connection_configuration") return "configuration";
-    if (stage === "connection_cleanup") return "cleanup";
-    return "imap";
 }
 
 function logImapDiagnostic(
     dependencies: ImapDependencies,
     error: unknown,
-    hostname: string | undefined,
+    mailboxId: string,
     connectionStage: string,
     syntheticCode?: string,
 ): void {
-    const errorCode = syntheticCode ?? diagnosticErrorCode(error);
+    const rawCode = error !== null && typeof error === "object" && "code" in error
+        ? String(error.code).toUpperCase()
+        : "";
+    const code = syntheticCode ?? rawCode;
+    const category = connectionStage === "host_allowlist" || connectionStage === "public_ip_validation"
+        ? "host_not_allowed"
+        : connectionStage === "dns_resolution"
+            ? "dns_failure"
+            : code.includes("AUTH") || code === "LOGINFAILED"
+                ? "login_failed"
+                : code.includes("TIMEOUT")
+                    ? "timeout"
+                    : code.includes("TLS") || code.includes("CERT") || code === "EPROTO"
+                        ? "tls_certificate"
+                        : connectionStage === "credential_decryption"
+                            ? "credential"
+                            : connectionStage === "connection_configuration" || connectionStage === "mailbox_configuration"
+                                ? "configuration"
+                                : "server_not_reachable";
     const diagnostic: ImapDiagnostic = {
-        category: diagnosticCategory(errorCode, connectionStage),
-        originalErrorName: diagnosticErrorName(error),
-        ...(errorCode ? { errorCode } : {}),
-        ...(hostname ? { hostname } : {}),
+        category,
+        mailboxId,
         connectionStage,
     };
     if (dependencies.logDiagnostic) {
@@ -227,12 +177,14 @@ function parseCursor(cursor: string, key: string): MailboxCursor {
         !("folder" in payload) ||
         !("uidValidity" in payload) ||
         !("beforeUid" in payload) ||
+        !("query" in payload) ||
         payload.version !== 1 ||
         typeof payload.organizationId !== "string" ||
         typeof payload.mailboxId !== "string" ||
         typeof payload.folder !== "string" ||
         typeof payload.uidValidity !== "string" ||
         typeof payload.beforeUid !== "number" ||
+        typeof payload.query !== "string" ||
         !Number.isSafeInteger(payload.beforeUid) ||
         payload.beforeUid < 1
     ) {
@@ -319,6 +271,9 @@ function normalizeError(error: unknown): never {
     if (code.includes("TIMEOUT")) {
         throw safeError(status.GATEWAY_TIMEOUT, "Mailbox server connection timed out.");
     }
+    if (code.includes("TLS") || code.includes("CERT") || code === "EPROTO") {
+        throw safeError(status.BAD_GATEWAY, "Mailbox TLS certificate verification failed.");
+    }
     if (
         code.includes("NOTSUPPORTED") ||
         code.includes("NOT_SUPPORTED") ||
@@ -327,7 +282,7 @@ function normalizeError(error: unknown): never {
     ) {
         throw safeError(status.NOT_IMPLEMENTED, "Mailbox server does not support this operation.");
     }
-    throw safeError(status.BAD_GATEWAY, "Mailbox server is unavailable or rejected the request.");
+    throw safeError(status.BAD_GATEWAY, "Mailbox server is not reachable.");
 }
 
 export function createMailboxImapService(dependencies: ImapDependencies) {
@@ -346,37 +301,12 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
         try {
             config = validateMailboxConnectionConfig(mailbox.connectionConfig);
         } catch {
-            logImapDiagnostic(
-                dependencies,
-                new Error("Stored mailbox configuration is invalid."),
-                undefined,
-                "mailbox_configuration",
-                "IMAP_CONFIG_INVALID",
-            );
+            logImapDiagnostic(dependencies, new Error("Invalid configuration."), mailboxId, "mailbox_configuration");
             throw safeError(status.CONFLICT, "Mailbox connection configuration is invalid.");
         }
-        if (!config.secure) {
-            logImapDiagnostic(
-                dependencies,
-                new Error("IMAP requires TLS."),
-                config.host,
-                "connection_configuration",
-                "IMAP_TLS_REQUIRED",
-            );
-            throw safeError(status.CONFLICT, "Mailbox connections must use TLS.");
-        }
 
-        const allowedHosts = parseMailboxAllowedHosts(
-            dependencies.getEnvironment().MAILHUB_IMAP_ALLOWED_HOSTS,
-        );
-        if (!allowedHosts.has(config.host.toLowerCase())) {
-            logImapDiagnostic(
-                dependencies,
-                new Error("Mailbox host is not allowlisted."),
-                config.host,
-                "host_allowlist",
-                "IMAP_HOST_NOT_ALLOWED",
-            );
+        if (!isMailboxHostAllowed(config.host, dependencies.getEnvironment().MAILHUB_IMAP_ALLOWED_HOSTS)) {
+            logImapDiagnostic(dependencies, new Error("Host policy rejected the hostname."), mailboxId, "host_allowlist");
             throw safeError(status.FORBIDDEN, "Mailbox server host is not allowed.");
         }
 
@@ -387,7 +317,7 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
                 mailboxId: mailbox.id,
             });
         } catch (error) {
-            logImapDiagnostic(dependencies, error, config.host, "credential_decryption");
+            logImapDiagnostic(dependencies, error, mailboxId, "credential_decryption");
             throw safeError(status.CONFLICT, "Mailbox credentials are unavailable.");
         }
 
@@ -404,33 +334,29 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
         try {
             timeout = readTimeout(dependencies.getEnvironment());
         } catch (error) {
-            logImapDiagnostic(dependencies, error, config.host, "connection_configuration");
+            logImapDiagnostic(dependencies, error, mailboxId, "connection_configuration");
             throw error;
         }
+        const deadline = Date.now() + timeout;
+        const remaining = () => Math.max(1, deadline - Date.now());
         let addresses: string[];
         try {
-            addresses = await withTimeout(dependencies.resolveHost(config.host), timeout);
+            addresses = await withTimeout(dependencies.resolveHost(config.host), remaining());
         } catch (error) {
-            logImapDiagnostic(dependencies, error, config.host, "dns_resolution");
-            if (error instanceof AppError) throw error;
-            if (
-                error !== null &&
-                typeof error === "object" &&
-                "code" in error &&
-                String(error.code).toUpperCase().includes("TIMEOUT")
-            ) {
+            if (error instanceof MailboxNetworkPolicyError && error.category === "host_not_allowed") {
+                logImapDiagnostic(dependencies, error, mailboxId, "public_ip_validation");
+                throw safeError(status.FORBIDDEN, "Mailbox server host is not allowed.");
+            }
+            const timedOut = error !== null && typeof error === "object" && "code" in error &&
+                String(error.code).toUpperCase().includes("TIMEOUT");
+            logImapDiagnostic(dependencies, error, mailboxId, timedOut ? "imap_connect" : "dns_resolution");
+            if (timedOut) {
                 throw safeError(status.GATEWAY_TIMEOUT, "Mailbox server connection timed out.");
             }
-            throw safeError(status.BAD_GATEWAY, "Mailbox server host could not be resolved.");
+            throw safeError(status.BAD_GATEWAY, "Mailbox server DNS lookup failed.");
         }
         if (addresses.length === 0 || addresses.some((address) => !isPublicMailboxAddress(address))) {
-            logImapDiagnostic(
-                dependencies,
-                new Error("Mailbox host resolved to a non-public address."),
-                config.host,
-                "public_ip_validation",
-                "IMAP_HOST_NOT_PUBLIC",
-            );
+            logImapDiagnostic(dependencies, new Error("DNS address policy rejected the result."), mailboxId, "public_ip_validation");
             throw safeError(status.FORBIDDEN, "Mailbox server host is not allowed.");
         }
 
@@ -438,40 +364,45 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
         try {
             client = dependencies.createClient({
                 host: addresses[0],
-                servername: isIP(config.host) ? undefined : config.host,
+                servername: config.host,
                 port: config.port,
-                secure: true,
+                secure: config.secure,
+                doSTARTTLS: !config.secure,
+                tls: { servername: config.host, rejectUnauthorized: true },
                 auth: { user: config.username, pass: credential },
-                connectionTimeout: timeout,
-                greetingTimeout: timeout,
-                socketTimeout: timeout,
+                connectionTimeout: remaining(),
+                greetingTimeout: remaining(),
+                socketTimeout: remaining(),
                 maxLiteralSize: MAX_SOURCE_BYTES,
                 maxResponseSize: MAX_SOURCE_BYTES + 64 * 1024,
                 logger: false,
             });
         } catch (error) {
-            logImapDiagnostic(dependencies, error, config.host, "imap_client_creation");
+            logImapDiagnostic(dependencies, error, mailboxId, "imap_client_creation");
             throw safeError(status.BAD_GATEWAY, "Mailbox server connection could not be started.");
         }
 
         let connected = false;
         let connectionStage = "imap_connect";
         try {
-            await client.connect();
+            await withTimeout(client.connect(), remaining());
             connected = true;
+            if (!client.secureConnection) {
+                throw Object.assign(new Error("IMAP TLS was not negotiated."), { code: "ERR_TLS_NOT_NEGOTIATED" });
+            }
             connectionStage = "imap_operation";
-            return await action(client, config);
+            return await withTimeout(action(client, config), remaining());
         } catch (error) {
-            logImapDiagnostic(dependencies, error, config.host, connectionStage);
+            logImapDiagnostic(dependencies, error, mailboxId, connectionStage);
             return normalizeError(error);
         } finally {
-            if (!connected) {
+            if (!connected || Date.now() >= deadline) {
                 client.close();
             } else {
                 try {
-                    await client.logout();
+                    await withTimeout(client.logout(), remaining());
                 } catch (error) {
-                    logImapDiagnostic(dependencies, error, config.host, "connection_cleanup");
+                    logImapDiagnostic(dependencies, error, mailboxId, "connection_cleanup");
                     client.close();
                 }
             }
@@ -566,6 +497,7 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
         folder: string,
         limit: number,
         cursor?: string,
+        query?: string,
     ) {
         const environment = dependencies.getEnvironment();
         const cursorKey = environment.MAILHUB_CURSOR_SIGNING_KEY;
@@ -579,7 +511,8 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
         if (parsedCursor && (
             parsedCursor.organizationId !== organizationId ||
             parsedCursor.mailboxId !== mailboxId ||
-            parsedCursor.folder !== folder
+            parsedCursor.folder !== folder ||
+            parsedCursor.query !== (query ?? "")
         )) {
             throw safeError(status.BAD_REQUEST, "Mailbox cursor is invalid or expired.");
         }
@@ -592,14 +525,37 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
                 throw safeError(status.BAD_REQUEST, "Mailbox cursor is invalid or expired.");
             }
 
-            const result = await client.search({ all: true }, { uid: true });
-            const allUids = Array.isArray(result) ? result : [];
-            const unreadResult = await client.search({ seen: false }, { uid: true });
-            const unreadCount = Array.isArray(unreadResult) ? unreadResult.length : 0;
-            const candidates = allUids
-                .filter((uid) => Number.isSafeInteger(uid) && uid > 0)
-                .filter((uid) => !parsedCursor || uid < parsedCursor.beforeUid)
+            const newestUid = mailbox.uidNext - 1;
+            const oldestSearchUid = Math.max(1, newestUid - MAX_SEARCH_WINDOW + 1);
+            const result = query
+                ? await client.search({
+                    uid: `${oldestSearchUid}:${Math.max(1, newestUid)}`,
+                    or: [{ from: query }, { subject: query }, { text: query }],
+                }, { uid: true })
+                : await client.search({ all: true }, { uid: true });
+            const matchingUids = Array.isArray(result)
+                ? result.filter((uid) => Number.isSafeInteger(uid) && uid > 0)
+                : [];
+            const unreadResult = await client.search(
+                query
+                    ? { seen: false, uid: `${oldestSearchUid}:${Math.max(1, newestUid)}` }
+                    : { seen: false },
+                { uid: true },
+            );
+            const matchingUidSet = query ? new Set(matchingUids) : null;
+            const unreadCount = Array.isArray(unreadResult)
+                ? unreadResult.filter((uid) =>
+                    Number.isSafeInteger(uid) &&
+                    uid > 0 &&
+                    (!matchingUidSet || matchingUidSet.has(uid)),
+                ).length
+                : 0;
+            const orderedUids = matchingUids
                 .sort((left, right) => right - left);
+            const searchWindow = query ? orderedUids.slice(0, MAX_SEARCH_WINDOW) : orderedUids;
+            const candidates = searchWindow.filter((uid) =>
+                !parsedCursor || uid < parsedCursor.beforeUid,
+            );
             const pageUids = candidates.slice(0, limit + 1);
             const hasMore = pageUids.length > limit;
             const selectedUids = pageUids.slice(0, limit);
@@ -634,6 +590,7 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
                     folder,
                     uidValidity,
                     beforeUid: lastUid,
+                    query: query ?? "",
                 }, cursorKey)
                 : null;
 
@@ -642,9 +599,9 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
                 nextCursor,
                 uidValidity,
                 counts: {
-                    total: allUids.length,
+                    total: matchingUids.length,
                     unread: unreadCount,
-                    read: Math.max(0, allUids.length - unreadCount),
+                    read: Math.max(0, matchingUids.length - unreadCount),
                 },
             };
         });
@@ -952,7 +909,7 @@ const mailboxCredentialCipher = createMailboxCredentialCipher(() => envVars);
 export const MailboxImapService = createMailboxImapService({
     repository: prismaMailboxRepository,
     getEnvironment: () => envVars,
-    resolveHost: async (host) => resolvePublicMailboxAddresses(host),
+    resolveHost: async (host) => resolveMailboxAddresses(host),
     createClient: (options) => new ImapFlow(options),
     decryptCredential: (envelope, context) => mailboxCredentialCipher.decrypt(envelope, context),
     recordVerification: recordMailboxVerification,

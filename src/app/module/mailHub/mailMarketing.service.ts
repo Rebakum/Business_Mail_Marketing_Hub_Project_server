@@ -19,6 +19,8 @@ const CONTACT_FIELDS = {
     organizationId: true,
     email: true,
     name: true,
+    firstName: true,
+    lastName: true,
     company: true,
     jobTitle: true,
     source: true,
@@ -73,23 +75,21 @@ function consentFields(input: { marketingConsent?: boolean; consentSource?: stri
 
 export async function listContacts(
     organizationId: string,
-    query: { page: number; limit: number; search?: string; status?: "ACTIVE" | "UNSUBSCRIBED" | "SUPPRESSED" | "ARCHIVED" },
+    query: {
+        page: number;
+        limit: number;
+        search?: string;
+        status?: "ACTIVE" | "UNSUBSCRIBED" | "SUPPRESSED" | "ARCHIVED";
+        listId?: string;
+    },
 ) {
     await requireOrganization(organizationId);
     const search = query.search?.trim();
-    const where = {
-        organizationId,
-        ...(query.status ? { status: query.status } : {}),
-        ...(search
-            ? {
-                OR: [
-                    { email: { contains: search, mode: "insensitive" as const } },
-                    { name: { contains: search, mode: "insensitive" as const } },
-                    { company: { contains: search, mode: "insensitive" as const } },
-                ],
-            }
-            : {}),
-    };
+    const where = contactWhere(organizationId, {
+        search,
+        status: query.status,
+        listId: query.listId,
+    });
     const [items, total] = await databaseOperation(() => prisma.$transaction([
         prisma.contact.findMany({
             where,
@@ -103,6 +103,122 @@ export async function listContacts(
     return { items, page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) };
 }
 
+function contactWhere(
+    organizationId: string,
+    filters: {
+        search?: string;
+        status?: "ACTIVE" | "UNSUBSCRIBED" | "SUPPRESSED" | "ARCHIVED";
+        listId?: string;
+    },
+) {
+    const search = filters.search?.trim();
+    return {
+        organizationId,
+        ...(filters.status ? { status: filters.status } : {}),
+        ...(filters.listId
+            ? { listMemberships: { some: { list: { id: filters.listId, organizationId } } } }
+            : {}),
+        ...(search
+            ? {
+                OR: [
+                    { email: { contains: search, mode: "insensitive" as const } },
+                    { name: { contains: search, mode: "insensitive" as const } },
+                    { firstName: { contains: search, mode: "insensitive" as const } },
+                    { lastName: { contains: search, mode: "insensitive" as const } },
+                    { company: { contains: search, mode: "insensitive" as const } },
+                ],
+            }
+            : {}),
+    };
+}
+
+const CONTACT_EXPORT_LIMIT = 10_000;
+const CONTACT_EXPORT_PAGE_SIZE = 500;
+const CONTACT_EXPORT_HEADERS = [
+    "email",
+    "firstName",
+    "lastName",
+    "company",
+    "jobTitle",
+    "status",
+    "marketingConsent",
+    "consentSource",
+    "createdAt",
+];
+
+export function escapeContactCsvCell(value: string): string {
+    const safeValue = /^[=+\-@]/.test(value) ? `'${value}` : value;
+    return `"${safeValue.replace(/"/g, '""')}"`;
+}
+
+export async function exportContactsCsv(
+    organizationId: string,
+    filters: {
+        search?: string;
+        status?: "ACTIVE" | "UNSUBSCRIBED" | "SUPPRESSED" | "ARCHIVED";
+        listId?: string;
+    },
+): Promise<string> {
+    await requireOrganization(organizationId);
+    const where = contactWhere(organizationId, filters);
+    const contacts: Array<{
+        email: string;
+        firstName: string | null;
+        lastName: string | null;
+        company: string | null;
+        jobTitle: string | null;
+        status: string;
+        marketingConsentAt: Date | null;
+        consentSource: string | null;
+        createdAt: Date;
+    }> = [];
+    while (contacts.length < CONTACT_EXPORT_LIMIT) {
+        const page = await databaseOperation(() => prisma.contact.findMany({
+            where,
+            select: {
+                email: true,
+                firstName: true,
+                lastName: true,
+                company: true,
+                jobTitle: true,
+                status: true,
+                marketingConsentAt: true,
+                consentSource: true,
+                createdAt: true,
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            skip: contacts.length,
+            take: Math.min(CONTACT_EXPORT_PAGE_SIZE, CONTACT_EXPORT_LIMIT - contacts.length),
+        }));
+        contacts.push(...page);
+        if (page.length < CONTACT_EXPORT_PAGE_SIZE) break;
+    }
+
+    return [
+        CONTACT_EXPORT_HEADERS.map(escapeContactCsvCell).join(","),
+        ...contacts.map((contact) => [
+            contact.email,
+            contact.firstName ?? "",
+            contact.lastName ?? "",
+            contact.company ?? "",
+            contact.jobTitle ?? "",
+            contact.status,
+            contact.marketingConsentAt ? "true" : "false",
+            contact.consentSource ?? "",
+            contact.createdAt.toISOString(),
+        ].map(escapeContactCsvCell).join(",")),
+    ].join("\r\n");
+}
+
+function splitContactName(name: string | null | undefined): { firstName: string | null; lastName: string | null } {
+    const trimmed = name?.trim() ?? "";
+    const separator = trimmed.search(/\s/);
+    return {
+        firstName: (separator < 0 ? trimmed : trimmed.slice(0, separator)).slice(0, 160) || null,
+        lastName: (separator < 0 ? "" : trimmed.slice(separator).trim()).slice(0, 160) || null,
+    };
+}
+
 export async function createContact(organizationId: string, input: ContactInput) {
     await requireOrganization(organizationId);
     const normalizedEmail = input.email.toLowerCase();
@@ -114,7 +230,9 @@ export async function createContact(organizationId: string, input: ContactInput)
         data: {
             organizationId,
             email: normalizedEmail,
-            name: input.name,
+            name: input.name ?? ([input.firstName, input.lastName].filter(Boolean).join(" ") || null),
+            firstName: input.firstName ?? splitContactName(input.name).firstName,
+            lastName: input.lastName ?? splitContactName(input.name).lastName,
             company: input.company,
             jobTitle: input.jobTitle,
             source: "manual",
@@ -132,7 +250,15 @@ export async function updateContact(
 ) {
     const existing = await databaseOperation(() => prisma.contact.findFirst({
         where: { id: contactId, organizationId },
-        select: { id: true, email: true, status: true, marketingConsentAt: true },
+        select: {
+            id: true,
+            email: true,
+            status: true,
+            name: true,
+            firstName: true,
+            lastName: true,
+            marketingConsentAt: true,
+        },
     }));
     if (!existing) throw appError(status.NOT_FOUND, "Contact not found.");
     const email = input.email?.toLowerCase();
@@ -146,11 +272,21 @@ export async function updateContact(
     const consent = addressChanged && input.marketingConsent === undefined
         ? { marketingConsentAt: null, consentSource: null }
         : consentFields(input, existing.marketingConsentAt);
+    const firstName = input.firstName ?? (input.name === undefined ? existing.firstName : splitContactName(input.name).firstName);
+    const lastName = input.lastName ?? (input.name === undefined ? existing.lastName : splitContactName(input.name).lastName);
+    const name = input.name ?? (
+        input.firstName !== undefined || input.lastName !== undefined
+            ? [firstName, lastName].filter(Boolean).join(" ") || null
+            : undefined
+    );
     return databaseOperation(() => prisma.contact.update({
         where: { id: contactId },
         data: {
             ...(email === undefined ? {} : { email }),
             ...(input.name === undefined ? {} : { name: input.name }),
+            ...(input.firstName === undefined && input.name === undefined ? {} : { firstName }),
+            ...(input.lastName === undefined && input.name === undefined ? {} : { lastName }),
+            ...(name === undefined ? {} : { name }),
             ...(input.company === undefined ? {} : { company: input.company }),
             ...(input.jobTitle === undefined ? {} : { jobTitle: input.jobTitle }),
             ...(suppression ? { status: "SUPPRESSED" as const } : {}),
@@ -171,6 +307,8 @@ export async function archiveContact(organizationId: string, contactId: string):
 interface ParsedContactImport {
     email: string;
     name: string | null;
+    firstName: string | null;
+    lastName: string | null;
     company: string | null;
     jobTitle: string | null;
     marketingConsent: boolean;
@@ -189,8 +327,8 @@ export function parseContactsCsv(csv: string): {
             bom: true,
             columns: (sourceHeaders: string[]) => {
                 const aliases: Record<string, string> = {
-                    firstname: "name",
-                    first_name: "name",
+                    first_name: "firstname",
+                    last_name: "lastname",
                     job_title: "jobtitle",
                     marketing_consent: "marketingconsent",
                     consent_source: "consentsource",
@@ -198,6 +336,8 @@ export function parseContactsCsv(csv: string): {
                 const allowed = new Set([
                     "email",
                     "name",
+                    "firstname",
+                    "lastname",
                     "company",
                     "jobtitle",
                     "marketingconsent",
@@ -249,9 +389,15 @@ export function parseContactsCsv(csv: string): {
             return;
         }
         seen.add(address);
+        const legacyName = row.name?.slice(0, 160) || null;
+        const splitName = splitContactName(legacyName);
+        const firstName = (row.firstname?.slice(0, 160) || splitName.firstName);
+        const lastName = (row.lastname?.slice(0, 160) || splitName.lastName);
         contacts.push({
             email: address,
-            name: (row.name ?? row.firstname)?.slice(0, 160) || null,
+            name: legacyName ?? ([firstName, lastName].filter(Boolean).join(" ") || null),
+            firstName,
+            lastName,
             company: row.company?.slice(0, 160) || null,
             jobTitle: row.jobtitle?.slice(0, 160) || null,
             marketingConsent: hasConsent,
@@ -274,6 +420,8 @@ export async function importContacts(organizationId: string, csv: string) {
             organizationId,
             email: contact.email,
             name: contact.name,
+            firstName: contact.firstName,
+            lastName: contact.lastName,
             company: contact.company,
             jobTitle: contact.jobTitle,
             source: "csv-import",
@@ -459,6 +607,7 @@ function campaignHtmlContent(bodyHtml: string, bodyText?: string) {
 
 export interface MarketingTemplateVariables {
     firstName?: string | null;
+    lastName?: string | null;
     email?: string | null;
     company?: string | null;
 }
@@ -470,6 +619,7 @@ export function renderMarketingTemplate(
 ): string {
     const values: Record<string, string> = {
         firstName: variables.firstName?.trim() ?? "",
+        lastName: variables.lastName?.trim() ?? "",
         email: variables.email?.trim() ?? "",
         company: variables.company?.trim() ?? "",
     };
@@ -966,12 +1116,13 @@ export async function previewCampaign(organizationId: string, campaignId: string
                 suppressions: { none: { organizationId } },
             },
             orderBy: { email: "asc" },
-            select: { email: true, name: true, company: true },
+            select: { email: true, name: true, firstName: true, lastName: true, company: true },
         }),
     ]));
     const variables = {
         email: sample?.email ?? "",
-        firstName: sample?.name?.trim().split(/\s+/)[0] ?? "",
+        firstName: sample?.firstName ?? splitContactName(sample?.name).firstName ?? "",
+        lastName: sample?.lastName ?? splitContactName(sample?.name).lastName ?? "",
         company: sample?.company ?? "",
     };
     const bodyHtml = renderMarketingTemplate(

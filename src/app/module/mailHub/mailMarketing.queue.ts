@@ -347,7 +347,14 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
                 status: "ACTIVE",
                 marketingConsentAt: { not: null },
             },
-            select: { id: true, email: true, name: true, company: true },
+            select: {
+                id: true,
+                email: true,
+                name: true,
+                firstName: true,
+                lastName: true,
+                company: true,
+            },
         });
         if (!currentContact) {
             await prisma.campaignRecipient.update({
@@ -383,7 +390,8 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
         const oneClickUnsubscribeUrl = unsubscribeApiUrl(unsubscribeToken);
         const variables = {
             email: currentContact.email,
-            firstName: currentContact.name?.trim().split(/\s+/)[0] ?? "",
+            firstName: currentContact.firstName ?? currentContact.name?.trim().split(/\s+/)[0] ?? "",
+            lastName: currentContact.lastName ?? currentContact.name?.trim().split(/\s+/).slice(1).join(" ") ?? "",
             company: currentContact.company ?? "",
         };
         const rendered = renderCampaignEmail(
