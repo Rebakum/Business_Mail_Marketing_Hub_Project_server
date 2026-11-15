@@ -283,6 +283,12 @@ test("SMTP verification and sending use the encrypted mailbox credential without
     assert.deepEqual(calls.messages[0].cc, ["copy@example.invalid"]);
     assert.deepEqual(calls.messages[0].bcc, ["hidden@example.invalid"]);
     assert.equal(calls.messages[0].from, "support@example.invalid");
+    assert.match(String(calls.messages[0].messageId), /^<[\da-f]{32}@example\.invalid>$/);
+    assert.ok(calls.messages[0].date instanceof Date);
+    assert.equal(calls.messages[0].xMailer, false);
+    assert.equal(calls.messages[0].replyTo, undefined);
+    assert.equal(calls.messages[0].text, "Plain content\n\nThis email was sent by support@example.invalid.");
+    assert.match(String(calls.messages[0].html), /This email was sent by support@example\.invalid\./);
     assert.deepEqual(calls.messages[0].headers, {
         "List-Unsubscribe": "<https://mail.example.invalid/api/v1/mail-hub/unsubscribe?token=opaque>",
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
@@ -316,6 +322,9 @@ test("regular SMTP sends save the exact serialized message and tolerate Sent app
     assert.equal(result.acceptedCount, 1);
     assert.equal(result.sentCopySaved, false);
     assert.equal(calls.messages.length, 1);
+    assert.equal(calls.messages[0]?.text, "Private message body");
+    assert.match(String(calls.messages[0]?.html), /Private message body/);
+    assert.equal(calls.messages[0]?.xMailer, false);
     assert.equal(calls.appendedMessages.length, 1);
     assert.deepEqual(calls.messages[0]?.raw, calls.appendedMessages[0]?.[2]);
     assert.deepEqual(calls.sentCopyDiagnostics, [{
@@ -524,8 +533,14 @@ test("reply and reply-all preserve thread headers and derive scoped recipients",
     assert.equal(reply.subject, "Re: Quarterly update");
     assert.equal(reply.inReplyTo, "<source@example.invalid>");
     assert.deepEqual(reply.references, ["<older@example.invalid>", "<source@example.invalid>"]);
+    assert.ok(reply.date instanceof Date);
+    assert.match(String(reply.messageId), /^<[\da-f]{32}@example\.invalid>$/);
+    assert.equal(reply.xMailer, false);
     assert.match(String(reply.text), /Original message text/);
     assert.match(String(reply.text), /Thanks/);
+    assert.match(String(reply.html), /Thanks/);
+    assert.doesNotMatch(String(reply.text), /^\s/);
+    assert.doesNotMatch(String(reply.html), /^<p>\s*<\/p>/i);
 
     await service.send(organizationId, mailboxId, sendEmailSchema.parse({
         mode: "reply-all",
@@ -537,7 +552,21 @@ test("reply and reply-all preserve thread headers and derive scoped recipients",
     assert.deepEqual(calls.messages[1].cc, ["team@example.invalid"]);
 });
 
-test("forward preserves original content and attachments without reply headers", async () => {
+test("empty reply content has no leading blank text or HTML paragraph", async () => {
+    const { service, calls } = createFixture();
+    await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        mode: "reply",
+        folder: "INBOX",
+        uid: 42,
+    }));
+
+    assert.doesNotMatch(String(calls.messages[0]?.text), /^\s/);
+    assert.doesNotMatch(String(calls.messages[0]?.html), /^<p>\s*<\/p>/i);
+    assert.match(String(calls.messages[0]?.text), /^On /);
+    assert.match(String(calls.messages[0]?.html), /^<blockquote>/);
+});
+
+test("forward preserves original content and attachments with source threading headers", async () => {
     const { service, calls } = createFixture();
     await service.send(organizationId, mailboxId, sendEmailSchema.parse({
         mode: "forward",
@@ -550,10 +579,25 @@ test("forward preserves original content and attachments without reply headers",
     const forward = calls.messages[0];
     assert.deepEqual(forward.to, ["forward@example.invalid"]);
     assert.equal(forward.subject, "Fwd: Quarterly update");
-    assert.equal(forward.inReplyTo, undefined);
-    assert.equal(forward.references, undefined);
+    assert.equal(forward.inReplyTo, "<source@example.invalid>");
+    assert.deepEqual(forward.references, ["<older@example.invalid>", "<source@example.invalid>"]);
+    assert.ok(forward.text);
+    assert.ok(forward.html);
     assert.deepEqual(calls.attachmentReads, [0]);
     assert.equal(forward.attachments?.[0].filename, "report.pdf");
+});
+
+test("HTML-only messages receive a plain-text alternative", async () => {
+    const { service, calls } = createFixture();
+    await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        to: ["recipient@example.invalid"],
+        subject: "HTML only",
+        html: "<p>Hello <strong>there</strong></p><script>do not include</script>",
+    }));
+
+    assert.equal(calls.messages[0]?.text, "Hello there");
+    assert.match(String(calls.messages[0]?.html), /<strong>there<\/strong>/);
+    assert.doesNotMatch(String(calls.messages[0]?.text), /do not include/);
 });
 
 test("forward preserves inline attachment CID, disposition, MIME type and bytes", async () => {

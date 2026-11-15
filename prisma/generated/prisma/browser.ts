@@ -18,6 +18,11 @@ export { Prisma }
 export * as $Enums from './enums'
 export * from './enums';
 /**
+ * Model AuditLog
+ * 
+ */
+export type AuditLog = Prisma.AuditLogModel
+/**
  * Model User
  * 
  */
@@ -42,6 +47,11 @@ export type Verification = Prisma.VerificationModel
  * 
  */
 export type Campaign = Prisma.CampaignModel
+/**
+ * Model CampaignDeliveryAttempt
+ * 
+ */
+export type CampaignDeliveryAttempt = Prisma.CampaignDeliveryAttemptModel
 /**
  * Model CampaignOutbox
  * 

@@ -66,7 +66,7 @@ function createFixture() {
                 ...values,
                 createdAt: now,
                 updatedAt: now,
-                attachments: values.attachments.map((attachment, index) => ({
+                attachments: (values.attachments ?? []).map((attachment, index) => ({
                     id: `attachment-${index}`,
                     ...attachment,
                 })),

@@ -67,14 +67,48 @@ export function createOriginGuard(allowedOrigins: readonly string[]) {
 
     return (req: Request, res: Response, next: NextFunction): void => {
         const origin = req.get("origin");
-        if (origin && !allowed.has(origin)) {
+        const referer = req.get("referer");
+        const unsafeMethod = ["POST", "PUT", "PATCH", "DELETE"].includes(req.method?.toUpperCase() ?? "GET");
+        let refererOrigin: string | undefined;
+        if (!origin && referer && unsafeMethod) {
+            try {
+                const parsed = new URL(referer);
+                if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+                    refererOrigin = parsed.origin;
+                }
+            } catch {
+                refererOrigin = undefined;
+            }
+        }
+        const publicUnsubscribeWithoutCookies =
+            req.path === "/api/v1/mail-hub/unsubscribe" &&
+            unsafeMethod &&
+            !req.headers.cookie;
+        const suppliedOrigin = origin ?? refererOrigin;
+        const reject = (message: string) => {
             res.status(403).json({
                 success: false,
                 error: {
                     code: "ORIGIN_NOT_ALLOWED",
-                    message: "Origin is not allowed",
+                    message,
                 },
             });
+        };
+        if (origin && !allowed.has(origin)) {
+            reject("Origin is not allowed");
+            return;
+        }
+        if (!origin && referer && unsafeMethod && !allowed.has(refererOrigin ?? "")) {
+            reject("Origin is not allowed");
+            return;
+        }
+        if (
+            unsafeMethod &&
+            req.headers.cookie &&
+            !suppliedOrigin &&
+            !publicUnsubscribeWithoutCookies
+        ) {
+            reject("Origin or Referer is required for cookie-authenticated changes");
             return;
         }
 

@@ -16,6 +16,7 @@ model CampaignRecipient {
     contact  Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
     unsubscribeToken UnsubscribeToken?
     outbox           CampaignOutbox?
+    deliveryAttempts CampaignDeliveryAttempt[]
 
     @@unique([campaignId, contactId])
     @@index([status, queuedAt])

@@ -572,14 +572,6 @@ export type EnumCampaignOutboxStatusFieldUpdateOperationsInput = {
   set?: $Enums.CampaignOutboxStatus
 }
 
-export type IntFieldUpdateOperationsInput = {
-  set?: number
-  increment?: number
-  decrement?: number
-  multiply?: number
-  divide?: number
-}
-
 export type CampaignOutboxCreateNestedOneWithoutRecipientInput = {
   create?: Prisma.XOR<Prisma.CampaignOutboxCreateWithoutRecipientInput, Prisma.CampaignOutboxUncheckedCreateWithoutRecipientInput>
   connectOrCreate?: Prisma.CampaignOutboxCreateOrConnectWithoutRecipientInput

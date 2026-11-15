@@ -7,6 +7,7 @@ import { prisma } from "@/app/lib/prisma";
 import { MailboxEmailService } from "./mailbox.email.service";
 import {
     assertCampaignWorkerAllowed,
+    campaignSendDisposition,
     validateCampaignPublicOrigin,
 } from "./campaignWorkerPolicy";
 import {
@@ -154,6 +155,11 @@ async function dispatchCampaign(campaignId: string): Promise<void> {
         where: { id: campaignId, status: { in: ["QUEUED", "SCHEDULED"] } },
         data: { status: "RUNNING", startedAt: new Date() },
     });
+    const runningCampaign = await prisma.campaign.findUnique({
+        where: { id: campaignId },
+        select: { status: true },
+    });
+    if (runningCampaign?.status !== "RUNNING") return;
     const listIds = campaign.selectedLists.map((item) => item.listId);
     if (campaign.skippedCount === null && listIds.length > 0) {
         const [targetCount, eligibleCount] = await prisma.$transaction([
@@ -191,6 +197,11 @@ async function dispatchCampaign(campaignId: string): Promise<void> {
 
     let cursor: string | undefined;
     while (true) {
+        const currentCampaign = await prisma.campaign.findUnique({
+            where: { id: campaignId },
+            select: { status: true },
+        });
+        if (currentCampaign?.status !== "RUNNING") return;
         const contacts = await prisma.contact.findMany({
             where: {
                 organizationId: campaign.organizationId,
@@ -220,6 +231,11 @@ async function dispatchCampaign(campaignId: string): Promise<void> {
 
     let recipientCursor: string | undefined;
     while (true) {
+        const currentCampaign = await prisma.campaign.findUnique({
+            where: { id: campaignId },
+            select: { status: true },
+        });
+        if (currentCampaign?.status !== "RUNNING") return;
         const recipients = await prisma.campaignRecipient.findMany({
             where: {
                 campaignId,
@@ -290,6 +306,29 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
     });
     if (!recipient) return;
     if (["SENT", "OPENED", "CLICKED", "REPLIED", "FAILED", "UNSUBSCRIBED", "CANCELED"].includes(recipient.status)) return;
+    const campaign = recipient.campaign;
+    const contact = recipient.contact;
+    const sendDisposition = campaignSendDisposition(campaign.status);
+    if (sendDisposition === "wait") {
+        await delayCampaignJobUntil(job, new Date(Date.now() + 30_000));
+    }
+    if (campaign.status === "CANCELED") {
+        await prisma.campaignRecipient.updateMany({
+            where: { id: recipientId, status: { in: [...ACTIVE_RECIPIENT_STATUSES] } },
+            data: { status: "CANCELED", lastErrorCode: "CAMPAIGN_CANCELED" },
+        });
+        await finishCampaignIfIdle(campaign.id);
+        return;
+    }
+    if (sendDisposition !== "send") return;
+    const staleProcessingBefore = new Date(Date.now() - 5 * 60_000);
+    if (
+        recipient.status === "PROCESSING" &&
+        recipient.startedAt &&
+        recipient.startedAt > staleProcessingBefore
+    ) {
+        await delayCampaignJobUntil(job, new Date(Date.now() + 30_000));
+    }
     if (recipient.attemptCount >= MAX_CAMPAIGN_RECIPIENT_ATTEMPTS) {
         await prisma.campaignRecipient.updateMany({
             where: {
@@ -300,16 +339,6 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
             data: { status: "FAILED", lastErrorCode: "ATTEMPT_LIMIT_REACHED" },
         });
         await finishCampaignIfIdle(recipient.campaignId);
-        return;
-    }
-    const campaign = recipient.campaign;
-    const contact = recipient.contact;
-    if (campaign.status === "CANCELED") {
-        await prisma.campaignRecipient.updateMany({
-            where: { id: recipientId, status: { in: [...ACTIVE_RECIPIENT_STATUSES] } },
-            data: { status: "CANCELED", lastErrorCode: "CAMPAIGN_CANCELED" },
-        });
-        await finishCampaignIfIdle(campaign.id);
         return;
     }
     if (
@@ -404,10 +433,26 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
             await transaction.$queryRaw`
                 SELECT pg_advisory_xact_lock(hashtextextended(${campaign.organizationId}, 0))
             `;
+            const campaignState = await transaction.$queryRaw<Array<{ status: string }>>`
+                SELECT "status" FROM "campaign" WHERE "id" = ${campaign.id} FOR UPDATE
+            `;
+            if (campaignSendDisposition(campaignState[0]?.status ?? "") !== "send") {
+                if (campaignState[0]?.status === "CANCELED") {
+                    await transaction.campaignRecipient.updateMany({
+                        where: { id: recipientId, status: { in: [...ACTIVE_RECIPIENT_STATUSES] } },
+                        data: { status: "CANCELED", lastErrorCode: "CAMPAIGN_CANCELED" },
+                    });
+                    return { state: "canceled" as const };
+                }
+                return { state: "paused" as const };
+            }
             const claimed = await transaction.campaignRecipient.updateMany({
                 where: {
                     id: recipientId,
-                    status: { in: ["PENDING", "QUEUED", "RETRYING", "PROCESSING"] },
+                    OR: [
+                        { status: { in: ["PENDING", "QUEUED", "RETRYING"] } },
+                        { status: "PROCESSING", startedAt: { lt: staleProcessingBefore } },
+                    ],
                 },
                 data: {
                     status: "PROCESSING",
@@ -498,6 +543,16 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
                     where: { id: recipientId },
                     data: { status: "FAILED", lastErrorCode: "SMTP_REJECTED" },
                 });
+                await transaction.campaignDeliveryAttempt.create({
+                    data: {
+                        campaignId: campaign.id,
+                        recipientId,
+                        attemptNumber: attempt,
+                        status: "FAILED",
+                        errorCode: "SMTP_REJECTED",
+                        providerMessage: "SMTP rejected one or more recipients.",
+                    },
+                });
                 return { state: "failed" as const };
             }
             await transaction.campaignRecipient.update({
@@ -507,6 +562,15 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
                     sentAt: new Date(),
                     providerMessageId: result.messageId,
                     lastErrorCode: null,
+                },
+            });
+            await transaction.campaignDeliveryAttempt.create({
+                data: {
+                    campaignId: campaign.id,
+                    recipientId,
+                    attemptNumber: attempt,
+                    status: "SENT",
+                    providerMessage: result.messageId?.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 200) ?? null,
                 },
             });
             return { state: "sent" as const };
@@ -521,6 +585,10 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
             });
             await delayCampaignJobUntil(job, submission.until);
         }
+        if (submission.state === "paused") {
+            await delayCampaignJobUntil(job, new Date(Date.now() + 30_000));
+        }
+        if (submission.state === "canceled") await finishCampaignIfIdle(campaign.id);
         if (submission.state === "sent" || submission.state === "failed") {
             await finishCampaignIfIdle(campaign.id);
         }
@@ -528,13 +596,26 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
         if (error instanceof DelayedError) throw error;
         const attempts = typeof job.opts.attempts === "number" ? job.opts.attempts : 1;
         const exhausted = job.attemptsMade + 1 >= attempts;
+        const errorCode = error instanceof AppError && error.statusCode === status.SERVICE_UNAVAILABLE
+            ? "DELIVERY_CONFIGURATION"
+            : exhausted ? "DELIVERY_FAILED" : "DELIVERY_RETRY";
         await prisma.campaignRecipient.update({
             where: { id: recipientId },
             data: {
                 status: exhausted ? "FAILED" : "RETRYING",
-                lastErrorCode: error instanceof AppError && error.statusCode === status.SERVICE_UNAVAILABLE
-                    ? "DELIVERY_CONFIGURATION"
-                    : exhausted ? "DELIVERY_FAILED" : "DELIVERY_RETRY",
+                lastErrorCode: errorCode,
+            },
+        });
+        await prisma.campaignDeliveryAttempt.create({
+            data: {
+                campaignId: campaign.id,
+                recipientId,
+                attemptNumber: attempt,
+                status: exhausted ? "FAILED" : "RETRYING",
+                errorCode,
+                providerMessage: errorCode === "DELIVERY_CONFIGURATION"
+                    ? "Mailbox delivery configuration is unavailable."
+                    : "Delivery attempt failed.",
             },
         });
         if (exhausted) await finishCampaignIfIdle(campaign.id);

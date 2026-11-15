@@ -32,6 +32,14 @@ export interface CampaignRecipientRecord {
     sentAt: Date | null;
     providerMessageId: string | null;
     contact: { email: string };
+    deliveryAttempts?: Array<{
+        attemptNumber: number;
+        status: string;
+        errorCode: string | null;
+        providerResponseCode: string | null;
+        providerMessage: string | null;
+        createdAt: Date;
+    }>;
 }
 
 export function toPublicCampaignRecipient(recipient: CampaignRecipientRecord) {
@@ -43,6 +51,10 @@ export function toPublicCampaignRecipient(recipient: CampaignRecipientRecord) {
         lastErrorCode: recipient.lastErrorCode,
         sentAt: recipient.sentAt?.toISOString() ?? null,
         providerMessageId: recipient.providerMessageId,
+        deliveryAttempts: recipient.deliveryAttempts?.map((attempt) => ({
+            ...attempt,
+            createdAt: attempt.createdAt.toISOString(),
+        })) ?? [],
     };
 }
 
@@ -153,6 +165,18 @@ export async function listCampaignRecipients(
                 sentAt: true,
                 providerMessageId: true,
                 contact: { select: { email: true } },
+                deliveryAttempts: {
+                    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                    take: 20,
+                    select: {
+                        attemptNumber: true,
+                        status: true,
+                        errorCode: true,
+                        providerResponseCode: true,
+                        providerMessage: true,
+                        createdAt: true,
+                    },
+                },
             },
         });
         const page = createCampaignRecipientPage(

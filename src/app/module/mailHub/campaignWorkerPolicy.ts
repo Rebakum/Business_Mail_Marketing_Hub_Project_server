@@ -7,6 +7,12 @@ export interface CampaignWorkerPolicy {
     MAILHUB_CAMPAIGN_WORKER_ENABLED?: boolean;
 }
 
+export function campaignSendDisposition(campaignStatus: string): "send" | "wait" | "stop" {
+    if (campaignStatus === "RUNNING") return "send";
+    if (["PAUSED", "QUEUED", "SCHEDULED"].includes(campaignStatus)) return "wait";
+    return "stop";
+}
+
 export function assertCampaignWorkerAllowed(config: CampaignWorkerPolicy): void {
     if (config.NODE_ENV === "production" && config.MAILHUB_ALLOW_LOCAL_DEV === true) {
         throw new AppError(status.SERVICE_UNAVAILABLE, "MAILHUB_ALLOW_LOCAL_DEV must not be enabled in production.");

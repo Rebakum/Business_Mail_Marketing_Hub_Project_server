@@ -1,0 +1,18 @@
+model AuditLog {
+    id             String   @id @default(uuid())
+    organizationId String
+    actorUserId    String?
+    action         String
+    entityType     String
+    entityId       String?
+    metadata       Json     @default("{}")
+    ipAddress      String?  @db.VarChar(128)
+    note           String?  @db.VarChar(500)
+    createdAt      DateTime @default(now())
+
+    organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+    actor        User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+    @@index([organizationId, createdAt])
+    @@map("audit_log")
+}

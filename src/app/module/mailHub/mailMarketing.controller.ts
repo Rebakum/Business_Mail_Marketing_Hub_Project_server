@@ -21,12 +21,18 @@ import {
     emailTemplateInputSchema,
     emailTemplateUpdateSchema,
     publicUnsubscribeSchema,
+    suppressionInputSchema,
+    suppressionListQuerySchema,
+    suppressionRemovalSchema,
 } from "./mailMarketing.validation";
 import * as MarketingService from "./mailMarketing.service";
 import { mailHubSettingsInputSchema } from "./mailHubSettings.validation";
 import { MailHubSettingsService } from "./mailHubSettings.service";
 import { CampaignTestEmailService } from "./campaignTestEmail";
 import { CampaignDetailsService } from "./campaignDetails.service";
+import { recordAudit } from "./auditLog";
+import { auditLogQuerySchema, listAuditLogs } from "./auditLog.service";
+import * as SuppressionService from "./suppression.service";
 
 function getPathId(value: string | string[] | undefined, fieldName: string): string {
     if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
@@ -39,7 +45,34 @@ function respond(res: Response, result: unknown, message: string, code: number =
     sendResponse(res, { httpStatusCode: code, success: true, message, result });
 }
 
+function audit(
+    req: Request,
+    organizationId: string,
+    action: string,
+    entityType: string,
+    entityId?: string,
+    metadata?: Record<string, unknown>,
+    note?: string,
+): void {
+    recordAudit({
+        organizationId,
+        actorUserId: req.user?.userId ?? null,
+        action,
+        entityType,
+        entityId,
+        metadata,
+        ipAddress: req.ip,
+        note,
+    });
+}
+
 export const MailMarketingController = {
+    listAuditLogs: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const query = auditLogQuerySchema.parse(req.query);
+        respond(res, await listAuditLogs(organizationId, query), "Activity log retrieved successfully.");
+    }),
+
     getSettings: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         respond(res, await MailHubSettingsService.get(organizationId), "Mail Hub settings retrieved successfully.");
@@ -48,7 +81,9 @@ export const MailMarketingController = {
     putSettings: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const input = mailHubSettingsInputSchema.parse(req.body);
-        respond(res, await MailHubSettingsService.put(organizationId, input), "Mail Hub settings updated successfully.");
+        const result = await MailHubSettingsService.put(organizationId, input);
+        audit(req, organizationId, "settings.updated", "settings", organizationId);
+        respond(res, result, "Mail Hub settings updated successfully.");
     }),
 
     getDashboard: catchAsync(async (req: Request, res: Response) => {
@@ -62,10 +97,55 @@ export const MailMarketingController = {
         respond(res, await MarketingService.listContacts(organizationId, query), "Contacts retrieved successfully.");
     }),
 
+    listSuppressions: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const query = suppressionListQuerySchema.parse(req.query);
+        respond(res, await SuppressionService.listSuppressions(organizationId, query), "Suppression list retrieved successfully.");
+    }),
+
+    addSuppression: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const input = suppressionInputSchema.parse(req.body);
+        const result = await SuppressionService.addSuppression(organizationId, input);
+        audit(
+            req,
+            organizationId,
+            `suppression.added.${input.reason.toLowerCase()}`,
+            "suppression",
+            result.id,
+            { suppressionId: result.id, ...(result.contactId ? { contactId: result.contactId } : {}) },
+        );
+        if (result.contactStatusChanged && result.contactId) {
+            audit(req, organizationId, "contact.status_changed", "contact", result.contactId);
+        }
+        respond(res, result, "Address added to the suppression list.", status.CREATED);
+    }),
+
+    removeSuppression: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const suppressionId = getPathId(req.params.suppressionId, "Suppression ID");
+        const input = suppressionRemovalSchema.parse(req.body ?? {});
+        const result = await SuppressionService.removeSuppression(organizationId, suppressionId, input);
+        audit(
+            req,
+            organizationId,
+            `suppression.removed.${result.reason.toLowerCase()}`,
+            "suppression",
+            result.id,
+            { suppressionId: result.id, ...(result.contactId ? { contactId: result.contactId } : {}) },
+            result.reason === "UNSUBSCRIBE" ? input.note : undefined,
+        );
+        if (result.contactStatusChanged && result.contactId) {
+            audit(req, organizationId, "contact.status_changed", "contact", result.contactId);
+        }
+        respond(res, null, "Suppression removed successfully.");
+    }),
+
     exportContacts: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const query = contactListQuerySchema.pick({ search: true, status: true, listId: true }).parse(req.query);
         const csv = await MarketingService.exportContactsCsv(organizationId, query);
+        audit(req, organizationId, "contacts.exported", "contact");
         res
             .status(status.OK)
             .setHeader("Content-Disposition", 'attachment; filename="contacts.csv"')
@@ -76,27 +156,38 @@ export const MailMarketingController = {
     createContact: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const input = contactInputSchema.parse(req.body);
-        respond(res, await MarketingService.createContact(organizationId, input), "Contact created successfully.", status.CREATED);
+        const result = await MarketingService.createContact(organizationId, input);
+        audit(req, organizationId, "contact.created", "contact", result.id);
+        respond(res, result, "Contact created successfully.", status.CREATED);
     }),
 
     updateContact: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const contactId = getPathId(req.params.contactId, "Contact ID");
         const input = contactUpdateSchema.parse(req.body);
-        respond(res, await MarketingService.updateContact(organizationId, contactId, input), "Contact updated successfully.");
+        const result = await MarketingService.updateContact(organizationId, contactId, input);
+        audit(req, organizationId, "contact.updated", "contact", contactId);
+        respond(res, result, "Contact updated successfully.");
     }),
 
     archiveContact: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const contactId = getPathId(req.params.contactId, "Contact ID");
         await MarketingService.archiveContact(organizationId, contactId);
+        audit(req, organizationId, "contact.archived", "contact", contactId);
         respond(res, null, "Contact archived successfully.");
     }),
 
     importContacts: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const input = csvImportSchema.parse(req.body);
-        respond(res, await MarketingService.importContacts(organizationId, input.csv), "CSV import completed.");
+        const result = await MarketingService.importContacts(organizationId, input.csv);
+        audit(req, organizationId, "contacts.imported", "contact", undefined, {
+            createdCount: result.created,
+            duplicateCount: result.duplicates,
+            invalidCount: result.invalid,
+        });
+        respond(res, result, "CSV import completed.");
     }),
 
     listContactLists: catchAsync(async (req: Request, res: Response) => {
@@ -107,20 +198,25 @@ export const MailMarketingController = {
     createContactList: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const input = contactListInputSchema.parse(req.body);
-        respond(res, await MarketingService.createContactList(organizationId, input.name), "Contact list created successfully.", status.CREATED);
+        const result = await MarketingService.createContactList(organizationId, input.name);
+        audit(req, organizationId, "list.created", "list", result.id);
+        respond(res, result, "Contact list created successfully.", status.CREATED);
     }),
 
     updateContactList: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const listId = getPathId(req.params.listId, "List ID");
         const input = contactListInputSchema.parse(req.body);
-        respond(res, await MarketingService.updateContactList(organizationId, listId, input.name), "Contact list updated successfully.");
+        const result = await MarketingService.updateContactList(organizationId, listId, input.name);
+        audit(req, organizationId, "list.renamed", "list", listId);
+        respond(res, result, "Contact list updated successfully.");
     }),
 
     deleteContactList: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const listId = getPathId(req.params.listId, "List ID");
         await MarketingService.deleteContactList(organizationId, listId);
+        audit(req, organizationId, "list.deleted", "list", listId);
         respond(res, null, "Contact list deleted successfully.");
     }),
 
@@ -128,7 +224,9 @@ export const MailMarketingController = {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const listId = getPathId(req.params.listId, "List ID");
         const input = contactListMembersSchema.parse(req.body);
-        respond(res, await MarketingService.addContactsToList(organizationId, listId, input.contactIds), "Contacts assigned to the list.");
+        const result = await MarketingService.addContactsToList(organizationId, listId, input.contactIds);
+        audit(req, organizationId, "list.members_added", "list", listId, { contactCount: input.contactIds.length });
+        respond(res, result, "Contacts assigned to the list.");
     }),
 
     listContactsInList: catchAsync(async (req: Request, res: Response) => {
@@ -143,6 +241,7 @@ export const MailMarketingController = {
         const listId = getPathId(req.params.listId, "List ID");
         const contactId = getPathId(req.params.contactId, "Contact ID");
         await MarketingService.removeContactFromList(organizationId, listId, contactId);
+        audit(req, organizationId, "list.member_removed", "list", listId, { contactId });
         respond(res, null, "Contact removed from the list.");
     }),
 
@@ -180,14 +279,18 @@ export const MailMarketingController = {
     createCampaign: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const input = campaignInputSchema.parse(req.body);
-        respond(res, await MarketingService.createCampaign(organizationId, req.user!.userId, input), "Campaign created successfully.", status.CREATED);
+        const result = await MarketingService.createCampaign(organizationId, req.user!.userId, input);
+        audit(req, organizationId, "campaign.created", "campaign", result.id);
+        respond(res, result, "Campaign created successfully.", status.CREATED);
     }),
 
     updateCampaign: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const campaignId = getPathId(req.params.campaignId, "Campaign ID");
         const input = campaignUpdateSchema.parse(req.body);
-        respond(res, await MarketingService.updateCampaign(organizationId, campaignId, input), "Campaign updated successfully.");
+        const result = await MarketingService.updateCampaign(organizationId, campaignId, input);
+        audit(req, organizationId, "campaign.updated", "campaign", campaignId);
+        respond(res, result, "Campaign updated successfully.");
     }),
 
     getCampaign: catchAsync(async (req: Request, res: Response) => {
@@ -221,9 +324,11 @@ export const MailMarketingController = {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const campaignId = getPathId(req.params.campaignId, "Campaign ID");
         retryFailedCampaignSchema.parse(req.body ?? {});
+        const result = await CampaignDetailsService.retryFailed(organizationId, campaignId);
+        audit(req, organizationId, "campaign.retry_failed", "campaign", campaignId);
         respond(
             res,
-            await CampaignDetailsService.retryFailed(organizationId, campaignId),
+            result,
             "Failed campaign recipients queued for retry.",
             status.ACCEPTED,
         );
@@ -239,16 +344,20 @@ export const MailMarketingController = {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const campaignId = getPathId(req.params.campaignId, "Campaign ID");
         const input = campaignQueueSchema.parse(req.body ?? {});
-        respond(res, await MarketingService.queueCampaign(organizationId, campaignId, input.scheduledAt), "Campaign added to the durable delivery outbox.", status.ACCEPTED);
+        const result = await MarketingService.queueCampaign(organizationId, campaignId, input.scheduledAt);
+        audit(req, organizationId, "campaign.queued", "campaign", campaignId);
+        respond(res, result, "Campaign added to the durable delivery outbox.", status.ACCEPTED);
     }),
 
     sendCampaignTestEmail: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const campaignId = getPathId(req.params.campaignId, "Campaign ID");
         const input = campaignTestEmailSchema.parse(req.body);
+        const result = await CampaignTestEmailService.send(organizationId, campaignId, input.to);
+        audit(req, organizationId, "campaign.test_sent", "campaign", campaignId);
         respond(
             res,
-            await CampaignTestEmailService.send(organizationId, campaignId, input.to),
+            result,
             "Test email submitted.",
             status.ACCEPTED,
         );
@@ -258,7 +367,25 @@ export const MailMarketingController = {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const campaignId = getPathId(req.params.campaignId, "Campaign ID");
         campaignCancelSchema.parse(req.body ?? {});
-        respond(res, await MarketingService.cancelCampaign(organizationId, campaignId), "Campaign canceled.");
+        const result = await MarketingService.cancelCampaign(organizationId, campaignId);
+        audit(req, organizationId, "campaign.canceled", "campaign", campaignId);
+        respond(res, result, "Campaign canceled.");
+    }),
+
+    pauseCampaign: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const campaignId = getPathId(req.params.campaignId, "Campaign ID");
+        const result = await MarketingService.pauseCampaign(organizationId, campaignId);
+        audit(req, organizationId, "campaign.paused", "campaign", campaignId);
+        respond(res, result, "Campaign paused.");
+    }),
+
+    resumeCampaign: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const campaignId = getPathId(req.params.campaignId, "Campaign ID");
+        const result = await MarketingService.resumeCampaign(organizationId, campaignId);
+        audit(req, organizationId, "campaign.resumed", "campaign", campaignId);
+        respond(res, result, "Campaign resumed.");
     }),
 
     unsubscribe: catchAsync(async (req: Request, res: Response) => {

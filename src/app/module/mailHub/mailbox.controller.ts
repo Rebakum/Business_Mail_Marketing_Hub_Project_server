@@ -20,6 +20,7 @@ import {
 import { MailboxImapService } from "./mailbox.imap.service";
 import { MailboxEmailService } from "./mailbox.email.service";
 import { MailboxDraftService } from "./mailboxDraft.service";
+import { recordAudit } from "./auditLog";
 
 function getPathId(value: string | string[] | undefined, fieldName: string): string {
     if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
@@ -43,6 +44,14 @@ export const MailboxController = {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const input = createMailboxSchema.parse(req.body);
         const result = await MailboxService.create(organizationId, req.user!.userId, input);
+        recordAudit({
+            organizationId,
+            actorUserId: req.user?.userId,
+            action: "mailbox.created",
+            entityType: "mailbox",
+            entityId: result.id,
+            ipAddress: req.ip,
+        });
 
         sendResponse(res, {
             httpStatusCode: status.CREATED,
@@ -82,6 +91,16 @@ export const MailboxController = {
         const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
         const input = updateMailboxSchema.parse(req.body);
         const result = await MailboxService.update(organizationId, mailboxId, input);
+        const hostChanged = input.connectionConfig !== undefined &&
+            ["host", "smtp"].some((key) => key in input.connectionConfig!);
+        recordAudit({
+            organizationId,
+            actorUserId: req.user?.userId,
+            action: hostChanged ? "mailbox.host_changed" : "mailbox.updated",
+            entityType: "mailbox",
+            entityId: mailboxId,
+            ipAddress: req.ip,
+        });
 
         sendResponse(res, {
             httpStatusCode: status.OK,
@@ -95,6 +114,14 @@ export const MailboxController = {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
         await MailboxService.delete(organizationId, mailboxId);
+        recordAudit({
+            organizationId,
+            actorUserId: req.user?.userId,
+            action: "mailbox.deleted",
+            entityType: "mailbox",
+            entityId: mailboxId,
+            ipAddress: req.ip,
+        });
 
         sendResponse(res, {
             httpStatusCode: status.OK,
@@ -107,7 +134,28 @@ export const MailboxController = {
     testConnection: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
-        const result = await MailboxImapService.testConnection(organizationId, mailboxId);
+        let result;
+        try {
+            result = await MailboxImapService.testConnection(organizationId, mailboxId);
+        } catch (error) {
+            recordAudit({
+                organizationId,
+                actorUserId: req.user?.userId,
+                action: "mailbox.verify_failed",
+                entityType: "mailbox",
+                entityId: mailboxId,
+                ipAddress: req.ip,
+            });
+            throw error;
+        }
+        recordAudit({
+            organizationId,
+            actorUserId: req.user?.userId,
+            action: "mailbox.verified",
+            entityType: "mailbox",
+            entityId: mailboxId,
+            ipAddress: req.ip,
+        });
 
         sendResponse(res, {
             httpStatusCode: status.OK,
@@ -349,7 +397,28 @@ export const MailboxController = {
     testSmtpConnection: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
-        const result = await MailboxEmailService.verifyConnection(organizationId, mailboxId);
+        let result;
+        try {
+            result = await MailboxEmailService.verifyConnection(organizationId, mailboxId);
+        } catch (error) {
+            recordAudit({
+                organizationId,
+                actorUserId: req.user?.userId,
+                action: "mailbox.smtp_verify_failed",
+                entityType: "mailbox",
+                entityId: mailboxId,
+                ipAddress: req.ip,
+            });
+            throw error;
+        }
+        recordAudit({
+            organizationId,
+            actorUserId: req.user?.userId,
+            action: "mailbox.smtp_verified",
+            entityType: "mailbox",
+            entityId: mailboxId,
+            ipAddress: req.ip,
+        });
 
         sendResponse(res, {
             httpStatusCode: status.OK,

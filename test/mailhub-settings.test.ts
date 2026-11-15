@@ -101,8 +101,9 @@ test("Mail Hub settings are organization-scoped and reject another organization'
     );
 });
 
-test("daily send limits defer jobs until the next UTC day without treating them as failures", async () => {
+test("daily send limits defer jobs until the next UTC day without treating them as failures", async (t) => {
     const now = new Date("2026-11-14T18:08:00.000Z");
+    t.mock.method(Date, "now", () => now.getTime());
     const until = getCampaignThrottleUntil(now, {
         dailySendLimit: 2,
         submittedToday: 2,

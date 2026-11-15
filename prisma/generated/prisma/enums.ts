@@ -118,6 +118,7 @@ export type ContactStatus = (typeof ContactStatus)[keyof typeof ContactStatus]
 export const SuppressionReason = {
   UNSUBSCRIBE: 'UNSUBSCRIBE',
   BOUNCE: 'BOUNCE',
+  INVALID: 'INVALID',
   COMPLAINT: 'COMPLAINT',
   MANUAL: 'MANUAL'
 } as const

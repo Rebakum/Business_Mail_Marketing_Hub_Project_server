@@ -37,8 +37,6 @@ test("valid required and Mail Hub configuration is parsed into typed values", ()
         MAILHUB_CURSOR_SIGNING_KEY: "cursor-test-key-that-is-at-least-32-bytes",
         MAILHUB_CAMPAIGN_WORKER_ENABLED: "false",
         MAILHUB_CAMPAIGN_WORKER_CONCURRENCY: "4",
-        MAILHUB_CAMPAIGN_BATCH_SIZE: "50",
-        MAILHUB_CAMPAIGN_MAX_RETRIES: "3",
         MAILHUB_CAMPAIGN_RATE_PER_MINUTE: "60",
         MAILHUB_UNSUBSCRIBE_TOKEN_KEY: "c".repeat(64),
         MAILHUB_PUBLIC_URL: "https://app.example.invalid",

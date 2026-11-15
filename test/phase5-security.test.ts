@@ -127,6 +127,49 @@ test("production CORS allows only configured origins and development keeps local
         error: { code: "ORIGIN_NOT_ALLOWED", message: "Origin is not allowed" },
     });
     assert.equal(denied.nextCalls, 0);
+
+    const cookieMutation = Object.assign(Object.create({
+        get: (name: string) => name === "origin" ? undefined : undefined,
+    }), {
+        method: "POST",
+        path: "/api/v1/mail-hub/organizations/org/settings",
+        headers: { cookie: "accessToken=synthetic" },
+    }) as Request;
+    const missingOrigin = await invokeHandler(guard, cookieMutation);
+    assert.equal(missingOrigin.statusCode, 403);
+
+    const refererMutation = Object.assign(Object.create({
+        get: (name: string) => name === "referer" ? "https://admin.example.invalid/settings" : undefined,
+    }), {
+        method: "PATCH",
+        path: "/api/v1/mail-hub/organizations/org/settings",
+        headers: { cookie: "accessToken=synthetic" },
+    }) as Request;
+    const allowedReferer = await invokeHandler(guard, refererMutation);
+    assert.equal(allowedReferer.statusCode, 200);
+    assert.equal(allowedReferer.nextCalls, 1);
+
+    const missingPublicOrigin = Object.assign(Object.create({
+        get: () => undefined,
+    }), {
+        method: "POST",
+        path: "/api/v1/mail-hub/unsubscribe",
+        headers: {},
+    }) as Request;
+    const publicUnsubscribe = await invokeHandler(guard, missingPublicOrigin);
+    assert.equal(publicUnsubscribe.statusCode, 200);
+    assert.equal(publicUnsubscribe.nextCalls, 1);
+
+    const localOrigins = createAllowedOrigins({
+        nodeEnv: "development",
+        frontendUrl: "http://localhost:3000",
+    });
+    const localGuard = createOriginGuard(localOrigins);
+    const localRequest = Object.create({
+        get: () => "http://localhost:3000",
+    }) as Request;
+    Object.assign(localRequest, { method: "POST", path: "/", headers: {} });
+    assert.equal((await invokeHandler(localGuard, localRequest)).statusCode, 200);
 });
 
 test("refresh tokens are verified, rotated, and rejected on reuse or after revocation", async () => {

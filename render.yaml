@@ -58,10 +58,6 @@ services:
         value: false
       - key: MAILHUB_CAMPAIGN_WORKER_CONCURRENCY
         value: 4
-      - key: MAILHUB_CAMPAIGN_BATCH_SIZE
-        value: 50
-      - key: MAILHUB_CAMPAIGN_MAX_RETRIES
-        value: 3
       - key: MAILHUB_CAMPAIGN_RATE_PER_MINUTE
         value: 60
       - key: MAILHUB_UNSUBSCRIBE_TOKEN_KEY

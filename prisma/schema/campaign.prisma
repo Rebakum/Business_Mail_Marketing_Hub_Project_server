@@ -20,6 +20,7 @@ model Campaign {
     recipients      CampaignRecipient[]
     selectedLists   CampaignListSelection[]
     outbox          CampaignOutbox[]
+    deliveryAttempts CampaignDeliveryAttempt[]
 
     @@index([organizationId])
     @@index([organizationId, status, scheduledAt])

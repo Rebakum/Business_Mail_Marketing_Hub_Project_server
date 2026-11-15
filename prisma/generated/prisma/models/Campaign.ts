@@ -294,6 +294,7 @@ export type CampaignWhereInput = {
   recipients?: Prisma.CampaignRecipientListRelationFilter
   selectedLists?: Prisma.CampaignListSelectionListRelationFilter
   outbox?: Prisma.CampaignOutboxListRelationFilter
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptListRelationFilter
 }
 
 export type CampaignOrderByWithRelationInput = {
@@ -317,6 +318,7 @@ export type CampaignOrderByWithRelationInput = {
   recipients?: Prisma.CampaignRecipientOrderByRelationAggregateInput
   selectedLists?: Prisma.CampaignListSelectionOrderByRelationAggregateInput
   outbox?: Prisma.CampaignOutboxOrderByRelationAggregateInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptOrderByRelationAggregateInput
 }
 
 export type CampaignWhereUniqueInput = Prisma.AtLeast<{
@@ -343,6 +345,7 @@ export type CampaignWhereUniqueInput = Prisma.AtLeast<{
   recipients?: Prisma.CampaignRecipientListRelationFilter
   selectedLists?: Prisma.CampaignListSelectionListRelationFilter
   outbox?: Prisma.CampaignOutboxListRelationFilter
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptListRelationFilter
 }, "id">
 
 export type CampaignOrderByWithAggregationInput = {
@@ -405,6 +408,7 @@ export type CampaignCreateInput = {
   recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
   selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
   outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUncheckedCreateInput = {
@@ -425,6 +429,7 @@ export type CampaignUncheckedCreateInput = {
   recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
   selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
   outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUpdateInput = {
@@ -445,6 +450,7 @@ export type CampaignUpdateInput = {
   recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
   selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
   outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateInput = {
@@ -465,6 +471,7 @@ export type CampaignUncheckedUpdateInput = {
   recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
   selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
   outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignCreateManyInput = {
@@ -599,6 +606,20 @@ export type NullableIntFieldUpdateOperationsInput = {
   decrement?: number
   multiply?: number
   divide?: number
+}
+
+export type CampaignCreateNestedOneWithoutDeliveryAttemptsInput = {
+  create?: Prisma.XOR<Prisma.CampaignCreateWithoutDeliveryAttemptsInput, Prisma.CampaignUncheckedCreateWithoutDeliveryAttemptsInput>
+  connectOrCreate?: Prisma.CampaignCreateOrConnectWithoutDeliveryAttemptsInput
+  connect?: Prisma.CampaignWhereUniqueInput
+}
+
+export type CampaignUpdateOneRequiredWithoutDeliveryAttemptsNestedInput = {
+  create?: Prisma.XOR<Prisma.CampaignCreateWithoutDeliveryAttemptsInput, Prisma.CampaignUncheckedCreateWithoutDeliveryAttemptsInput>
+  connectOrCreate?: Prisma.CampaignCreateOrConnectWithoutDeliveryAttemptsInput
+  upsert?: Prisma.CampaignUpsertWithoutDeliveryAttemptsInput
+  connect?: Prisma.CampaignWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.CampaignUpdateToOneWithWhereWithoutDeliveryAttemptsInput, Prisma.CampaignUpdateWithoutDeliveryAttemptsInput>, Prisma.CampaignUncheckedUpdateWithoutDeliveryAttemptsInput>
 }
 
 export type CampaignCreateNestedOneWithoutOutboxInput = {
@@ -769,6 +790,102 @@ export type CampaignUncheckedUpdateManyWithoutOrganizationNestedInput = {
   deleteMany?: Prisma.CampaignScalarWhereInput | Prisma.CampaignScalarWhereInput[]
 }
 
+export type CampaignCreateWithoutDeliveryAttemptsInput = {
+  id?: string
+  createdById: string
+  name: string
+  subjectLine?: string | null
+  status?: $Enums.CampaignStatus
+  scheduledAt?: Date | string | null
+  startedAt?: Date | string | null
+  completedAt?: Date | string | null
+  skippedCount?: number | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  organization: Prisma.OrganizationCreateNestedOneWithoutCampaignsInput
+  emailTemplate?: Prisma.EmailTemplateCreateNestedOneWithoutCampaignsInput
+  mailbox?: Prisma.MailboxCreateNestedOneWithoutCampaignsInput
+  recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
+  selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
+}
+
+export type CampaignUncheckedCreateWithoutDeliveryAttemptsInput = {
+  id?: string
+  organizationId: string
+  createdById: string
+  name: string
+  subjectLine?: string | null
+  status?: $Enums.CampaignStatus
+  scheduledAt?: Date | string | null
+  startedAt?: Date | string | null
+  completedAt?: Date | string | null
+  skippedCount?: number | null
+  mailboxId?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  emailTemplateId?: string | null
+  recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
+  selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
+  outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
+}
+
+export type CampaignCreateOrConnectWithoutDeliveryAttemptsInput = {
+  where: Prisma.CampaignWhereUniqueInput
+  create: Prisma.XOR<Prisma.CampaignCreateWithoutDeliveryAttemptsInput, Prisma.CampaignUncheckedCreateWithoutDeliveryAttemptsInput>
+}
+
+export type CampaignUpsertWithoutDeliveryAttemptsInput = {
+  update: Prisma.XOR<Prisma.CampaignUpdateWithoutDeliveryAttemptsInput, Prisma.CampaignUncheckedUpdateWithoutDeliveryAttemptsInput>
+  create: Prisma.XOR<Prisma.CampaignCreateWithoutDeliveryAttemptsInput, Prisma.CampaignUncheckedCreateWithoutDeliveryAttemptsInput>
+  where?: Prisma.CampaignWhereInput
+}
+
+export type CampaignUpdateToOneWithWhereWithoutDeliveryAttemptsInput = {
+  where?: Prisma.CampaignWhereInput
+  data: Prisma.XOR<Prisma.CampaignUpdateWithoutDeliveryAttemptsInput, Prisma.CampaignUncheckedUpdateWithoutDeliveryAttemptsInput>
+}
+
+export type CampaignUpdateWithoutDeliveryAttemptsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  createdById?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  subjectLine?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumCampaignStatusFieldUpdateOperationsInput | $Enums.CampaignStatus
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  skippedCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  organization?: Prisma.OrganizationUpdateOneRequiredWithoutCampaignsNestedInput
+  emailTemplate?: Prisma.EmailTemplateUpdateOneWithoutCampaignsNestedInput
+  mailbox?: Prisma.MailboxUpdateOneWithoutCampaignsNestedInput
+  recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
+}
+
+export type CampaignUncheckedUpdateWithoutDeliveryAttemptsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  createdById?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  subjectLine?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumCampaignStatusFieldUpdateOperationsInput | $Enums.CampaignStatus
+  scheduledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  startedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  skippedCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  mailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
+  selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
+  outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
+}
+
 export type CampaignCreateWithoutOutboxInput = {
   id?: string
   createdById: string
@@ -786,6 +903,7 @@ export type CampaignCreateWithoutOutboxInput = {
   mailbox?: Prisma.MailboxCreateNestedOneWithoutCampaignsInput
   recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
   selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUncheckedCreateWithoutOutboxInput = {
@@ -805,6 +923,7 @@ export type CampaignUncheckedCreateWithoutOutboxInput = {
   emailTemplateId?: string | null
   recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
   selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignCreateOrConnectWithoutOutboxInput = {
@@ -840,6 +959,7 @@ export type CampaignUpdateWithoutOutboxInput = {
   mailbox?: Prisma.MailboxUpdateOneWithoutCampaignsNestedInput
   recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
   selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateWithoutOutboxInput = {
@@ -859,6 +979,7 @@ export type CampaignUncheckedUpdateWithoutOutboxInput = {
   emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
   selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignCreateWithoutRecipientsInput = {
@@ -878,6 +999,7 @@ export type CampaignCreateWithoutRecipientsInput = {
   mailbox?: Prisma.MailboxCreateNestedOneWithoutCampaignsInput
   selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
   outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUncheckedCreateWithoutRecipientsInput = {
@@ -897,6 +1019,7 @@ export type CampaignUncheckedCreateWithoutRecipientsInput = {
   emailTemplateId?: string | null
   selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
   outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignCreateOrConnectWithoutRecipientsInput = {
@@ -932,6 +1055,7 @@ export type CampaignUpdateWithoutRecipientsInput = {
   mailbox?: Prisma.MailboxUpdateOneWithoutCampaignsNestedInput
   selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
   outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateWithoutRecipientsInput = {
@@ -951,6 +1075,7 @@ export type CampaignUncheckedUpdateWithoutRecipientsInput = {
   emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
   outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignCreateWithoutSelectedListsInput = {
@@ -970,6 +1095,7 @@ export type CampaignCreateWithoutSelectedListsInput = {
   mailbox?: Prisma.MailboxCreateNestedOneWithoutCampaignsInput
   recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
   outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUncheckedCreateWithoutSelectedListsInput = {
@@ -989,6 +1115,7 @@ export type CampaignUncheckedCreateWithoutSelectedListsInput = {
   emailTemplateId?: string | null
   recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
   outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignCreateOrConnectWithoutSelectedListsInput = {
@@ -1024,6 +1151,7 @@ export type CampaignUpdateWithoutSelectedListsInput = {
   mailbox?: Prisma.MailboxUpdateOneWithoutCampaignsNestedInput
   recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
   outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateWithoutSelectedListsInput = {
@@ -1043,6 +1171,7 @@ export type CampaignUncheckedUpdateWithoutSelectedListsInput = {
   emailTemplateId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
   outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignCreateWithoutEmailTemplateInput = {
@@ -1062,6 +1191,7 @@ export type CampaignCreateWithoutEmailTemplateInput = {
   recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
   selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
   outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUncheckedCreateWithoutEmailTemplateInput = {
@@ -1081,6 +1211,7 @@ export type CampaignUncheckedCreateWithoutEmailTemplateInput = {
   recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
   selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
   outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignCreateOrConnectWithoutEmailTemplateInput = {
@@ -1146,6 +1277,7 @@ export type CampaignCreateWithoutMailboxInput = {
   recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
   selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
   outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUncheckedCreateWithoutMailboxInput = {
@@ -1165,6 +1297,7 @@ export type CampaignUncheckedCreateWithoutMailboxInput = {
   recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
   selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
   outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignCreateOrConnectWithoutMailboxInput = {
@@ -1210,6 +1343,7 @@ export type CampaignCreateWithoutOrganizationInput = {
   recipients?: Prisma.CampaignRecipientCreateNestedManyWithoutCampaignInput
   selectedLists?: Prisma.CampaignListSelectionCreateNestedManyWithoutCampaignInput
   outbox?: Prisma.CampaignOutboxCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignUncheckedCreateWithoutOrganizationInput = {
@@ -1229,6 +1363,7 @@ export type CampaignUncheckedCreateWithoutOrganizationInput = {
   recipients?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutCampaignInput
   selectedLists?: Prisma.CampaignListSelectionUncheckedCreateNestedManyWithoutCampaignInput
   outbox?: Prisma.CampaignOutboxUncheckedCreateNestedManyWithoutCampaignInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedCreateNestedManyWithoutCampaignInput
 }
 
 export type CampaignCreateOrConnectWithoutOrganizationInput = {
@@ -1290,6 +1425,7 @@ export type CampaignUpdateWithoutEmailTemplateInput = {
   recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
   selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
   outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateWithoutEmailTemplateInput = {
@@ -1309,6 +1445,7 @@ export type CampaignUncheckedUpdateWithoutEmailTemplateInput = {
   recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
   selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
   outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateManyWithoutEmailTemplateInput = {
@@ -1360,6 +1497,7 @@ export type CampaignUpdateWithoutMailboxInput = {
   recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
   selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
   outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateWithoutMailboxInput = {
@@ -1379,6 +1517,7 @@ export type CampaignUncheckedUpdateWithoutMailboxInput = {
   recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
   selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
   outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateManyWithoutMailboxInput = {
@@ -1430,6 +1569,7 @@ export type CampaignUpdateWithoutOrganizationInput = {
   recipients?: Prisma.CampaignRecipientUpdateManyWithoutCampaignNestedInput
   selectedLists?: Prisma.CampaignListSelectionUpdateManyWithoutCampaignNestedInput
   outbox?: Prisma.CampaignOutboxUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateWithoutOrganizationInput = {
@@ -1449,6 +1589,7 @@ export type CampaignUncheckedUpdateWithoutOrganizationInput = {
   recipients?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutCampaignNestedInput
   selectedLists?: Prisma.CampaignListSelectionUncheckedUpdateManyWithoutCampaignNestedInput
   outbox?: Prisma.CampaignOutboxUncheckedUpdateManyWithoutCampaignNestedInput
+  deliveryAttempts?: Prisma.CampaignDeliveryAttemptUncheckedUpdateManyWithoutCampaignNestedInput
 }
 
 export type CampaignUncheckedUpdateManyWithoutOrganizationInput = {
@@ -1476,12 +1617,14 @@ export type CampaignCountOutputType = {
   recipients: number
   selectedLists: number
   outbox: number
+  deliveryAttempts: number
 }
 
 export type CampaignCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   recipients?: boolean | CampaignCountOutputTypeCountRecipientsArgs
   selectedLists?: boolean | CampaignCountOutputTypeCountSelectedListsArgs
   outbox?: boolean | CampaignCountOutputTypeCountOutboxArgs
+  deliveryAttempts?: boolean | CampaignCountOutputTypeCountDeliveryAttemptsArgs
 }
 
 /**
@@ -1515,6 +1658,13 @@ export type CampaignCountOutputTypeCountOutboxArgs<ExtArgs extends runtime.Types
   where?: Prisma.CampaignOutboxWhereInput
 }
 
+/**
+ * CampaignCountOutputType without action
+ */
+export type CampaignCountOutputTypeCountDeliveryAttemptsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.CampaignDeliveryAttemptWhereInput
+}
+
 
 export type CampaignSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -1537,6 +1687,7 @@ export type CampaignSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs
   recipients?: boolean | Prisma.Campaign$recipientsArgs<ExtArgs>
   selectedLists?: boolean | Prisma.Campaign$selectedListsArgs<ExtArgs>
   outbox?: boolean | Prisma.Campaign$outboxArgs<ExtArgs>
+  deliveryAttempts?: boolean | Prisma.Campaign$deliveryAttemptsArgs<ExtArgs>
   _count?: boolean | Prisma.CampaignCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["campaign"]>
 
@@ -1605,6 +1756,7 @@ export type CampaignInclude<ExtArgs extends runtime.Types.Extensions.InternalArg
   recipients?: boolean | Prisma.Campaign$recipientsArgs<ExtArgs>
   selectedLists?: boolean | Prisma.Campaign$selectedListsArgs<ExtArgs>
   outbox?: boolean | Prisma.Campaign$outboxArgs<ExtArgs>
+  deliveryAttempts?: boolean | Prisma.Campaign$deliveryAttemptsArgs<ExtArgs>
   _count?: boolean | Prisma.CampaignCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type CampaignIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1627,6 +1779,7 @@ export type $CampaignPayload<ExtArgs extends runtime.Types.Extensions.InternalAr
     recipients: Prisma.$CampaignRecipientPayload<ExtArgs>[]
     selectedLists: Prisma.$CampaignListSelectionPayload<ExtArgs>[]
     outbox: Prisma.$CampaignOutboxPayload<ExtArgs>[]
+    deliveryAttempts: Prisma.$CampaignDeliveryAttemptPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -2043,6 +2196,7 @@ export interface Prisma__CampaignClient<T, Null = never, ExtArgs extends runtime
   recipients<T extends Prisma.Campaign$recipientsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Campaign$recipientsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$CampaignRecipientPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   selectedLists<T extends Prisma.Campaign$selectedListsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Campaign$selectedListsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$CampaignListSelectionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   outbox<T extends Prisma.Campaign$outboxArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Campaign$outboxArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$CampaignOutboxPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  deliveryAttempts<T extends Prisma.Campaign$deliveryAttemptsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Campaign$deliveryAttemptsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$CampaignDeliveryAttemptPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -2594,6 +2748,30 @@ export type Campaign$outboxArgs<ExtArgs extends runtime.Types.Extensions.Interna
   take?: number
   skip?: number
   distinct?: Prisma.CampaignOutboxScalarFieldEnum | Prisma.CampaignOutboxScalarFieldEnum[]
+}
+
+/**
+ * Campaign.deliveryAttempts
+ */
+export type Campaign$deliveryAttemptsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the CampaignDeliveryAttempt
+   */
+  select?: Prisma.CampaignDeliveryAttemptSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the CampaignDeliveryAttempt
+   */
+  omit?: Prisma.CampaignDeliveryAttemptOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.CampaignDeliveryAttemptInclude<ExtArgs> | null
+  where?: Prisma.CampaignDeliveryAttemptWhereInput
+  orderBy?: Prisma.CampaignDeliveryAttemptOrderByWithRelationInput | Prisma.CampaignDeliveryAttemptOrderByWithRelationInput[]
+  cursor?: Prisma.CampaignDeliveryAttemptWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.CampaignDeliveryAttemptScalarFieldEnum | Prisma.CampaignDeliveryAttemptScalarFieldEnum[]
 }
 
 /**

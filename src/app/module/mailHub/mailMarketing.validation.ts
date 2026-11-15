@@ -109,6 +109,27 @@ export const campaignListQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
 }).strict();
 
+export const suppressionListQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    cursor: z.string().min(1).max(2048).optional(),
+    search: z.string().trim().max(200).optional(),
+    reason: z.enum(["UNSUBSCRIBE", "BOUNCE", "INVALID", "COMPLAINT", "MANUAL"]).optional(),
+}).strict();
+
+export const suppressionInputSchema = z.object({
+    email,
+    reason: z.enum(["UNSUBSCRIBE", "BOUNCE", "INVALID", "COMPLAINT", "MANUAL"]),
+    source: z.string().trim().min(1).max(120).optional(),
+}).strict();
+
+export const suppressionRemovalSchema = z.object({
+    reOptedIn: z.boolean().optional(),
+    note: z.string().trim().max(500).optional(),
+}).strict().refine(
+    ({ reOptedIn, note }) => !reOptedIn || Boolean(note),
+    { path: ["note"], message: "A note is required to record re-opt-in." },
+);
+
 export const publicUnsubscribeSchema = z.object({
     token: z.string().min(32).max(128).regex(/^[A-Za-z0-9_-]+$/),
 }).strict();

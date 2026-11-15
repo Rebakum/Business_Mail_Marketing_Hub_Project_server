@@ -1,0 +1,18 @@
+model CampaignDeliveryAttempt {
+    id                    String   @id @default(uuid())
+    campaignId            String
+    recipientId           String
+    attemptNumber         Int
+    status                String
+    errorCode             String?
+    providerResponseCode  String?
+    providerMessage       String?  @db.VarChar(200)
+    createdAt             DateTime @default(now())
+
+    campaign  Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+    recipient CampaignRecipient  @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+    @@index([campaignId, createdAt])
+    @@index([recipientId, attemptNumber])
+    @@map("campaign_delivery_attempt")
+}

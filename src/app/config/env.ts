@@ -8,13 +8,11 @@ export type NodeEnvironment = "development" | "test" | "production";
 export interface EnvConfig {
     NODE_ENV: NodeEnvironment;
     PORT: number;
-    LOG_LEVEL?: string;
     DATABASE_URL: string;
     BETTER_AUTH_SECRET: string;
     BETTER_AUTH_URL: string;
     FRONTEND_URL: string;
     CORS_ALLOWED_ORIGINS?: string;
-    CORS_ORIGIN?: string;
     SUPER_ADMIN_EMAIL?: string;
     SUPER_ADMIN_PASSWORD?: string;
     SUPER_ADMIN_NAME?: string;
@@ -35,8 +33,6 @@ export interface EnvConfig {
     MAILHUB_ALLOW_LOCAL_DEV?: boolean;
     MAILHUB_CAMPAIGN_WORKER_ENABLED?: boolean;
     MAILHUB_CAMPAIGN_WORKER_CONCURRENCY?: number;
-    MAILHUB_CAMPAIGN_BATCH_SIZE?: number;
-    MAILHUB_CAMPAIGN_MAX_RETRIES?: number;
     MAILHUB_CAMPAIGN_RATE_PER_MINUTE?: number;
     MAILHUB_UNSUBSCRIBE_TOKEN_KEY?: string;
     MAILHUB_PUBLIC_URL?: string;
@@ -310,13 +306,11 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
     return {
         NODE_ENV: nodeEnvironment,
         PORT: port,
-        LOG_LEVEL: optionalValue(environment, "LOG_LEVEL"),
         DATABASE_URL: databaseUrl,
         BETTER_AUTH_SECRET: requiredValue(environment, "BETTER_AUTH_SECRET"),
         BETTER_AUTH_URL: betterAuthUrl,
         FRONTEND_URL: frontendUrl,
         CORS_ALLOWED_ORIGINS: validateOrigins("CORS_ALLOWED_ORIGINS", corsAllowedOrigins, nodeEnvironment),
-        CORS_ORIGIN: optionalValue(environment, "CORS_ORIGIN"),
         SUPER_ADMIN_EMAIL: optionalValue(environment, "SUPER_ADMIN_EMAIL"),
         SUPER_ADMIN_PASSWORD: optionalValue(environment, "SUPER_ADMIN_PASSWORD"),
         SUPER_ADMIN_NAME: optionalValue(environment, "SUPER_ADMIN_NAME"),
@@ -343,8 +337,6 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         MAILHUB_ALLOW_LOCAL_DEV: allowLocalDev,
         MAILHUB_CAMPAIGN_WORKER_ENABLED: optionalBoolean(environment, "MAILHUB_CAMPAIGN_WORKER_ENABLED"),
         MAILHUB_CAMPAIGN_WORKER_CONCURRENCY: workerConcurrency,
-        MAILHUB_CAMPAIGN_BATCH_SIZE: positiveInteger(environment, "MAILHUB_CAMPAIGN_BATCH_SIZE"),
-        MAILHUB_CAMPAIGN_MAX_RETRIES: positiveInteger(environment, "MAILHUB_CAMPAIGN_MAX_RETRIES"),
         MAILHUB_CAMPAIGN_RATE_PER_MINUTE: campaignRate,
         MAILHUB_UNSUBSCRIBE_TOKEN_KEY: unsubscribeTokenKey,
         MAILHUB_PUBLIC_URL: mailhubPublicUrl,

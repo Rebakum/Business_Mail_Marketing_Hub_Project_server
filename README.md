@@ -8,13 +8,11 @@ The Mail Hub uses the existing server database and authenticated Super Admin ses
 |---|---|---|
 | `NODE_ENV` | Required | `development`, `test`, or `production`. |
 | `PORT` | Required | Positive integer port from 1 through 65535. |
-| `LOG_LEVEL` | Optional | Exposed in centralized config; no active server logger currently consumes it. |
 | `DATABASE_URL` | Required | PostgreSQL connection URL used by Prisma. |
 | `BETTER_AUTH_SECRET` | Required | Better Auth secret; use a different local value from production. |
 | `BETTER_AUTH_URL` | Required | Absolute HTTP(S) Better Auth base URL. |
 | `FRONTEND_URL` | Required | Frontend HTTP(S) origin. |
 | `CORS_ALLOWED_ORIGINS` | Optional in development/test; required in production | Comma-separated exact HTTP(S) origins; production entries must be public HTTPS origins. |
-| `CORS_ORIGIN` | Legacy/unused | Captured for compatibility only; server CORS policy reads `CORS_ALLOWED_ORIGINS`. |
 | `SUPER_ADMIN_NAME` | Optional; explicit seed operation only | Name supplied to the Super Admin seed script. |
 | `SUPER_ADMIN_EMAIL` | Optional; explicit seed operation only | Email supplied to the Super Admin seed script. |
 | `SUPER_ADMIN_PASSWORD` | Optional; explicit seed operation only | Password supplied to the Super Admin seed script. |
@@ -32,16 +30,15 @@ The Mail Hub uses the existing server database and authenticated Super Admin ses
 | `MAILHUB_IMAP_ALLOWED_HOSTS` | Optional | When set, only comma-separated exact hostnames are permitted. When unset, validated public DNS hostnames are permitted. |
 | `MAILHUB_SMTP_ALLOWED_HOSTS` | Optional | When set, only comma-separated exact hostnames are permitted. When unset, validated public DNS hostnames are permitted. |
 | `MAILHUB_CURSOR_SIGNING_KEY` | Optional at startup; required for paginated mailbox reads | At least 32 bytes; signs inbox pagination cursors. |
-| `MAILHUB_CAMPAIGN_WORKER_ENABLED` | Optional; worker remains disabled unless `true` | Strict boolean (`true`/`false`). The worker independently requires `NODE_ENV=production`. |
+| `MAILHUB_ALLOW_LOCAL_DEV` | Optional; local worker opt-in only | Must remain false/unset in production; enables local worker origins only when explicitly true. |
+| `MAILHUB_CAMPAIGN_WORKER_ENABLED` | Optional; worker remains disabled unless `true` | Strict boolean (`true`/`false`). Production requires explicit enablement; local development also requires `MAILHUB_ALLOW_LOCAL_DEV=true`. |
 | `MAILHUB_CAMPAIGN_WORKER_CONCURRENCY` | Optional; runtime default `4` | Positive integer, maximum 20. |
-| `MAILHUB_CAMPAIGN_BATCH_SIZE` | Optional | Positive integer; currently validated but not consumed by the campaign runtime. |
-| `MAILHUB_CAMPAIGN_MAX_RETRIES` | Optional | Positive integer; currently validated but not consumed by the campaign runtime. |
 | `MAILHUB_CAMPAIGN_RATE_PER_MINUTE` | Optional; runtime default `60` | Positive integer, maximum 600. |
 | `MAILHUB_UNSUBSCRIBE_TOKEN_KEY` | Optional at startup; required for campaign unsubscribe token operations | AES-256-GCM key encoded as 64 hexadecimal characters. Preserve it across restarts. |
 | `MAILHUB_PUBLIC_URL` | Optional at startup; required by the campaign worker | Frontend origin for unsubscribe-page links; production worker requires HTTPS. |
 | `MAILHUB_PUBLIC_API_URL` | Optional at startup; required by the campaign worker | API origin for one-click unsubscribe links; production worker requires HTTPS. |
 
-`MAILHUB_REDIS_URL` takes precedence only when non-empty; otherwise the worker uses `REDIS_URL`. Mailbox and unsubscribe encryption keys are separate. The API does not automatically provision a Super Admin. `CORS_ORIGIN` is not a supported server setting; use `CORS_ALLOWED_ORIGINS`.
+`MAILHUB_REDIS_URL` takes precedence only when non-empty; otherwise the worker uses `REDIS_URL`. Mailbox and unsubscribe encryption keys are separate. The API does not automatically provision a Super Admin.
 
 ## Mail Hub email operations
 
@@ -89,7 +86,7 @@ Newly stored mailbox credentials use AES-256-GCM additional authenticated data b
 
 ### Email marketing workflows
 
-The additive migration `20261111150000_add_marketing_workflows` adds contact consent/status, lists, campaign selections, delivery state, suppression records, encrypted unsubscribe-token envelopes, and a durable campaign outbox. The migration `20261112180000_mailhub_campaign_cancellation` adds campaign and recipient cancellation states. Neither migration is applied automatically. Review and apply both through the normal Prisma migration deployment process before enabling the related APIs; do not use `prisma db push`.
+The additive migration `20261111150000_add_marketing_workflows` adds contact consent/status, lists, campaign selections, delivery state, suppression records, encrypted unsubscribe-token envelopes, and a durable campaign outbox. The migration `20261112180000_mailhub_campaign_cancellation` adds campaign and recipient cancellation states. The migration `20261115170000_add_contact_first_last_name` adds contact first/last names. `20261115220000_add_audit_and_delivery_attempts` adds the audit log and per-recipient delivery-attempt history; `20261116090000_suppression_review_notes` adds the invalid-address reason and re-opt-in audit note field. These migrations are not applied automatically. Review and apply them through the normal Prisma migration deployment process before enabling the related APIs; do not use `prisma db push`.
 
 Compose drafts remain stored in the application database for this MVP; drafts created in webmail do not appear in Mail Hub.
 
@@ -109,11 +106,11 @@ Marketing APIs are under `/api/v1/mail-hub/organizations/:organizationId` and re
 
 CSV import validates headers and rows, reports invalid row numbers, and imports valid rows while skipping duplicates. It accepts `email` plus optional `name`/`first_name`, `company`, `job_title`, `marketing_consent`, and `consent_source` columns. Consent is never inferred from an address; only explicit true/yes/1 consent values enable marketing delivery.
 
-Campaign delivery is not started by the API process. Run `npm run start:campaign-worker` as a separate production process only after configuring Redis, `MAILHUB_CAMPAIGN_WORKER_ENABLED=true`, the HTTPS public frontend/API origins, and a dedicated 32-byte `MAILHUB_UNSUBSCRIBE_TOKEN_KEY`. The worker defaults to four concurrent deliveries and at most 60 per minute. Configure the key as a secret and preserve it across restarts; it encrypts recoverable one-click tokens using AES-256-GCM with organization/contact/recipient AAD, while token hashes are used for lookup. Losing or rotating the key without a token migration invalidates existing pending unsubscribe links.
+Campaign delivery is not started by the API process. Run `npm run start:campaign-worker` as a separate process only after configuring Redis, `MAILHUB_CAMPAIGN_WORKER_ENABLED=true`, the public frontend/API origins, and a dedicated 32-byte `MAILHUB_UNSUBSCRIBE_TOKEN_KEY`. Production origins must use HTTPS; local development additionally requires `MAILHUB_ALLOW_LOCAL_DEV=true`. The worker defaults to four concurrent deliveries and at most 60 per minute. Configure the key as a secret and preserve it across restarts; it encrypts recoverable one-click tokens using AES-256-GCM with organization/contact/recipient AAD, while token hashes are used for lookup. Losing or rotating the key without a token migration invalidates existing pending unsubscribe links.
 
 #### Starting the API and worker in separate terminals
 
-From the `server` directory, start the Express API in one terminal with `npm start`. Start the campaign worker in a second terminal with `npm run start:campaign-worker`. The worker intentionally refuses to start unless `NODE_ENV=production` and `MAILHUB_CAMPAIGN_WORKER_ENABLED=true`; it also requires reachable Redis, the unsubscribe key, and both public HTTPS origins. Before starting it against a database with existing campaign data, review pending outbox work because the worker may deliver queued campaigns. Do not start a second worker for the same queue.
+From the `server` directory, start the Express API in one terminal with `npm start`. Start the campaign worker in a second terminal with `npm run start:campaign-worker`. Production requires `NODE_ENV=production` and `MAILHUB_CAMPAIGN_WORKER_ENABLED=true`; local development requires both `MAILHUB_ALLOW_LOCAL_DEV=true` and `MAILHUB_CAMPAIGN_WORKER_ENABLED=true`. It also requires reachable Redis, the unsubscribe key, and valid public origins for its environment. Before starting it against a database with existing campaign data, review pending outbox work because the worker may deliver queued campaigns. Do not start a second worker for the same queue.
 
 The worker rechecks consent and suppression immediately before sending, uses deterministic outbox job IDs, and retries transient failures. SMTP cannot provide strict exactly-once delivery after a process crash between provider acceptance and database update, so delivery is at-least-once. Queueing a campaign is an explicit user action; no campaign is sent by tests or by default in development. Per-process API limits are 120 requests/minute for authenticated Mail Hub calls and 30 requests/minute for public unsubscribe requests; deploy a shared rate-limit store if horizontally scaling the API.
 
@@ -135,17 +132,17 @@ From the repository root, copy `server\.env.example` to `server\.env` once if ne
 ```powershell
 if (-not (Test-Path .\server\.env)) { Copy-Item .\server\.env.example .\server\.env }
 Set-Location .\server
-npx prisma migrate deploy
-npm run build
+npx prisma migrate dev --schema prisma\schema
+npx prisma generate --schema prisma\schema
 ```
 
 Run the API in its own terminal with `npm run dev` from `server` (the `predev` script also runs the Super Admin seed script, so provide its seed values when needed). Start the client in another terminal with `Set-Location .\client; $env:NEXT_PUBLIC_API_URL = "http://localhost:5000"; npm run dev`.
 
-The campaign worker has a production-only guard and is intentionally not runnable with the example's `NODE_ENV=development`; it also requires `MAILHUB_CAMPAIGN_WORKER_ENABLED=true`, Redis, a dedicated unsubscribe key, and HTTPS frontend/API origins. Do not start it against a local development database. In a separately configured production environment, run `npm run start:campaign-worker` from `server` as its own process after the API is ready.
+The worker requires `MAILHUB_CAMPAIGN_WORKER_ENABLED=true`, Redis, an unsubscribe key, and public frontend/API origins. In local development, explicitly enable both `MAILHUB_ALLOW_LOCAL_DEV=true` and `MAILHUB_CAMPAIGN_WORKER_ENABLED=true`; then run `npm run start:campaign-worker` from `server` as a separate process. Production requires HTTPS origins and rejects the local-development flag.
 
 ### Local campaign worker opt-in
 
-The campaign worker remains disabled in development by default; without this opt-in, the production-only startup guard remains unchanged. To test it locally, explicitly set both `MAILHUB_ALLOW_LOCAL_DEV=true` and `MAILHUB_CAMPAIGN_WORKER_ENABLED=true` in the server environment, and set `MAILHUB_PUBLIC_URL` and `MAILHUB_PUBLIC_API_URL` to `http://localhost` or `http://127.0.0.1` origins. Redis and the existing unsubscribe encryption key are still required. This flag does not relax mailbox IMAP/SMTP host allowlists, encryption requirements, or authorization. **Never enable `MAILHUB_ALLOW_LOCAL_DEV` in production; server and worker startup reject it.**
+The campaign worker remains disabled in development by default. To test it locally, explicitly set both `MAILHUB_ALLOW_LOCAL_DEV=true` and `MAILHUB_CAMPAIGN_WORKER_ENABLED=true` in the server environment, and set `MAILHUB_PUBLIC_URL` and `MAILHUB_PUBLIC_API_URL` to `http://localhost` or `http://127.0.0.1` origins. Redis and the unsubscribe encryption key are still required. This flag does not relax mailbox IMAP/SMTP host allowlists, encryption requirements, or authorization. **Never enable `MAILHUB_ALLOW_LOCAL_DEV` in production; server and worker startup reject it.**
 
 ### Organization Mail Hub settings
 
@@ -158,10 +155,19 @@ The additive migration `20261114180000_add_mailhub_settings` creates per-organiz
 - [ ] Optionally set `MAILHUB_IMAP_ALLOWED_HOSTS` and `MAILHUB_SMTP_ALLOWED_HOSTS` to exact hostnames for strict mode (comma-separated, no wildcard, port, or scheme); leave unset for dynamic public-host validation. Set `MAILHUB_CURSOR_SIGNING_KEY` to at least 32 bytes and `MAILHUB_UNSUBSCRIBE_TOKEN_KEY` to a separate protected 64-hex-character key.
 - [ ] Set `MAILHUB_IMAP_CONNECTION_TIMEOUT` and `MAILHUB_SMTP_CONNECTION_TIMEOUT` to 1000–120000 ms if overriding the 30000 ms defaults.
 - [ ] In the separate campaign worker service, set `MAILHUB_CAMPAIGN_WORKER_ENABLED=true`, `MAILHUB_ALLOW_LOCAL_DEV=false`, `REDIS_URL` or `MAILHUB_REDIS_URL`, `MAILHUB_UNSUBSCRIBE_TOKEN_KEY`, and HTTPS origin-only `MAILHUB_PUBLIC_URL` and `MAILHUB_PUBLIC_API_URL`. Configure `MAILHUB_CAMPAIGN_WORKER_CONCURRENCY` (1–20) and `MAILHUB_CAMPAIGN_RATE_PER_MINUTE` (1–600) as needed. The worker refuses missing/invalid policy, key, public URL, limits, or Redis readiness and prints only allowlisted safe startup errors; Redis must be reachable.
-- [ ] `MAILHUB_CAMPAIGN_BATCH_SIZE` and `MAILHUB_CAMPAIGN_MAX_RETRIES` are parsed for compatibility but are not consumed by the campaign runtime. Per-organization settings and the worker's fixed bounded batch/retry behavior remain authoritative.
 - [ ] Keep `BETTER_AUTH_SECRET`, JWT signing keys, mailbox encryption keys, unsubscribe key, Redis credentials, and mailbox credentials in the deployment secret store. Do not copy production secrets into a client-prefixed environment variable.
 - [ ] Production access/refresh and Better Auth cookies are `HttpOnly`, `Secure`, `SameSite=None`, and path `/`; use HTTPS for both client and API. CORS credentials are enabled only for the configured exact trusted origins; ensure the edge proxy preserves HTTPS forwarding and configure `trust proxy` correctly for the deployment topology.
 - [ ] Configure the Render API and campaign worker as separate services. Deploy the API first so its `preDeployCommand` runs `npx prisma migrate deploy`; then deploy/enable the worker against the same database and Redis. The worker is enabled independently and must not run as a second API process.
 - [ ] Review the production audit results for both packages and complete [the Mail Hub smoke checklist](../docs/mailhub-smoke-test.md) before enabling real campaign traffic.
 
 The campaign worker imports the shared production environment loader, so use the same optional strict host policy on the worker service and API when strict mode is desired. The worker sends through the same validated and pinned SMTP service as API sends.
+
+### Origin protection and cookie policy
+
+Cookie-authenticated POST, PUT, PATCH, and DELETE requests require an allowed `Origin` or `Referer`; a missing header is rejected when cookies are present. Supplied foreign origins are rejected. The public unsubscribe POST is exempt from the missing-header rule only when it has no cookies, because its signed token is its sole credential. Development allowlists include `http://localhost:3000` and `http://127.0.0.1:3000`. Production cookies are `HttpOnly; SameSite=None; Secure`; the origin check is necessary because `SameSite=None` permits cross-site cookie transmission.
+
+### Audit and delivery-history retention
+
+Mail Hub audit records and campaign delivery-attempt history are retained without an automatic time-based purge. Organization deletion cascades audit records; campaign and recipient deletion cascade delivery attempts. Apply a reviewed retention job if a shorter legal or organizational retention period is required. Activity-log metadata is restricted to identifiers and counts; re-opt-in notes are stored separately and redact obvious addresses and secrets.
+
+The current endpoint inventory is in [the API reference](../docs/API.md), and the architecture/operations guide is in [the handover](../docs/HANDOVER.md).

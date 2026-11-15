@@ -33,10 +33,14 @@ router.use(authenticate, requireSuperAdmin, mailHubRateLimit);
 
 router.get("/organizations", MailboxController.listOrganizations);
 router.get("/organizations/:organizationId/settings", MailMarketingController.getSettings);
+router.get("/organizations/:organizationId/audit-logs", MailMarketingController.listAuditLogs);
 router.put("/organizations/:organizationId/settings", MailMarketingController.putSettings);
 router.get("/organizations/:organizationId/dashboard", MailMarketingController.getDashboard);
 router.get("/organizations/:organizationId/contacts", MailMarketingController.listContacts);
 router.get("/organizations/:organizationId/contacts/export", MailMarketingController.exportContacts);
+router.get("/organizations/:organizationId/suppressions", MailMarketingController.listSuppressions);
+router.post("/organizations/:organizationId/suppressions", MailMarketingController.addSuppression);
+router.delete("/organizations/:organizationId/suppressions/:suppressionId", MailMarketingController.removeSuppression);
 router.post("/organizations/:organizationId/contacts", MailMarketingController.createContact);
 router.post("/organizations/:organizationId/contacts/import", MailMarketingController.importContacts);
 router.patch("/organizations/:organizationId/contacts/:contactId", MailMarketingController.updateContact);
@@ -68,6 +72,8 @@ router.post(
     MailMarketingController.sendCampaignTestEmail,
 );
 router.post("/organizations/:organizationId/campaigns/:campaignId/cancel", MailMarketingController.cancelCampaign);
+router.post("/organizations/:organizationId/campaigns/:campaignId/pause", MailMarketingController.pauseCampaign);
+router.post("/organizations/:organizationId/campaigns/:campaignId/resume", MailMarketingController.resumeCampaign);
 router.get("/organizations/:organizationId/campaigns/:campaignId", MailMarketingController.getCampaign);
 router.patch("/organizations/:organizationId/campaigns/:campaignId", MailMarketingController.updateCampaign);
 

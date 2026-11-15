@@ -19,7 +19,7 @@ model User {
     sessions        Session[]
     accounts        Account[]
     invitationsSent Invitation[]   @relation("InvitedBy")
-    // auditLogs       AuditLog[]
+    auditLogs       AuditLog[]
     notifications   Notification[]
     mailboxesCreated Mailbox[]     @relation("MailboxCreator")
 

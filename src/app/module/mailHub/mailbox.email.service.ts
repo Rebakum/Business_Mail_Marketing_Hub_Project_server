@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import nodemailer, { type SendMailOptions } from "nodemailer";
 import sanitizeHtml from "sanitize-html";
 import status from "http-status";
@@ -179,6 +180,29 @@ function logSentCopyFailure(
 
 function safeError(statusCode: number, message: string, cause?: unknown): AppError {
     return new AppError(statusCode, message, "", cause);
+}
+
+function plainTextFromHtml(html: string): string {
+    return sanitizeHtml(html, {
+        allowedTags: ["br", "p", "div", "li"],
+        allowedAttributes: {},
+    })
+        .replace(/<\s*br\s*\/?>/gi, "\n")
+        .replace(/<\/\s*(p|div|li)\s*>/gi, "\n")
+        .replace(/<[^>]*>/g, " ")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&amp;/gi, "&")
+        .replace(/&lt;/gi, "<")
+        .replace(/&gt;/gi, ">")
+        .replace(/&quot;/gi, "\"")
+        .replace(/&#39;/gi, "'")
+        .replace(/[ \t]+\n/g, "\n")
+        .trim();
+}
+
+function messageIdForMailbox(email: string): string {
+    const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+    return `<${randomBytes(16).toString("hex")}@${domain}>`;
 }
 
 function readTimeout(environment: MailboxEmailEnvironment): number {
@@ -506,30 +530,40 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
                 if (to.length === 0) {
                     throw safeError(status.BAD_REQUEST, "The source message has no valid reply recipient.");
                 }
+                const sourceId = source.messageId && isValidMessageId(source.messageId)
+                    ? source.messageId
+                    : undefined;
+                const sourceReferences = source.references.filter(isValidMessageId).slice(-20);
+                if (sourceId) {
+                    inReplyTo = sourceId;
+                    references = [...new Set([...sourceReferences, sourceId])];
+                } else if (sourceReferences.length) {
+                    references = sourceReferences;
+                }
 
                 if (input.mode === "reply" || input.mode === "reply-all") {
                     subject = input.subject ?? (/^re:\s*/i.test(source.subject) ? source.subject : `Re: ${source.subject}`);
                     const quoted = quoteText(source, input.mode);
                     text = [text, quoted].filter(Boolean).join("\n\n");
                     if (input.html || source.html) {
-                        html = [html, quoteHtml(source)].filter(Boolean).join("<br>");
-                    }
-                    const sourceId = source.messageId && isValidMessageId(source.messageId)
-                        ? source.messageId
-                        : undefined;
-                    const sourceReferences = source.references.filter(isValidMessageId).slice(-20);
-                    if (sourceId) {
-                        inReplyTo = sourceId;
-                        references = [...new Set([...sourceReferences, sourceId])];
-                    } else if (sourceReferences.length) {
-                        references = sourceReferences;
+                        const typedHtml = input.html
+                            ? sanitizeHtml(input.html)
+                            : input.text
+                                ? `<p>${escapeHtml(input.text).replace(/\r?\n/g, "<br>")}</p>`
+                                : "";
+                        html = [typedHtml, quoteHtml(source)].filter(Boolean).join("<br>");
                     }
                 } else {
                     subject = input.subject ?? (/^fwd:\s*/i.test(source.subject) ? source.subject : `Fwd: ${source.subject}`);
                     const forwarded = quoteText(source, "forward");
                     text = [text, forwarded].filter(Boolean).join("\n\n");
                     if (input.html || source.html) {
-                        html = [html, quoteHtml(source)].filter(Boolean).join("<br>");
+                        const typedHtml = input.html
+                            ? sanitizeHtml(input.html)
+                            : input.text
+                                ? `<p>${escapeHtml(input.text).replace(/\r?\n/g, "<br>")}</p>`
+                                : "";
+                        html = [typedHtml, quoteHtml(source)].filter(Boolean).join("<br>");
                     }
 
                     if (outgoingAttachments.length + source.attachments.length > MAX_ATTACHMENT_COUNT) {
@@ -573,14 +607,35 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
 
             const attachments = validateOutgoingAttachments(outgoingAttachments);
             if (!to.length) throw safeError(status.BAD_REQUEST, "At least one recipient is required.");
+            let safeHtml = html ? sanitizeHtml(html) : "";
+            if (!safeHtml && text) {
+                safeHtml = `<pre>${escapeHtml(text)}</pre>`;
+            }
+            if (!text && safeHtml) {
+                text = plainTextFromHtml(safeHtml);
+            }
+            if (input.marketingUnsubscribeUrl) {
+                const senderLine = `This email was sent by ${mailbox.email}.`;
+                text = [text, senderLine].filter(Boolean).join("\n\n");
+                safeHtml = `${safeHtml}<p>${escapeHtml(senderLine)}</p>`;
+            }
+            if (!safeHtml) safeHtml = "<p></p>";
+            if (!text) text = plainTextFromHtml(safeHtml) || " ";
+            const senderDomain = mailbox.email.slice(mailbox.email.lastIndexOf("@") + 1).toLowerCase();
+            if (!senderDomain) {
+                throw safeError(status.SERVICE_UNAVAILABLE, "Mailbox sender address is unavailable.");
+            }
             const mail: SendMailOptions = {
                 from: mailbox.email,
                 to,
                 ...(cc.length ? { cc } : {}),
                 ...(bcc.length ? { bcc } : {}),
                 subject: sanitizeSubject(subject),
-                ...(text ? { text } : {}),
-                ...(html ? { html: sanitizeHtml(html) } : {}),
+                text,
+                html: safeHtml,
+                messageId: messageIdForMailbox(mailbox.email),
+                date: new Date(),
+                xMailer: false,
                 ...(inReplyTo ? { inReplyTo } : {}),
                 ...(references?.length ? { references } : {}),
                 ...(input.marketingUnsubscribeUrl ? {

@@ -88,9 +88,18 @@ test("public recipient projection includes no tokens, credentials, or raw provid
         sentAt: new Date("2026-11-14T00:00:00.000Z"),
         providerMessageId: "accepted-message-id",
         contact: { email: "person@example.invalid" },
+        deliveryAttempts: [{
+            attemptNumber: 2,
+            status: "FAILED",
+            errorCode: "DELIVERY_FAILED",
+            providerResponseCode: null,
+            providerMessage: "Delivery attempt failed.",
+            createdAt: new Date("2026-11-14T00:00:00.000Z"),
+        }],
     });
     assert.deepEqual(Object.keys(result).sort(), [
         "attemptCount",
+        "deliveryAttempts",
         "email",
         "id",
         "lastErrorCode",
@@ -99,6 +108,14 @@ test("public recipient projection includes no tokens, credentials, or raw provid
         "status",
     ]);
     assert.equal(result.status, "submitted");
+    assert.deepEqual(result.deliveryAttempts, [{
+        attemptNumber: 2,
+        status: "FAILED",
+        errorCode: "DELIVERY_FAILED",
+        providerResponseCode: null,
+        providerMessage: "Delivery attempt failed.",
+        createdAt: "2026-11-14T00:00:00.000Z",
+    }]);
 });
 
 interface FakeRecipient {

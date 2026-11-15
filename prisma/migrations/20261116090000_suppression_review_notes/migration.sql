@@ -1,0 +1,3 @@
+ALTER TYPE "SuppressionReason" ADD VALUE 'INVALID';
+
+ALTER TABLE "audit_log" ADD COLUMN "note" VARCHAR(500);

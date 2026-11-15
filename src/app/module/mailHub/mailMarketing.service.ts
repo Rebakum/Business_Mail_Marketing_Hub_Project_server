@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import { parse as parseCsv } from "csv-parse/sync";
 import sanitizeHtml from "sanitize-html";
 import status from "http-status";
@@ -6,6 +6,7 @@ import { Prisma } from "../../../../prisma/generated/prisma/client";
 import { envVars } from "@/app/config/env";
 import { AppError } from "@/app/errorHelpers/AppError";
 import { prisma } from "@/app/lib/prisma";
+import { recordAudit } from "./auditLog";
 import type {
     CampaignInput,
     CampaignUpdateInput,
@@ -1199,7 +1200,7 @@ export async function cancelCampaign(organizationId: string, campaignId: string)
             where: {
                 id: campaignId,
                 organizationId,
-                status: { in: ["DRAFT", "SCHEDULED", "QUEUED", "RUNNING"] },
+                status: { in: ["DRAFT", "SCHEDULED", "QUEUED", "RUNNING", "PAUSED"] },
             },
             data: { status: "CANCELED", completedAt: new Date() },
         });
@@ -1229,6 +1230,72 @@ export async function cancelCampaign(organizationId: string, campaignId: string)
     }), "Campaign could not be canceled.");
 }
 
+export async function pauseCampaign(organizationId: string, campaignId: string) {
+    return databaseOperation(() => prisma.$transaction(async (transaction) => {
+        const paused = await transaction.campaign.updateMany({
+            where: {
+                id: campaignId,
+                organizationId,
+                status: { in: ["SCHEDULED", "QUEUED", "RUNNING"] },
+            },
+            data: { status: "PAUSED" },
+        });
+        if (paused.count !== 1) {
+            const campaign = await transaction.campaign.findFirst({
+                where: { id: campaignId, organizationId },
+                select: { id: true },
+            });
+            if (!campaign) throw appError(status.NOT_FOUND, "Campaign not found.");
+            throw appError(status.CONFLICT, "Campaign cannot be paused in its current state.");
+        }
+        return transaction.campaign.findFirstOrThrow({
+            where: { id: campaignId, organizationId },
+            select: { id: true, name: true, status: true, scheduledAt: true },
+        });
+    }), "Campaign could not be paused.");
+}
+
+export async function resumeCampaign(organizationId: string, campaignId: string) {
+    const preview = await previewCampaign(organizationId, campaignId);
+    if (preview.eligibleRecipients === 0) {
+        throw appError(status.CONFLICT, "Campaign has no eligible, consented recipients.");
+    }
+    const campaign = await databaseOperation(() => prisma.campaign.findFirst({
+        where: { id: campaignId, organizationId, status: "PAUSED" },
+        select: { id: true, scheduledAt: true },
+    }));
+    if (!campaign) throw appError(status.CONFLICT, "Campaign is not paused.");
+    const scheduledAt = campaign.scheduledAt && campaign.scheduledAt.getTime() > Date.now()
+        ? campaign.scheduledAt
+        : null;
+    return databaseOperation(() => prisma.$transaction(async (transaction) => {
+        const resumed = await transaction.campaign.updateMany({
+            where: { id: campaignId, organizationId, status: "PAUSED" },
+            data: { status: scheduledAt ? "SCHEDULED" : "RUNNING" },
+        });
+        if (resumed.count !== 1) {
+            const campaign = await transaction.campaign.findFirst({
+                where: { id: campaignId, organizationId },
+                select: { id: true },
+            });
+            if (!campaign) throw appError(status.NOT_FOUND, "Campaign not found.");
+            throw appError(status.CONFLICT, "Campaign is not paused.");
+        }
+        await transaction.campaignOutbox.create({
+            data: {
+                campaignId,
+                type: "DISPATCH_CAMPAIGN",
+                idempotencyKey: `campaign:${campaignId}:resume:${randomUUID()}`,
+                availableAt: scheduledAt ?? new Date(),
+            },
+        });
+        return transaction.campaign.findFirstOrThrow({
+            where: { id: campaignId, organizationId },
+            select: { id: true, name: true, status: true, scheduledAt: true },
+        });
+    }), "Campaign could not be resumed.");
+}
+
 export async function publicUnsubscribe(token: string): Promise<{ unsubscribed: true }> {
     const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
     const record = await databaseOperation(() => prisma.unsubscribeToken.findUnique({
@@ -1245,6 +1312,12 @@ export async function publicUnsubscribe(token: string): Promise<{ unsubscribed: 
     if (!record || record.expiresAt.getTime() < Date.now()) {
         throw appError(status.NOT_FOUND, "Unsubscribe link is invalid or expired.");
     }
+    recordAudit({
+        organizationId: record.organizationId,
+        action: "public_unsubscribe.processed",
+        entityType: "contact",
+        entityId: record.contactId,
+    });
     if (record.usedAt) return { unsubscribed: true };
     await databaseOperation(() => prisma.$transaction(async (transaction) => {
         const claimed = await transaction.unsubscribeToken.updateMany({
