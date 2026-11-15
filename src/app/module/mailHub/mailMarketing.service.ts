@@ -316,73 +316,123 @@ interface ParsedContactImport {
     consentSource: string | null;
 }
 
+interface InvalidContactImportRow {
+    row: number;
+    reason: string;
+}
+
+export function contactImportConsentFields(
+    marketingConsent: boolean,
+    consentSource: string | null,
+    importedAt: Date,
+) {
+    return {
+        marketingConsentAt: marketingConsent ? importedAt : null,
+        consentSource: marketingConsent ? consentSource : null,
+    };
+}
+
 export function parseContactsCsv(csv: string): {
     contacts: ParsedContactImport[];
     duplicates: number;
-    invalidRows: number[];
+    invalidRows: InvalidContactImportRow[];
 } {
-    let rows: Array<Record<string, string>>;
-    let headerIssue: string | null = null;
+    let records: string[][];
+    const recordLines: number[] = [];
     try {
-        rows = parseCsv(csv, {
+        records = parseCsv(csv, {
             bom: true,
-            columns: (sourceHeaders: string[]) => {
-                const aliases: Record<string, string> = {
-                    first_name: "firstname",
-                    last_name: "lastname",
-                    job_title: "jobtitle",
-                    marketing_consent: "marketingconsent",
-                    consent_source: "consentsource",
-                };
-                const allowed = new Set([
-                    "email",
-                    "name",
-                    "firstname",
-                    "lastname",
-                    "company",
-                    "jobtitle",
-                    "marketingconsent",
-                    "consentsource",
-                ]);
-                const headers = sourceHeaders.map((header) => {
-                    const normalized = header.trim().toLowerCase().replace(/[\s-]+/g, "_");
-                    return aliases[normalized] ?? normalized;
-                });
-                if (!headers.includes("email")) {
-                    headerIssue = "CSV must include an email column.";
-                    throw new Error("Invalid CSV headers.");
-                }
-                if (headers.some((header) => !allowed.has(header))) {
-                    headerIssue = "CSV contains an unsupported column.";
-                    throw new Error("Invalid CSV headers.");
-                }
-                if (new Set(headers).size !== headers.length) {
-                    headerIssue = "CSV contains duplicate columns.";
-                    throw new Error("Invalid CSV headers.");
-                }
-                return headers;
-            },
             skip_empty_lines: true,
             trim: true,
             max_record_size: 16 * 1024,
-        }) as Array<Record<string, string>>;
+            relax_column_count: true,
+            on_record: (record, info) => {
+                const internalLineBreaks = record.reduce(
+                    (total, field) => total + (field.match(/\r\n|\r|\n/g) ?? []).length,
+                    0,
+                );
+                recordLines.push(Math.max(1, info.lines - internalLineBreaks));
+                return record;
+            },
+        });
     } catch {
-        throw appError(status.BAD_REQUEST, headerIssue ?? "CSV could not be parsed.");
+        throw appError(status.BAD_REQUEST, "CSV could not be parsed. Check its quoting and delimiters.");
     }
-    if (rows.length === 0 || rows.length > 10_000) {
+    if (records.length === 0 || records.length > 10_001) {
         throw appError(status.BAD_REQUEST, "CSV must contain between 1 and 10,000 contact rows.");
     }
+
+    const aliases: Record<string, string> = {
+        first_name: "firstname",
+        last_name: "lastname",
+        job_title: "jobtitle",
+        marketing_consent: "marketingconsent",
+        consent_source: "consentsource",
+        created_at: "createdat",
+    };
+    const supportedHeaders = new Set([
+        "email", "name", "firstname", "lastname", "company", "jobtitle",
+        "marketingconsent", "consentsource", "status", "createdat",
+    ]);
+    const normalizeHeader = (header: string) => {
+        const normalized = header.trim().replace(/^\uFEFF/, "").toLowerCase().replace(/[\s-]+/g, "_");
+        return aliases[normalized] ?? normalized;
+    };
+    const firstRecord = records[0];
+    const candidateHeaders = firstRecord.map(normalizeHeader);
+    const headerLike = candidateHeaders.some((header) => supportedHeaders.has(header));
+    const hasHeader = candidateHeaders.includes("email");
+    if (headerLike && !hasHeader) {
+        throw appError(status.BAD_REQUEST, "CSV must include an email column.");
+    }
+
+    const headers = hasHeader
+        ? candidateHeaders
+        : ["email", "firstname", "lastname", "company", "jobtitle", "marketingconsent", "consentsource"];
+    if (hasHeader && candidateHeaders.some((header) => !supportedHeaders.has(header))) {
+        throw appError(status.BAD_REQUEST, "CSV contains an unsupported column.");
+    }
+    if (hasHeader && new Set(headers).size !== headers.length) {
+        throw appError(status.BAD_REQUEST, "CSV contains duplicate columns.");
+    }
+    const dataRecords = hasHeader ? records.slice(1) : records;
+    if (dataRecords.length === 0 || dataRecords.length > 10_000) {
+        throw appError(status.BAD_REQUEST, "CSV must contain between 1 and 10,000 contact rows.");
+    }
+
     const seen = new Set<string>();
     let duplicates = 0;
     const contacts: ParsedContactImport[] = [];
-    const invalidRows: number[] = [];
-    rows.forEach((row, index) => {
-        const address = row.email?.trim().toLowerCase() ?? "";
-        const normalizedConsent = row.marketingconsent?.trim().toLowerCase() ?? "";
+    const invalidRows: InvalidContactImportRow[] = [];
+    dataRecords.forEach((record, index) => {
+        const rowNumber = recordLines[index + (hasHeader ? 1 : 0)] ?? index + (hasHeader ? 2 : 1);
+        const values = Object.fromEntries(headers.map((header, index) => [header, record[index] ?? ""]));
+        const addInvalid = (reason: string) => invalidRows.push({ row: rowNumber, reason });
+        const unexpectedColumns = record.length > headers.length;
+        if (unexpectedColumns) {
+            addInvalid(`Expected at most ${headers.length} columns, but found ${record.length}.`);
+            return;
+        }
+
+        const address = values.email?.trim().toLowerCase() ?? "";
+        const normalizedConsent = values.marketingconsent?.trim().toLowerCase() ?? "";
         const hasConsent = ["true", "yes", "1"].includes(normalizedConsent);
         const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) && address.length <= 320;
-        if (!validEmail || (normalizedConsent && !["true", "yes", "1", "false", "no", "0"].includes(normalizedConsent))) {
-            invalidRows.push(index + 2);
+        const reason = !address
+            ? "Email address is required."
+            : !validEmail
+                ? "Email address is invalid."
+                : normalizedConsent && !["true", "yes", "1", "false", "no", "0"].includes(normalizedConsent)
+                    ? "Marketing consent must be true/yes/1 or false/no/0."
+                    : hasConsent && !values.consentsource?.trim()
+                        ? "A consent source is required when marketing consent is given."
+                        : ["name", "firstname", "lastname", "company", "jobtitle"].some((key) => (values[key] ?? "").length > 160)
+                            ? "Name, company, and job title fields must be 160 characters or fewer."
+                            : (values.consentsource ?? "").length > 120
+                                ? "Consent source must be 120 characters or fewer."
+                                : null;
+        if (reason) {
+            addInvalid(reason);
             return;
         }
         if (seen.has(address)) {
@@ -390,19 +440,19 @@ export function parseContactsCsv(csv: string): {
             return;
         }
         seen.add(address);
-        const legacyName = row.name?.slice(0, 160) || null;
+        const legacyName = values.name?.trim() || null;
         const splitName = splitContactName(legacyName);
-        const firstName = (row.firstname?.slice(0, 160) || splitName.firstName);
-        const lastName = (row.lastname?.slice(0, 160) || splitName.lastName);
+        const firstName = values.firstname?.trim() || splitName.firstName;
+        const lastName = values.lastname?.trim() || splitName.lastName;
         contacts.push({
             email: address,
             name: legacyName ?? ([firstName, lastName].filter(Boolean).join(" ") || null),
             firstName,
             lastName,
-            company: row.company?.slice(0, 160) || null,
-            jobTitle: row.jobtitle?.slice(0, 160) || null,
+            company: values.company?.trim() || null,
+            jobTitle: values.jobtitle?.trim() || null,
             marketingConsent: hasConsent,
-            consentSource: hasConsent ? row.consentsource?.trim() || "csv-import" : null,
+            consentSource: hasConsent ? values.consentsource.trim() : null,
         });
     });
     return { contacts, duplicates, invalidRows };
@@ -427,8 +477,7 @@ export async function importContacts(organizationId: string, csv: string) {
             jobTitle: contact.jobTitle,
             source: "csv-import",
             status: suppressedAddresses.has(contact.email) ? "SUPPRESSED" : "ACTIVE",
-            marketingConsentAt: contact.marketingConsent ? importedAt : null,
-            consentSource: contact.consentSource,
+            ...contactImportConsentFields(contact.marketingConsent, contact.consentSource, importedAt),
         })),
         skipDuplicates: true,
     }));

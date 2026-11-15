@@ -6,6 +6,7 @@ import {
     decryptUnsubscribeToken,
     assertCampaignQueueRequirements,
     campaignOrganizationScope,
+    contactImportConsentFields,
     escapeContactCsvCell,
     generateCampaignPlainText,
     parseContactsCsv,
@@ -89,7 +90,7 @@ test("CSV import validates headers and reports invalid and duplicate rows", () =
     assert.equal(parsed.contacts[0].firstName, "Ada");
     assert.equal(parsed.contacts[0].marketingConsent, true);
     assert.equal(parsed.duplicates, 1);
-    assert.deepEqual(parsed.invalidRows, [4]);
+    assert.deepEqual(parsed.invalidRows, [{ row: 4, reason: "Email address is invalid." }]);
     assert.throws(
         () => parseContactsCsv("name,company\nAda,Example"),
         /CSV must include an email column/,
@@ -111,6 +112,93 @@ test("CSV import supports first and last name columns and legacy name values", (
         [legacy.contacts[0].firstName, legacy.contacts[0].lastName, legacy.contacts[0].name],
         ["Alan", "Turing", "Alan Turing"],
     );
+});
+
+test("CSV import skips BOM headers, accepts export columns, and reports specific physical rows", () => {
+    const parsed = parseContactsCsv([
+        "\uFEFFemail,firstname,lastname,company,jobtitle,marketingconsent,consentsource,status,createdAt",
+        " ADA@EXAMPLE.INVALID , Ada , Lovelace , Example , Engineer , true , signup form , ACTIVE , 2026-01-01",
+        "not-an-email,Lin,Hopper,,,,,,",
+        "ada@example.invalid,Duplicate,Person,,,,,,",
+        "ok@example.invalid,Grace,Hopper,,,,,,",
+        "evidence@example.invalid,Ada,Lovelace,,,true,,ACTIVE,2026-01-01",
+    ].join("\n"));
+
+    assert.equal(parsed.contacts.length, 2);
+    assert.equal(parsed.contacts[0].email, "ada@example.invalid");
+    assert.equal(parsed.contacts[0].consentSource, "signup form");
+    assert.equal(parsed.contacts[0].marketingConsent, true);
+    assert.equal(parsed.contacts[1].email, "ok@example.invalid");
+    assert.equal(parsed.duplicates, 1);
+    assert.deepEqual(parsed.invalidRows, [
+        { row: 3, reason: "Email address is invalid." },
+        { row: 6, reason: "A consent source is required when marketing consent is given." },
+    ]);
+});
+
+test("CSV import accepts headerless canonical rows and keeps valid rows beside invalid ones", () => {
+    const parsed = parseContactsCsv([
+        "ADA@example.invalid,Ada,Lovelace,Analytical Engines,Engineer,false,",
+        "bad-address,Lin,Hopper,,,false,",
+        "grace@example.invalid,Grace,Hopper,Compiler,Engineer,false,",
+    ].join("\n"));
+    assert.deepEqual(parsed.contacts.map(({ email, firstName, lastName, company }) => ({
+        email,
+        firstName,
+        lastName,
+        company,
+    })), [
+        {
+            email: "ada@example.invalid",
+            firstName: "Ada",
+            lastName: "Lovelace",
+            company: "Analytical Engines",
+        },
+        {
+            email: "grace@example.invalid",
+            firstName: "Grace",
+            lastName: "Hopper",
+            company: "Compiler",
+        },
+    ]);
+    assert.deepEqual(parsed.invalidRows, [{ row: 2, reason: "Email address is invalid." }]);
+});
+
+test("CSV import reports the starting physical line after a multiline field", () => {
+    const parsed = parseContactsCsv([
+        "email,name",
+        '"ada@example.invalid","Ada',
+        'Lovelace"',
+        "bad-address,Invalid",
+    ].join("\n"));
+    assert.deepEqual(parsed.invalidRows, [{ row: 4, reason: "Email address is invalid." }]);
+});
+
+test("CSV import consent mapping persists no consent evidence when unchecked", () => {
+    const importedAt = new Date("2026-11-16T00:00:00.000Z");
+    assert.deepEqual(contactImportConsentFields(false, null, importedAt), {
+        marketingConsentAt: null,
+        consentSource: null,
+    });
+    assert.deepEqual(contactImportConsentFields(true, "signup form", importedAt), {
+        marketingConsentAt: importedAt,
+        consentSource: "signup form",
+    });
+});
+
+test("CSV import returns two additions and three specific invalid rows from header CSV", () => {
+    const parsed = parseContactsCsv([
+        "email,firstName,lastName,company,jobTitle,status,marketingConsent,consentSource,createdAt",
+        "first@example.invalid,Ada,Lovelace,Engines,Engineer,ACTIVE,false,,2026-01-01",
+        "second@example.invalid,Grace,Hopper,Compiler,Engineer,ACTIVE,false,,2026-01-01",
+        "invalid-address,Lin,Hopper,,,,false,,",
+        ",Missing,Email,,,,false,,",
+        "third@example.invalid,Alan,Turing,Lab,Mathematician,ACTIVE,maybe,,2026-01-01",
+    ].join("\n"));
+    assert.equal(parsed.contacts.length, 2);
+    assert.equal(parsed.duplicates, 0);
+    assert.equal(parsed.invalidRows.length, 3);
+    assert.deepEqual(parsed.invalidRows.map(({ row }) => row), [4, 5, 6]);
 });
 
 test("contact CSV escaping quotes values and neutralizes formula prefixes", () => {
