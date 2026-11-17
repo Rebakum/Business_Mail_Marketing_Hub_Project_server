@@ -99,7 +99,8 @@ Marketing APIs are under `/api/v1/mail-hub/organizations/:organizationId` and re
 - `/templates` supports email-template CRUD.
 - `/campaigns` supports draft creation/update, preview, history, and explicit queue/schedule actions.
 - `GET /dashboard` returns organization-scoped Mail Hub metrics.
-- Campaign previews render `{{firstName}}`, `{{email}}`, and `{{company}}` using an eligible contact; missing values render as blank. The worker renders each recipient's own values and HTML-escapes them.
+- Campaign previews render `{{firstName}}`, `{{email}}`, and `{{company}}` using an eligible contact; missing values render as blank. Queueing snapshots valid-address, active, consented, unsuppressed contacts from the selected lists in the same transaction that changes campaign state and creates its durable outbox job. A campaign with no eligible recipients remains a draft.
+- `Submitted` means the SMTP provider accepted the message; it does not confirm inbox delivery. Later open/click/reply statuses remain part of the submitted total.
 - `POST /campaigns/:campaignId/cancel` cancels draft, scheduled, queued, or running campaigns and marks unsubmitted recipients canceled. An SMTP submission already in flight may still be accepted.
 - `POST /api/v1/mail-hub/unsubscribe?token=...` is the public idempotent one-click endpoint. The human-facing confirmation page is `/unsubscribe?token=...`.
 - `/dashboard` reports organization-scoped database counts, campaign delivery history, active processing, mailbox connection state, and suppression totals. Dashboard-wide unread totals and external provider daily limits remain explicitly unavailable; inbox/folder counts are retrieved directly from IMAP on demand, without a mailbox sync service.

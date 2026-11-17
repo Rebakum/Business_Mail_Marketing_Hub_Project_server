@@ -1,5 +1,4 @@
 import { DelayedError, Queue, Worker, type Job } from "bullmq";
-import IORedis from "ioredis";
 import status from "http-status";
 import { AppError } from "@/app/errorHelpers/AppError";
 import { envVars } from "@/app/config/env";
@@ -20,8 +19,19 @@ import {
     decryptUnsubscribeToken,
     renderCampaignEmail,
 } from "./mailMarketing.service";
+import { processCampaignOutbox } from "./campaignWorkerProcessing";
+import { isValidCampaignEmail } from "./campaignSnapshot";
+import {
+    createCampaignEmailProvider,
+    type CampaignEmailProvider,
+} from "./campaignEmailProvider";
+import {
+    CAMPAIGN_QUEUE_NAME,
+    createCampaignQueueConnection,
+    reportRedisUnavailable,
+} from "./campaignQueue";
 
-const QUEUE_NAME = "mailhub-marketing";
+const QUEUE_NAME = CAMPAIGN_QUEUE_NAME;
 const OUTBOX_BATCH_SIZE = 50;
 const CONTACT_BATCH_SIZE = 500;
 const ACTIVE_RECIPIENT_STATUSES = ["PENDING", "QUEUED", "PROCESSING", "RETRYING"] as const;
@@ -35,20 +45,6 @@ function safeErrorType(error: unknown): string {
     if (!(error instanceof Error)) return "UnknownError";
     const type = error.constructor.name;
     return /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(type) ? type : "Error";
-}
-
-function redisConnection() {
-    const url = envVars.MAILHUB_REDIS_URL ?? envVars.REDIS_URL;
-    if (!url) throw new AppError(status.SERVICE_UNAVAILABLE, "Campaign queue is not configured.");
-    try {
-        return new IORedis(url, {
-            maxRetriesPerRequest: null,
-            enableReadyCheck: false,
-            connectTimeout: 10_000,
-        });
-    } catch {
-        throw new AppError(status.SERVICE_UNAVAILABLE, "Campaign queue is not configured.");
-    }
 }
 
 function publicOrigin(environmentName: string, label: string): string {
@@ -144,8 +140,6 @@ async function dispatchCampaign(campaignId: string): Promise<void> {
             organizationId: true,
             status: true,
             scheduledAt: true,
-            skippedCount: true,
-            selectedLists: { select: { listId: true } },
         },
     });
     if (!campaign || !["QUEUED", "SCHEDULED", "RUNNING"].includes(campaign.status)) return;
@@ -160,75 +154,6 @@ async function dispatchCampaign(campaignId: string): Promise<void> {
         select: { status: true },
     });
     if (runningCampaign?.status !== "RUNNING") return;
-    const listIds = campaign.selectedLists.map((item) => item.listId);
-    if (campaign.skippedCount === null && listIds.length > 0) {
-        const [targetCount, eligibleCount] = await prisma.$transaction([
-            prisma.contact.count({
-                where: {
-                    organizationId: campaign.organizationId,
-                    status: { not: "ARCHIVED" },
-                    listMemberships: { some: { listId: { in: listIds } } },
-                },
-            }),
-            prisma.contact.count({
-                where: {
-                    organizationId: campaign.organizationId,
-                    status: "ACTIVE",
-                    marketingConsentAt: { not: null },
-                    listMemberships: { some: { listId: { in: listIds } } },
-                    suppressions: { none: { organizationId: campaign.organizationId } },
-                },
-            }),
-        ]);
-        await prisma.campaign.updateMany({
-            where: { id: campaignId, skippedCount: null },
-            data: { skippedCount: Math.max(0, targetCount - eligibleCount) },
-        });
-    } else if (campaign.skippedCount === null) {
-        await prisma.campaign.updateMany({
-            where: { id: campaignId, skippedCount: null },
-            data: { skippedCount: 0 },
-        });
-    }
-    if (listIds.length === 0) {
-        await finishCampaignIfIdle(campaignId);
-        return;
-    }
-
-    let cursor: string | undefined;
-    while (true) {
-        const currentCampaign = await prisma.campaign.findUnique({
-            where: { id: campaignId },
-            select: { status: true },
-        });
-        if (currentCampaign?.status !== "RUNNING") return;
-        const contacts = await prisma.contact.findMany({
-            where: {
-                organizationId: campaign.organizationId,
-                status: "ACTIVE",
-                marketingConsentAt: { not: null },
-                listMemberships: { some: { listId: { in: listIds } } },
-                suppressions: { none: { organizationId: campaign.organizationId } },
-            },
-            orderBy: { id: "asc" },
-            take: CONTACT_BATCH_SIZE,
-            ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-            select: { id: true },
-        });
-        if (contacts.length === 0) break;
-        await prisma.campaignRecipient.createMany({
-            data: contacts.map((contact) => ({
-                campaignId,
-                contactId: contact.id,
-                status: "QUEUED",
-                queuedAt: new Date(),
-            })),
-            skipDuplicates: true,
-        });
-        cursor = contacts[contacts.length - 1].id;
-        if (contacts.length < CONTACT_BATCH_SIZE) break;
-    }
-
     let recipientCursor: string | undefined;
     while (true) {
         const currentCampaign = await prisma.campaign.findUnique({
@@ -299,7 +224,11 @@ async function getOrCreateUnsubscribeToken(
     }
 }
 
-async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promise<void> {
+async function sendRecipient(
+    recipientId: string,
+    job: Job<CampaignJob>,
+    emailProvider: CampaignEmailProvider,
+): Promise<void> {
     const recipient = await prisma.campaignRecipient.findUnique({
         where: { id: recipientId },
         include: { campaign: { include: { emailTemplate: true } }, contact: true },
@@ -354,6 +283,14 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
         await finishCampaignIfIdle(campaign.id);
         return;
     }
+    if (!isValidCampaignEmail(contact.email)) {
+        await prisma.campaignRecipient.update({
+            where: { id: recipientId },
+            data: { status: "UNSUBSCRIBED", lastErrorCode: "INVALID_EMAIL" },
+        });
+        await finishCampaignIfIdle(campaign.id);
+        return;
+    }
     const suppression = await prisma.suppression.findUnique({
         where: { organizationId_email: { organizationId: campaign.organizationId, email: contact.email } },
         select: { id: true },
@@ -393,6 +330,14 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
             await finishCampaignIfIdle(campaign.id);
             return;
         }
+        if (!isValidCampaignEmail(currentContact.email)) {
+            await prisma.campaignRecipient.update({
+                where: { id: recipientId },
+                data: { status: "UNSUBSCRIBED", lastErrorCode: "INVALID_EMAIL" },
+            });
+            await finishCampaignIfIdle(campaign.id);
+            return;
+        }
         const currentSuppression = await prisma.suppression.findUnique({
             where: {
                 organizationId_email: {
@@ -417,18 +362,6 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
         });
         const unsubscribeUrl = unsubscribePageUrl(unsubscribeToken);
         const oneClickUnsubscribeUrl = unsubscribeApiUrl(unsubscribeToken);
-        const variables = {
-            email: currentContact.email,
-            firstName: currentContact.firstName ?? currentContact.name?.trim().split(/\s+/)[0] ?? "",
-            lastName: currentContact.lastName ?? currentContact.name?.trim().split(/\s+/).slice(1).join(" ") ?? "",
-            company: currentContact.company ?? "",
-        };
-        const rendered = renderCampaignEmail(
-            campaign.emailTemplate,
-            campaign.subjectLine,
-            variables,
-            unsubscribeUrl,
-        );
         const submission = await prisma.$transaction(async (transaction) => {
             await transaction.$queryRaw`
                 SELECT pg_advisory_xact_lock(hashtextextended(${campaign.organizationId}, 0))
@@ -445,6 +378,56 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
                     return { state: "canceled" as const };
                 }
                 return { state: "paused" as const };
+            }
+            const deliveryContacts = await transaction.$queryRaw<Array<{
+                id: string;
+                email: string;
+                name: string | null;
+                firstName: string | null;
+                lastName: string | null;
+                company: string | null;
+                status: string;
+                marketingConsentAt: Date | null;
+            }>>`
+                SELECT "id", "email", "name", "firstName", "lastName", "company", "status", "marketingConsentAt"
+                FROM "contact"
+                WHERE "id" = ${contact.id} AND "organizationId" = ${campaign.organizationId}
+                FOR UPDATE
+            `;
+            const deliveryContact = deliveryContacts[0];
+            if (
+                !deliveryContact ||
+                deliveryContact.status !== "ACTIVE" ||
+                !deliveryContact.marketingConsentAt
+            ) {
+                await transaction.campaignRecipient.updateMany({
+                    where: { id: recipientId, status: { in: [...ACTIVE_RECIPIENT_STATUSES] } },
+                    data: { status: "UNSUBSCRIBED", lastErrorCode: "SUPPRESSED" },
+                });
+                return { state: "skipped" as const };
+            }
+            if (!isValidCampaignEmail(deliveryContact.email)) {
+                await transaction.campaignRecipient.updateMany({
+                    where: { id: recipientId, status: { in: [...ACTIVE_RECIPIENT_STATUSES] } },
+                    data: { status: "UNSUBSCRIBED", lastErrorCode: "INVALID_EMAIL" },
+                });
+                return { state: "skipped" as const };
+            }
+            const deliverySuppression = await transaction.suppression.findUnique({
+                where: {
+                    organizationId_email: {
+                        organizationId: campaign.organizationId,
+                        email: deliveryContact.email,
+                    },
+                },
+                select: { id: true },
+            });
+            if (deliverySuppression) {
+                await transaction.campaignRecipient.updateMany({
+                    where: { id: recipientId, status: { in: [...ACTIVE_RECIPIENT_STATUSES] } },
+                    data: { status: "UNSUBSCRIBED", lastErrorCode: "SUPPRESSED" },
+                });
+                return { state: "skipped" as const };
             }
             const claimed = await transaction.campaignRecipient.updateMany({
                 where: {
@@ -527,9 +510,21 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
                 return { state: "deferred" as const, until: throttleUntil, dailyLimitDelayed };
             }
 
-            const result = await MailboxEmailService.send(campaign.organizationId, campaign.mailboxId!, {
+            const deliveryVariables = {
+                email: deliveryContact.email,
+                firstName: deliveryContact.firstName ?? deliveryContact.name?.trim().split(/\s+/)[0] ?? "",
+                lastName: deliveryContact.lastName ?? deliveryContact.name?.trim().split(/\s+/).slice(1).join(" ") ?? "",
+                company: deliveryContact.company ?? "",
+            };
+            const rendered = renderCampaignEmail(
+                campaign.emailTemplate!,
+                campaign.subjectLine,
+                deliveryVariables,
+                unsubscribeUrl,
+            );
+            const result = await emailProvider.send(campaign.organizationId, campaign.mailboxId!, {
                 mode: "new",
-                to: [currentContact.email],
+                to: [deliveryContact.email],
                 cc: [],
                 bcc: [],
                 subject: rendered.subject,
@@ -589,7 +584,7 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
             await delayCampaignJobUntil(job, new Date(Date.now() + 30_000));
         }
         if (submission.state === "canceled") await finishCampaignIfIdle(campaign.id);
-        if (submission.state === "sent" || submission.state === "failed") {
+        if (submission.state === "sent" || submission.state === "failed" || submission.state === "skipped") {
             await finishCampaignIfIdle(campaign.id);
         }
     } catch (error) {
@@ -599,11 +594,16 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
         const errorCode = error instanceof AppError && error.statusCode === status.SERVICE_UNAVAILABLE
             ? "DELIVERY_CONFIGURATION"
             : exhausted ? "DELIVERY_FAILED" : "DELIVERY_RETRY";
-        await prisma.campaignRecipient.update({
-            where: { id: recipientId },
+        await prisma.campaignRecipient.updateMany({
+            where: {
+                id: recipientId,
+                campaignId: campaign.id,
+                status: { in: [...ACTIVE_RECIPIENT_STATUSES] },
+            },
             data: {
                 status: exhausted ? "FAILED" : "RETRYING",
                 lastErrorCode: errorCode,
+                attemptCount: { increment: 1 },
             },
         });
         await prisma.campaignDeliveryAttempt.create({
@@ -623,7 +623,10 @@ async function sendRecipient(recipientId: string, job: Job<CampaignJob>): Promis
     }
 }
 
-async function processOutboxJob(job: Job<CampaignJob>): Promise<void> {
+async function processOutboxJob(
+    job: Job<CampaignJob>,
+    emailProvider: CampaignEmailProvider,
+): Promise<void> {
     const outbox = await prisma.campaignOutbox.findUnique({
         where: { id: job.data.outboxId },
         select: { id: true, campaignId: true, recipientId: true, type: true },
@@ -633,23 +636,25 @@ async function processOutboxJob(job: Job<CampaignJob>): Promise<void> {
         where: { id: outbox.id, status: "PUBLISHED", lastErrorCode: { in: ["DAILY_LIMIT_DELAY", "RATE_LIMIT_DELAY"] } },
         data: { lastErrorCode: null },
     });
-    if (outbox.type === "DISPATCH_CAMPAIGN") {
-        await dispatchCampaign(outbox.campaignId);
-        return;
-    }
-    if (outbox.recipientId) await sendRecipient(outbox.recipientId, job);
+    await processCampaignOutbox(outbox, {
+        dispatchCampaign,
+        sendRecipient: (recipientId) => sendRecipient(recipientId, job, emailProvider),
+    });
 }
 
 export async function startCampaignWorker(): Promise<{
     close: () => Promise<void>;
 }> {
     assertCampaignWorkerAllowed(envVars);
+    const emailProvider = createCampaignEmailProvider(envVars, {
+        send: (...args) => MailboxEmailService.send(...args),
+    });
     if (!envVars.MAILHUB_UNSUBSCRIBE_TOKEN_KEY) {
         throw new AppError(status.SERVICE_UNAVAILABLE, "Campaign unsubscribe encryption is not configured.");
     }
     publicOrigin("MAILHUB_PUBLIC_URL", "Campaign unsubscribe page URL");
     publicOrigin("MAILHUB_PUBLIC_API_URL", "Campaign unsubscribe API URL");
-    const connection = redisConnection();
+    const connection = createCampaignQueueConnection();
     const queue = new Queue<CampaignJob>(QUEUE_NAME, { connection });
     const concurrency = envVars.MAILHUB_CAMPAIGN_WORKER_CONCURRENCY ?? 4;
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 20 ||
@@ -662,7 +667,7 @@ export async function startCampaignWorker(): Promise<{
     }
     const worker = new Worker<CampaignJob>(
         QUEUE_NAME,
-        processOutboxJob,
+        (job) => processOutboxJob(job, emailProvider),
         {
             connection,
             concurrency,
@@ -670,6 +675,7 @@ export async function startCampaignWorker(): Promise<{
         },
     );
     const reportRedisError = (error: Error) => {
+        if (reportRedisUnavailable(error)) return;
         console.error("Campaign queue connection error.", { errorType: safeErrorType(error) });
     };
     connection.on("error", reportRedisError);

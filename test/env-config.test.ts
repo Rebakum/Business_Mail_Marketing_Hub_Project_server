@@ -48,10 +48,31 @@ test("valid required and Mail Hub configuration is parsed into typed values", ()
     assert.equal(config.PORT, 5000);
     assert.equal(config.MAILHUB_CAMPAIGN_WORKER_ENABLED, false);
     assert.equal(config.MAILHUB_CAMPAIGN_WORKER_CONCURRENCY, 4);
+    assert.equal(config.MAILHUB_CAMPAIGN_EMAIL_PROVIDER, "smtp");
     assert.equal(config.MAILHUB_IMAP_CONNECTION_TIMEOUT, 30_000);
     assert.equal(config.MAILHUB_REDIS_URL, undefined);
     assert.equal(config.REDIS_URL, "redis://localhost:6379");
     assert.equal(config.MAILHUB_IMAP_ALLOWED_HOSTS, "imap.example.invalid,mail.example.invalid");
+});
+
+test("campaign email provider configuration accepts only explicit staging mock settings", () => {
+    const config = loadEnvVariables({
+        ...validEnvironment(),
+        MAILHUB_CAMPAIGN_EMAIL_PROVIDER: "mock",
+        MAILHUB_CAMPAIGN_MOCK_PROVIDER_ENABLED: "true",
+        MAILHUB_DEPLOYMENT_ENV: "staging",
+    });
+    assert.equal(config.MAILHUB_CAMPAIGN_EMAIL_PROVIDER, "mock");
+    assert.equal(config.MAILHUB_CAMPAIGN_MOCK_PROVIDER_ENABLED, true);
+    assert.equal(config.MAILHUB_DEPLOYMENT_ENV, "staging");
+    assert.throws(
+        () => loadEnvVariables({ ...validEnvironment(), MAILHUB_CAMPAIGN_EMAIL_PROVIDER: "other" }),
+        /MAILHUB_CAMPAIGN_EMAIL_PROVIDER must be smtp or mock/,
+    );
+    assert.throws(
+        () => loadEnvVariables({ ...validEnvironment(), MAILHUB_DEPLOYMENT_ENV: "production-like" }),
+        /MAILHUB_DEPLOYMENT_ENV must be staging or production/,
+    );
 });
 
 test("missing required variables fail with the variable name", () => {

@@ -34,6 +34,9 @@ export interface EnvConfig {
     MAILHUB_CAMPAIGN_WORKER_ENABLED?: boolean;
     MAILHUB_CAMPAIGN_WORKER_CONCURRENCY?: number;
     MAILHUB_CAMPAIGN_RATE_PER_MINUTE?: number;
+    MAILHUB_CAMPAIGN_EMAIL_PROVIDER: "smtp" | "mock";
+    MAILHUB_CAMPAIGN_MOCK_PROVIDER_ENABLED?: boolean;
+    MAILHUB_DEPLOYMENT_ENV?: "staging" | "production";
     MAILHUB_UNSUBSCRIBE_TOKEN_KEY?: string;
     MAILHUB_PUBLIC_URL?: string;
     MAILHUB_PUBLIC_API_URL?: string;
@@ -59,6 +62,10 @@ const KEY_VERSION = /^[a-zA-Z0-9._-]{1,64}$/;
 
 function isNodeEnvironment(value: string): value is NodeEnvironment {
     return value === "development" || value === "test" || value === "production";
+}
+
+function isDeploymentEnvironment(value: string): value is "staging" | "production" {
+    return value === "staging" || value === "production";
 }
 
 function requiredValue(environment: Environment, name: string): string {
@@ -294,6 +301,17 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
 
     const workerConcurrency = positiveInteger(environment, "MAILHUB_CAMPAIGN_WORKER_CONCURRENCY", { maximum: 20 });
     const campaignRate = positiveInteger(environment, "MAILHUB_CAMPAIGN_RATE_PER_MINUTE", { maximum: 600 });
+    const campaignEmailProvider = optionalValue(environment, "MAILHUB_CAMPAIGN_EMAIL_PROVIDER");
+    const deploymentEnvironment = optionalValue(environment, "MAILHUB_DEPLOYMENT_ENV");
+    let parsedDeploymentEnvironment: "staging" | "production" | undefined = undefined;
+    if (campaignEmailProvider && campaignEmailProvider !== "smtp" && campaignEmailProvider !== "mock") {
+        throw new Error("Environment variable MAILHUB_CAMPAIGN_EMAIL_PROVIDER must be smtp or mock.");
+    }
+    if (deploymentEnvironment && isDeploymentEnvironment(deploymentEnvironment)) {
+        parsedDeploymentEnvironment = deploymentEnvironment;
+    } else if (deploymentEnvironment) {
+        throw new Error("Environment variable MAILHUB_DEPLOYMENT_ENV must be staging or production.");
+    }
     const imapTimeout = positiveInteger(environment, "MAILHUB_IMAP_CONNECTION_TIMEOUT", { maximum: 120_000 });
     const smtpTimeout = positiveInteger(environment, "MAILHUB_SMTP_CONNECTION_TIMEOUT", { maximum: 120_000 });
     if (imapTimeout !== undefined && imapTimeout < 1_000) {
@@ -338,6 +356,12 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         MAILHUB_CAMPAIGN_WORKER_ENABLED: optionalBoolean(environment, "MAILHUB_CAMPAIGN_WORKER_ENABLED"),
         MAILHUB_CAMPAIGN_WORKER_CONCURRENCY: workerConcurrency,
         MAILHUB_CAMPAIGN_RATE_PER_MINUTE: campaignRate,
+        MAILHUB_CAMPAIGN_EMAIL_PROVIDER: campaignEmailProvider === "mock" ? "mock" : "smtp",
+        MAILHUB_CAMPAIGN_MOCK_PROVIDER_ENABLED: optionalBoolean(
+            environment,
+            "MAILHUB_CAMPAIGN_MOCK_PROVIDER_ENABLED",
+        ),
+        MAILHUB_DEPLOYMENT_ENV: parsedDeploymentEnvironment,
         MAILHUB_UNSUBSCRIBE_TOKEN_KEY: unsubscribeTokenKey,
         MAILHUB_PUBLIC_URL: mailhubPublicUrl,
         MAILHUB_PUBLIC_API_URL: mailhubPublicApiUrl,

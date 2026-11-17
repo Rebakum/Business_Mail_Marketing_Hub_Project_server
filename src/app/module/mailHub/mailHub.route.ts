@@ -22,6 +22,11 @@ const unsubscribeRateLimit = createAuthRateLimiter({
     windowMs: 60_000,
     message: "Too many unsubscribe requests. Please try again later.",
 });
+const unsubscribePreviewRateLimit = createAuthRateLimiter({
+    max: 60,
+    windowMs: 60_000,
+    message: "Too many unsubscribe preview requests. Please try again later.",
+});
 
 router.use((req, _res, next) => {
     req.mailHubBaseUrl = req.baseUrl;
@@ -29,6 +34,7 @@ router.use((req, _res, next) => {
 });
 
 router.post("/unsubscribe", unsubscribeRateLimit, MailMarketingController.unsubscribe);
+router.get("/unsubscribe", unsubscribePreviewRateLimit, MailMarketingController.getUnsubscribePreview);
 router.use(authenticate, requireSuperAdmin, mailHubRateLimit);
 
 router.get("/organizations", MailboxController.listOrganizations);

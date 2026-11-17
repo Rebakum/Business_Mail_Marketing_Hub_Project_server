@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 const uuid = z.string().uuid();
-const email = z.string().trim().email().max(320).transform((value) => value.toLowerCase());
+export const marketingEmailSchema = z.string().trim().email().max(320).transform((value) => value.toLowerCase());
+const email = marketingEmailSchema;
 
 const contactFieldsSchema = z.object({
     email,

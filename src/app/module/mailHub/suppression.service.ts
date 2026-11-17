@@ -76,10 +76,35 @@ export async function listSuppressions(organizationId: string, input: Suppressio
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: input.limit + 1,
-        select: { id: true, email: true, reason: true, createdAt: true, source: true },
+        select: {
+            id: true,
+            email: true,
+            reason: true,
+            createdAt: true,
+            source: true,
+            contact: {
+                select: {
+                    unsubscribeTokens: {
+                        where: { usedAt: { not: null } },
+                        orderBy: { usedAt: "desc" },
+                        take: 1,
+                        select: {
+                            campaignRecipient: {
+                                select: { campaign: { select: { name: true } } },
+                            },
+                        },
+                    },
+                },
+            },
+        },
     });
     const hasMore = rows.length > input.limit;
-    const items = rows.slice(0, input.limit);
+    const items = rows.slice(0, input.limit).map(({ contact, ...row }) => ({
+        ...row,
+        campaignName: row.reason === "UNSUBSCRIBE"
+            ? contact?.unsubscribeTokens[0]?.campaignRecipient.campaign.name ?? null
+            : null,
+    }));
     const last = items.at(-1);
     return {
         items,

@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+    activeWorkerCampaignsForOrganization,
+    aggregateSyncedMailboxUnreadCounts,
+    buildDashboardAttentionItems,
+    buildDailySendingHistory,
+    campaignWorkerStatus,
+    campaignDashboardCounts,
+    campaignDeliveryCountsByCampaign,
+    dashboardDateWindow,
+    hasMissingRecipientSnapshot,
+} from "../src/app/module/mailHub/campaignMetrics";
+
+test("campaign metrics aggregate three campaigns by recipient status", () => {
+    const grouped = campaignDeliveryCountsByCampaign([
+        { campaignId: "queued", status: "PENDING", count: 1 },
+        { campaignId: "queued", status: "QUEUED", count: 2 },
+        { campaignId: "queued", status: "SENT", count: 1 },
+        { campaignId: "queued", status: "FAILED", count: 1 },
+        { campaignId: "submitted", status: "SENT", count: 3 },
+        { campaignId: "failed", status: "BOUNCED", count: 2 },
+    ]);
+
+    assert.deepEqual(campaignDashboardCounts(grouped.get("queued") ?? {}), {
+        recipients: 5,
+        queued: 3,
+        submitted: 1,
+        failed: 1,
+    });
+    assert.deepEqual(campaignDashboardCounts(grouped.get("submitted") ?? {}), {
+        recipients: 3,
+        queued: 0,
+        submitted: 3,
+        failed: 0,
+    });
+    assert.deepEqual(campaignDashboardCounts(grouped.get("failed") ?? {}), {
+        recipients: 2,
+        queued: 0,
+        submitted: 0,
+        failed: 2,
+    });
+    assert.deepEqual(campaignDashboardCounts({}), {
+        recipients: 0,
+        queued: 0,
+        submitted: 0,
+        failed: 0,
+    });
+});
+
+test("zero-recipient non-draft campaigns are identified as missing legacy snapshots", () => {
+    assert.equal(hasMissingRecipientSnapshot("QUEUED", 0), true);
+    assert.equal(hasMissingRecipientSnapshot("COMPLETED", 0), true);
+    assert.equal(hasMissingRecipientSnapshot("DRAFT", 0), false);
+    assert.equal(hasMissingRecipientSnapshot("QUEUED", 1), false);
+});
+
+test("dashboard counts submitted events, fills 14 local days, and ignores queued rows", () => {
+    const now = new Date(2026, 2, 15, 12, 30);
+    const { historyStart, todayStart, tomorrowStart, monthStart } = dashboardDateWindow(now);
+    const key = (date: Date) => [
+        date.getFullYear().toString().padStart(4, "0"),
+        (date.getMonth() + 1).toString().padStart(2, "0"),
+        date.getDate().toString().padStart(2, "0"),
+    ].join("-");
+    const dayTwelve = new Date(historyStart);
+    dayTwelve.setDate(dayTwelve.getDate() + 12);
+    const dayThirteen = new Date(historyStart);
+    dayThirteen.setDate(dayThirteen.getDate() + 13);
+    const history = buildDailySendingHistory(historyStart, [
+        { date: key(historyStart), count: 2 },
+        { date: key(dayThirteen), count: 1 },
+    ], [{ date: key(dayTwelve), count: 3 }]);
+
+    assert.deepEqual([todayStart.getDate(), tomorrowStart.getDate(), monthStart.getDate()], [15, 16, 1]);
+    assert.equal(history.length, 14);
+    assert.equal(history[0].submitted, 2);
+    assert.equal(history[0].failed, 0);
+    assert.equal(history[12].failed, 3);
+    assert.equal(history[13].submitted, 1);
+    assert.equal(history.slice(1, 12).every(({ submitted, failed }) => submitted === 0 && failed === 0), true);
+});
+
+test("sending-now candidates require an active worker and matching organization", () => {
+    const campaigns = [
+        { id: "campaign-1", organizationId: "org-1", status: "RUNNING", startedAt: null },
+        { id: "campaign-1", organizationId: "org-1", status: "RUNNING", startedAt: null },
+        { id: "campaign-2", organizationId: "org-1", status: "QUEUED", startedAt: null },
+        { id: "campaign-3", organizationId: "org-2", status: "RUNNING", startedAt: null },
+    ];
+
+    assert.deepEqual(activeWorkerCampaignsForOrganization(
+        "org-1",
+        ["active-outbox"],
+        [
+            { id: "active-outbox", campaignId: "campaign-1" },
+            { id: "queued-outbox", campaignId: "campaign-2" },
+            { id: "foreign-outbox", campaignId: "campaign-3" },
+        ],
+        campaigns,
+    ), [campaigns[0]]);
+});
+
+test("unread totals are unavailable until connected mailboxes have synchronized counts", () => {
+    assert.equal(aggregateSyncedMailboxUnreadCounts([]), 0);
+    assert.equal(aggregateSyncedMailboxUnreadCounts([
+        { connectionStatus: "CONNECTED", syncStatus: "SYNCED", unreadCount: null },
+    ]), null);
+    assert.equal(aggregateSyncedMailboxUnreadCounts([
+        { connectionStatus: "CONNECTED", syncStatus: "SYNCED", unreadCount: 2 },
+        { connectionStatus: "CONNECTED", syncStatus: "SYNCED", unreadCount: 3 },
+    ]), 5);
+    assert.equal(aggregateSyncedMailboxUnreadCounts([
+        { connectionStatus: "CONNECTED", syncStatus: "PENDING", unreadCount: 0 },
+    ]), null);
+});
+
+test("worker connectivity distinguishes available, offline, and unavailable dashboard states", () => {
+    assert.equal(campaignWorkerStatus(1), "available");
+    assert.equal(campaignWorkerStatus(0), "offline");
+});
+
+test("attention items expose legacy snapshots, worker failures, and degraded dashboard metrics", () => {
+    const base = {
+        failedCount: 0,
+        campaignsMissingSnapshots: [{ id: "legacy", name: "Old campaign" }],
+        pendingCampaignCount: 2,
+        mailboxes: [],
+        degradedMetrics: ["campaignsThisMonth"],
+    };
+    const offline = buildDashboardAttentionItems({ ...base, workerStatus: "offline" });
+    assert.equal(offline.some((item) => item.type === "campaign-snapshot"), true);
+    assert.equal(offline.some((item) => item.type === "worker-status"), true);
+    assert.equal(offline.some((item) => item.type === "dashboard-data"), true);
+
+    const unavailable = buildDashboardAttentionItems({ ...base, workerStatus: "unavailable" });
+    assert.equal(unavailable.some((item) => item.id === "campaign-worker-unavailable"), true);
+    const idleOffline = buildDashboardAttentionItems({
+        ...base,
+        pendingCampaignCount: 0,
+        workerStatus: "offline",
+    });
+    assert.equal(idleOffline.some((item) => item.id === "campaign-worker-offline"), true);
+});

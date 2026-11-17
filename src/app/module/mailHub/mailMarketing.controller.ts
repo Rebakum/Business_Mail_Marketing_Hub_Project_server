@@ -394,4 +394,13 @@ export const MailMarketingController = {
         });
         respond(res, await MarketingService.publicUnsubscribe(input.token), "Unsubscribe request processed.");
     }),
+
+    getUnsubscribePreview: catchAsync(async (req: Request, res: Response) => {
+        const input = publicUnsubscribeSchema.parse({ token: req.query.token });
+        respond(
+            res,
+            await MarketingService.getPublicUnsubscribePreview(input.token),
+            "Unsubscribe preferences retrieved.",
+        );
+    }),
 };

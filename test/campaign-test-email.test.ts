@@ -40,6 +40,7 @@ test("campaign test email validates exactly one email address", () => {
 
 test("campaign test email is organization scoped and performs no campaign state writes", async () => {
     const lookups: Array<[string, string]> = [];
+    let smtpVerifications = 0;
     const sent: Array<{ organizationId: string; mailboxId: string; input: {
         to: string[];
         subject: string;
@@ -48,6 +49,7 @@ test("campaign test email is organization scoped and performs no campaign state 
         marketingUnsubscribeUrl: string;
     }; options: { saveToSent: false } }> = [];
     const service = createCampaignTestEmailService({
+        requiresSmtpVerification: true,
         async findCampaign(orgId, id) {
             lookups.push([orgId, id]);
             return orgId === organizationId && id === campaignId
@@ -65,12 +67,22 @@ test("campaign test email is organization scoped and performs no campaign state 
         },
         async findMailbox(orgId, id) {
             return orgId === organizationId && id === mailboxId
-                ? { connectionStatus: "CONNECTED", lastVerifiedAt: new Date() }
+                ? { id: mailboxId }
                 : null;
+        },
+        async verifySmtpConnection(orgId, id) {
+            assert.deepEqual([orgId, id], [organizationId, mailboxId]);
+            smtpVerifications += 1;
         },
         async send(orgId, id, input, options) {
             sent.push({ organizationId: orgId, mailboxId: id, input, options });
-            return { acceptedCount: 1 };
+            return {
+                messageId: "mock-test-id",
+                acceptedCount: 1,
+                rejectedCount: 0,
+                acceptedRecipients: input.to,
+                rejectedRecipients: [],
+            };
         },
     });
 
@@ -85,6 +97,7 @@ test("campaign test email is organization scoped and performs no campaign state 
         ["00000000-0000-4000-8000-000000000009", campaignId],
         [organizationId, campaignId],
     ]);
+    assert.equal(smtpVerifications, 1);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].organizationId, organizationId);
     assert.equal(sent[0].mailboxId, mailboxId);
@@ -96,7 +109,7 @@ test("campaign test email is organization scoped and performs no campaign state 
     assert.match(sent[0].input.marketingUnsubscribeUrl, /^https:\/\/example\.invalid\/test-unsubscribe\?test=true$/);
 });
 
-test("campaign test email rejects missing mailbox, body, and unverified mailbox", async () => {
+test("campaign test email rejects missing mailbox or body", async () => {
     type TestCampaign = {
         id: string;
         subjectLine: string | null;
@@ -111,36 +124,41 @@ test("campaign test email rejects missing mailbox, body, and unverified mailbox"
     };
     const createService = (
         campaign: TestCampaign | null,
-        mailbox: { connectionStatus: string; lastVerifiedAt: Date | null } | null,
+        mailbox: { id: string } | null,
     ) => createCampaignTestEmailService({
+        requiresSmtpVerification: true,
         async findCampaign() { return campaign; },
         async findMailbox() { return mailbox; },
-        async send() { return { acceptedCount: 1 }; },
+        async verifySmtpConnection() {},
+        async send(_organizationId, _mailboxId, input) {
+            return {
+                messageId: "mock-test-id",
+                acceptedCount: 1,
+                rejectedCount: 0,
+                acceptedRecipients: input.to,
+                rejectedRecipients: [],
+            };
+        },
     });
 
     await assert.rejects(
-        createService({ ...baseCampaign, mailboxId: null }, { connectionStatus: "CONNECTED", lastVerifiedAt: new Date() })(
+        createService({ ...baseCampaign, mailboxId: null }, { id: mailboxId })(
             organizationId, campaignId, "admin@example.invalid",
         ),
         /CAMPAIGN_TEST_MAILBOX_REQUIRED/,
     );
     await assert.rejects(
         createService({ ...baseCampaign, emailTemplate: { ...baseCampaign.emailTemplate, bodyHtml: "<script>alert(1)</script>" } }, {
-            connectionStatus: "CONNECTED",
-            lastVerifiedAt: new Date(),
+            id: mailboxId,
         })(organizationId, campaignId, "admin@example.invalid"),
         /CAMPAIGN_TEST_BODY_REQUIRED/,
     );
-    await assert.rejects(
-        createService(baseCampaign, { connectionStatus: "UNCONFIGURED", lastVerifiedAt: null })(
-            organizationId, campaignId, "admin@example.invalid",
-        ),
-        /CAMPAIGN_TEST_MAILBOX_UNVERIFIED/,
-    );
 });
 
-test("campaign test SMTP failures are reduced to a safe error", async () => {
+test("campaign test email requires a fresh SMTP verification before SMTP submission", async () => {
+    let sendCount = 0;
     const service = createCampaignTestEmailService({
+        requiresSmtpVerification: true,
         async findCampaign() {
             return {
                 id: campaignId,
@@ -149,9 +167,75 @@ test("campaign test SMTP failures are reduced to a safe error", async () => {
                 emailTemplate: { subject: "Test", bodyHtml: "<p>Body</p>", bodyText: null },
             };
         },
-        async findMailbox() {
-            return { connectionStatus: "CONNECTED", lastVerifiedAt: new Date() };
+        async findMailbox() { return { id: mailboxId }; },
+        async verifySmtpConnection() { throw new Error("SMTP is unavailable"); },
+        async send() {
+            sendCount += 1;
+            return {
+                messageId: "mock-test-id",
+                acceptedCount: 1,
+                rejectedCount: 0,
+                acceptedRecipients: ["admin@example.invalid"],
+                rejectedRecipients: [],
+            };
         },
+    });
+
+    await assert.rejects(
+        service(organizationId, campaignId, "admin@example.invalid"),
+        /CAMPAIGN_TEST_MAILBOX_UNVERIFIED/,
+    );
+    assert.equal(sendCount, 0);
+});
+
+test("campaign test email reports simulated provider rejection as failure", async () => {
+    let smtpVerifications = 0;
+    const service = createCampaignTestEmailService({
+        requiresSmtpVerification: false,
+        async findCampaign() {
+            return {
+                id: campaignId,
+                subjectLine: "Test",
+                mailboxId,
+                emailTemplate: { subject: "Test", bodyHtml: "<p>Body</p>", bodyText: null },
+            };
+        },
+        async findMailbox() { return { id: mailboxId }; },
+        async verifySmtpConnection() { smtpVerifications += 1; },
+        async send() {
+            return {
+                messageId: null,
+                acceptedCount: 0,
+                rejectedCount: 1,
+                acceptedRecipients: [],
+                rejectedRecipients: ["reject@mock-fail.invalid"],
+            };
+        },
+    });
+
+    await assert.rejects(
+        service(organizationId, campaignId, "reject@mock-fail.invalid"),
+        (error: unknown) =>
+            error instanceof AppError &&
+            error.statusCode === 502 &&
+            error.message === "CAMPAIGN_TEST_SUBMISSION_FAILED",
+    );
+    assert.equal(smtpVerifications, 0);
+});
+
+test("campaign test SMTP failures are reduced to a safe error", async () => {
+    const service = createCampaignTestEmailService({
+        requiresSmtpVerification: true,
+        async findCampaign() {
+            return {
+                id: campaignId,
+                subjectLine: "Test",
+                mailboxId,
+                emailTemplate: { subject: "Test", bodyHtml: "<p>Body</p>", bodyText: null },
+            };
+        },
+        async findMailbox() { return { id: mailboxId }; },
+        async verifySmtpConnection() {},
         async send() {
             throw new Error("SMTP secret host=mail.private.invalid password=hunter2");
         },

@@ -6,15 +6,20 @@ import {
     decryptUnsubscribeToken,
     assertCampaignQueueRequirements,
     campaignOrganizationScope,
+    contactConsentFields,
     contactImportConsentFields,
     escapeContactCsvCell,
     generateCampaignPlainText,
     parseContactsCsv,
     readDashboardMetric,
     renderMarketingTemplate,
+    renderCampaignEmail,
+    maskUnsubscribeEmail,
+    unsubscribeTokenDisposition,
     sanitizeMarketingTemplateHtml,
 } from "../src/app/module/mailHub/mailMarketing.service";
 import { startCampaignWorker } from "../src/app/module/mailHub/mailMarketing.queue";
+import { campaignDashboardCounts } from "../src/app/module/mailHub/campaignMetrics";
 import {
     campaignInputSchema,
     contactInputSchema,
@@ -48,6 +53,27 @@ test("dashboard metric failures fall back and identify only affected sections", 
     );
     assert.equal(value, 0);
     assert.deepEqual([...degradedMetrics], ["summary"]);
+});
+
+test("campaign dashboard separates recipient, queued, provider-submitted, and failed counts", () => {
+    assert.deepEqual(campaignDashboardCounts({
+        PENDING: 1,
+        QUEUED: 2,
+        PROCESSING: 1,
+        RETRYING: 1,
+        SENT: 3,
+        OPENED: 1,
+        CLICKED: 1,
+        FAILED: 2,
+        BOUNCED: 1,
+        UNSUBSCRIBED: 4,
+        CANCELED: 1,
+    }), {
+        recipients: 18,
+        queued: 5,
+        submitted: 5,
+        failed: 3,
+    });
 });
 
 test("marketing contacts require a recorded consent source when consent is enabled", () => {
@@ -184,6 +210,59 @@ test("CSV import consent mapping persists no consent evidence when unchecked", (
         marketingConsentAt: importedAt,
         consentSource: "signup form",
     });
+    assert.deepEqual(contactImportConsentFields(true, "signup form", importedAt, "UNSUBSCRIBE"), {
+        marketingConsentAt: null,
+        consentSource: null,
+    });
+});
+
+test("manual contact changes preserve unsubscribe consent state", () => {
+    const importedAt = new Date("2026-11-16T00:00:00.000Z");
+    const consent = { marketingConsent: true, consentSource: "signup form" };
+    assert.deepEqual(contactConsentFields(consent, importedAt, {
+        suppressionReason: "UNSUBSCRIBE",
+    }), {
+        marketingConsentAt: null,
+        consentSource: null,
+    });
+    assert.deepEqual(contactConsentFields(consent, importedAt, {
+        existingStatus: "UNSUBSCRIBED",
+    }), {
+        marketingConsentAt: null,
+        consentSource: null,
+    });
+});
+
+test("campaign rendering appends an immutable unsubscribe footer to HTML and text", () => {
+    const rendered = renderCampaignEmail({
+        subject: "News",
+        bodyHtml: "<p>Message body</p>",
+        bodyText: "Message body",
+    }, null, { email: "person@example.invalid" }, "https://mail.example.invalid/unsubscribe?token=opaque");
+
+    assert.match(rendered.html, /<a href="https:\/\/mail\.example\.invalid\/unsubscribe\?token=opaque">Unsubscribe<\/a>/);
+    assert.match(rendered.text, /Unsubscribe: https:\/\/mail\.example\.invalid\/unsubscribe\?token=opaque/);
+});
+
+test("public unsubscribe preview masks the full email address", () => {
+    assert.equal(maskUnsubscribeEmail("alice@example.com"), "a***@e***.com");
+});
+
+test("public unsubscribe is idempotent after use and rejects unused expired tokens", () => {
+    const now = Date.parse("2026-11-16T00:00:00.000Z");
+    assert.equal(unsubscribeTokenDisposition(null, now), "invalid");
+    assert.equal(unsubscribeTokenDisposition({
+        expiresAt: new Date(now - 1),
+        usedAt: null,
+    }, now), "invalid");
+    assert.equal(unsubscribeTokenDisposition({
+        expiresAt: new Date(now - 1),
+        usedAt: new Date(now - 10_000),
+    }, now), "already-unsubscribed");
+    assert.equal(unsubscribeTokenDisposition({
+        expiresAt: new Date(now + 1),
+        usedAt: null,
+    }, now), "confirm");
 });
 
 test("CSV import returns two additions and three specific invalid rows from header CSV", () => {

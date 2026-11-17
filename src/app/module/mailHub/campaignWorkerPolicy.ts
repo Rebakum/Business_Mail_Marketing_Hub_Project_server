@@ -39,6 +39,8 @@ export function safeCampaignWorkerStartupMessage(error: unknown): string {
         "Campaign queue is not configured.",
         "Campaign queue could not connect to Redis.",
         "Campaign worker limits are invalid.",
+        "Mock campaign provider requires explicit staging-only enablement.",
+        "Mock campaign provider accepts only synthetic .invalid recipients.",
         "Campaign unsubscribe page URL is not configured.",
         "Campaign unsubscribe page URL is invalid.",
         "Campaign unsubscribe API URL is not configured.",
