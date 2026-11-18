@@ -21,6 +21,11 @@ import { MailboxImapService } from "./mailbox.imap.service";
 import { MailboxEmailService } from "./mailbox.email.service";
 import { MailboxDraftService } from "./mailboxDraft.service";
 import { recordAudit } from "./auditLog";
+import {
+    completeDirectMailboxSend,
+    releaseDirectMailboxSendReservation,
+    reserveDirectMailboxSend,
+} from "./mailHubUsage.service";
 
 function getPathId(value: string | string[] | undefined, fieldName: string): string {
     if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
@@ -30,8 +35,10 @@ function getPathId(value: string | string[] | undefined, fieldName: string): str
 }
 
 export const MailboxController = {
-    listOrganizations: catchAsync(async (_req: Request, res: Response) => {
-        const result = await MailboxService.listOrganizations();
+    listOrganizations: catchAsync(async (req: Request, res: Response) => {
+        const result = await MailboxService.listOrganizations(
+            req.user?.accountType === "CUSTOMER" ? req.user.userId : undefined,
+        );
         sendResponse(res, {
             httpStatusCode: status.OK,
             success: true,
@@ -92,7 +99,7 @@ export const MailboxController = {
         const input = updateMailboxSchema.parse(req.body);
         const result = await MailboxService.update(organizationId, mailboxId, input);
         const hostChanged = input.connectionConfig !== undefined &&
-            ["host", "smtp"].some((key) => key in input.connectionConfig!);
+            ["host", "imap", "smtp"].some((key) => key in input.connectionConfig!);
         recordAudit({
             organizationId,
             actorUserId: req.user?.userId,
@@ -432,7 +439,54 @@ export const MailboxController = {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
         const input = sendEmailSchema.parse(req.body);
-        const result = await MailboxEmailService.send(organizationId, mailboxId, input);
+        const user = req.user!;
+        const reservation = user.accountType === "CUSTOMER"
+            ? await reserveDirectMailboxSend(user.userId, organizationId, mailboxId)
+            : null;
+        let result;
+        try {
+            result = await MailboxEmailService.send(organizationId, mailboxId, input);
+        } catch (error) {
+            if (reservation) {
+                try {
+                    await releaseDirectMailboxSendReservation(
+                        reservation.reservationId,
+                        user.userId,
+                        organizationId,
+                    );
+                } catch (releaseError) {
+                    console.error("[MAILHUB_USAGE] Failed to release a direct-send reservation.", {
+                        errorName: releaseError instanceof Error ? releaseError.name : "UnknownError",
+                    });
+                    throw new AppError(
+                        status.INTERNAL_SERVER_ERROR,
+                        "Message sending failed, but its quota reservation could not be released. The reservation remains counted until the daily reset.",
+                    );
+                }
+            }
+            throw error;
+        }
+
+        if (reservation && result.acceptedCount > 0) {
+            try {
+                await completeDirectMailboxSend(
+                    reservation.reservationId,
+                    user.userId,
+                    organizationId,
+                );
+            } catch {
+                throw new AppError(
+                    status.INTERNAL_SERVER_ERROR,
+                    "The message may have been sent, but its usage could not be finalized. Check Sent mail before retrying.",
+                );
+            }
+        } else if (reservation) {
+            await releaseDirectMailboxSendReservation(
+                reservation.reservationId,
+                user.userId,
+                organizationId,
+            );
+        }
 
         sendResponse(res, {
             httpStatusCode: status.OK,

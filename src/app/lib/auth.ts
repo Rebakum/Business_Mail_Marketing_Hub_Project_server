@@ -5,6 +5,7 @@ import { prisma } from "./prisma";
 import { envVars } from "../config/env";
 import { createAllowedOrigins } from "./corsPolicy";
 import { getAuthRateLimitConfig } from "./authRateLimitConfig";
+import { createAuthVerificationEmailSender } from "./authVerificationEmail";
 // import { UserRole } from "../../../prisma/generated/prisma/enums";
 // import { sendEmail } from "../utils/email";
 
@@ -68,7 +69,7 @@ export const auth = betterAuth({
     //its a email and password based authentication for user
     emailAndPassword: {
         enabled: true,
-        requireEmailVerification: false,
+        requireEmailVerification: true,
     },
 
     rateLimit: {
@@ -97,12 +98,19 @@ export const auth = betterAuth({
         },
     },
 
-    //email verification
-    // emailVerification: {
-    //     sendOnSignUp: true,
-    //     sendOnSignIn: true,
-    //     autoSignInAfterVerification: true,
-    // },
+    emailVerification: {
+        sendOnSignUp: false,
+        sendOnSignIn: false,
+        autoSignInAfterVerification: false,
+        sendVerificationEmail: createAuthVerificationEmailSender({
+            host: envVars.AUTH_SMTP_HOST,
+            port: envVars.AUTH_SMTP_PORT,
+            secure: envVars.AUTH_SMTP_SECURE,
+            username: envVars.AUTH_SMTP_USERNAME,
+            password: envVars.AUTH_SMTP_PASSWORD,
+            from: envVars.AUTH_EMAIL_FROM,
+        }),
+    },
 
     // databaseHooks: {
     //     user: {

@@ -1,22 +1,26 @@
 export interface CampaignOutboxJob {
+    organizationId: string;
     campaignId: string;
     recipientId: string | null;
     type: string;
 }
 
 export interface CampaignOutboxHandlers {
-    dispatchCampaign(campaignId: string): Promise<void>;
-    sendRecipient(recipientId: string): Promise<void>;
+    dispatchCampaign(campaignId: string, organizationId: string): Promise<void>;
+    sendRecipient(recipientId: string, organizationId: string): Promise<void>;
 }
 
 export async function processCampaignOutbox(
     outbox: CampaignOutboxJob | null,
     handlers: CampaignOutboxHandlers,
+    expectedOrganizationId: string,
 ): Promise<void> {
-    if (!outbox) return;
+    if (!outbox || outbox.organizationId !== expectedOrganizationId) return;
     if (outbox.type === "DISPATCH_CAMPAIGN") {
-        await handlers.dispatchCampaign(outbox.campaignId);
+        await handlers.dispatchCampaign(outbox.campaignId, outbox.organizationId);
         return;
     }
-    if (outbox.recipientId) await handlers.sendRecipient(outbox.recipientId);
+    if (outbox.recipientId) {
+        await handlers.sendRecipient(outbox.recipientId, outbox.organizationId);
+    }
 }

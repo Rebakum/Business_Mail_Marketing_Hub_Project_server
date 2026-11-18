@@ -3,6 +3,7 @@ import { AccountType, PlatformRole } from "../../../prisma/generated/prisma/enum
 export interface IAuthenticatedUser {
     userId: string;
     email: string;
+    emailVerified: boolean;
     accountType: AccountType;
     platformRole: PlatformRole | null;
 }

@@ -15,24 +15,32 @@ test("campaign worker sends only while RUNNING and waits while paused or queued"
 test("campaign outbox jobs dispatch campaigns or process their recipient without sending email", async () => {
     const calls: string[] = [];
     const handlers = {
-        async dispatchCampaign(campaignId: string) {
-            calls.push(`dispatch:${campaignId}`);
+        async dispatchCampaign(campaignId: string, organizationId: string) {
+            calls.push(`dispatch:${organizationId}:${campaignId}`);
         },
-        async sendRecipient(recipientId: string) {
-            calls.push(`send:${recipientId}`);
+        async sendRecipient(recipientId: string, organizationId: string) {
+            calls.push(`send:${organizationId}:${recipientId}`);
         },
     };
 
-    await processCampaignOutbox(null, handlers);
+    await processCampaignOutbox(null, handlers, "org-a");
     await processCampaignOutbox({
+        organizationId: "org-a",
         campaignId: "campaign-1",
         recipientId: null,
         type: "DISPATCH_CAMPAIGN",
-    }, handlers);
+    }, handlers, "org-a");
     await processCampaignOutbox({
+        organizationId: "org-a",
         campaignId: "campaign-1",
         recipientId: "recipient-1",
         type: "SEND_RECIPIENT",
-    }, handlers);
-    assert.deepEqual(calls, ["dispatch:campaign-1", "send:recipient-1"]);
+    }, handlers, "org-a");
+    await processCampaignOutbox({
+        organizationId: "org-b",
+        campaignId: "campaign-b",
+        recipientId: "recipient-b",
+        type: "SEND_RECIPIENT",
+    }, handlers, "org-a");
+    assert.deepEqual(calls, ["dispatch:org-a:campaign-1", "send:org-a:recipient-1"]);
 });

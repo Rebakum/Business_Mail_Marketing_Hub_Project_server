@@ -8,7 +8,6 @@ import { envVars } from "@/app/config/env";
 import { AppError } from "@/app/errorHelpers/AppError";
 import {
     isPublicMailboxAddress,
-    isMailboxHostAllowed,
     MailboxNetworkPolicyError,
     resolveMailboxAddresses,
 } from "@/app/lib/mailboxNetwork";
@@ -17,8 +16,10 @@ import {
     type NullableMailboxCredentialEnvelope,
 } from "@/app/lib/mailboxCredentials";
 import {
+    MailboxConfigurationError,
     validateMailboxConnectionConfig,
     type MailboxConnectionConfig,
+    type MailboxImapConnectionConfig,
 } from "@/app/lib/mailboxConfig";
 import { prisma } from "@/app/lib/prisma";
 import { signCursor, verifySignedCursor } from "@/app/lib/signedCursor";
@@ -47,7 +48,6 @@ interface MailboxRepository {
 }
 
 export interface MailboxImapEnvironment {
-    MAILHUB_IMAP_ALLOWED_HOSTS?: string;
     MAILHUB_IMAP_CONNECTION_TIMEOUT?: string | number;
     MAILHUB_CURSOR_SIGNING_KEY?: string;
 }
@@ -91,7 +91,8 @@ interface MailboxCursor {
     query: string;
 }
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 15_000;
+const MAX_TIMEOUT_MS = 30_000;
 const MAX_SOURCE_BYTES = 16 * 1024 * 1024;
 const MAX_PAGE_SIZE = 100;
 const MAX_SEARCH_WINDOW = 500;
@@ -111,7 +112,7 @@ function logImapDiagnostic(
         ? String(error.code).toUpperCase()
         : "";
     const code = syntheticCode ?? rawCode;
-    const category = connectionStage === "host_allowlist" || connectionStage === "public_ip_validation"
+    const category = connectionStage === "public_ip_validation"
         ? "host_not_allowed"
         : connectionStage === "dns_resolution"
             ? "dns_failure"
@@ -140,7 +141,7 @@ function logImapDiagnostic(
 
 function readTimeout(environment: MailboxImapEnvironment): number {
     const timeout = Number(environment.MAILHUB_IMAP_CONNECTION_TIMEOUT ?? DEFAULT_TIMEOUT_MS);
-    if (!Number.isInteger(timeout) || timeout < 1_000 || timeout > 120_000) {
+    if (!Number.isInteger(timeout) || timeout < 1_000 || timeout > MAX_TIMEOUT_MS) {
         throw safeError(status.SERVICE_UNAVAILABLE, "Mailbox connection settings are unavailable.");
     }
     return timeout;
@@ -300,14 +301,17 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
         let config: MailboxConnectionConfig;
         try {
             config = validateMailboxConnectionConfig(mailbox.connectionConfig);
-        } catch {
+        } catch (error) {
             logImapDiagnostic(dependencies, new Error("Invalid configuration."), mailboxId, "mailbox_configuration");
-            throw safeError(status.CONFLICT, "Mailbox connection configuration is invalid.");
+            throw safeError(
+                status.CONFLICT,
+                error instanceof MailboxConfigurationError
+                    ? error.message
+                    : "Mailbox connection configuration is invalid.",
+            );
         }
-
-        if (!isMailboxHostAllowed(config.host, dependencies.getEnvironment().MAILHUB_IMAP_ALLOWED_HOSTS)) {
-            logImapDiagnostic(dependencies, new Error("Host policy rejected the hostname."), mailboxId, "host_allowlist");
-            throw safeError(status.FORBIDDEN, "Mailbox server host is not allowed.");
+        if (!config.imap) {
+            throw safeError(status.CONFLICT, "IMAP is not configured for this mailbox.");
         }
 
         let credential: string;
@@ -321,15 +325,22 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
             throw safeError(status.CONFLICT, "Mailbox credentials are unavailable.");
         }
 
-        return { mailbox, config, credential };
+        return {
+            mailbox,
+            imap: {
+                ...config.imap,
+                username: config.imap.username ?? config.username,
+            } satisfies MailboxImapConnectionConfig,
+            credential,
+        };
     }
 
     async function withClient<T>(
         organizationId: string,
         mailboxId: string,
-        action: (client: ImapFlow, config: MailboxConnectionConfig) => Promise<T>,
+        action: (client: ImapFlow) => Promise<T>,
     ): Promise<T> {
-        const { config, credential } = await getMailbox(organizationId, mailboxId);
+        const { imap, credential } = await getMailbox(organizationId, mailboxId);
         let timeout: number;
         try {
             timeout = readTimeout(dependencies.getEnvironment());
@@ -341,7 +352,7 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
         const remaining = () => Math.max(1, deadline - Date.now());
         let addresses: string[];
         try {
-            addresses = await withTimeout(dependencies.resolveHost(config.host), remaining());
+            addresses = await withTimeout(dependencies.resolveHost(imap.host), remaining());
         } catch (error) {
             if (error instanceof MailboxNetworkPolicyError && error.category === "host_not_allowed") {
                 logImapDiagnostic(dependencies, error, mailboxId, "public_ip_validation");
@@ -364,12 +375,12 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
         try {
             client = dependencies.createClient({
                 host: addresses[0],
-                servername: config.host,
-                port: config.port,
-                secure: config.secure,
-                doSTARTTLS: !config.secure,
-                tls: { servername: config.host, rejectUnauthorized: true },
-                auth: { user: config.username, pass: credential },
+                servername: imap.host,
+                port: imap.port,
+                secure: imap.secure,
+                doSTARTTLS: !imap.secure,
+                tls: { servername: imap.host, rejectUnauthorized: true },
+                auth: { user: imap.username, pass: credential },
                 connectionTimeout: remaining(),
                 greetingTimeout: remaining(),
                 socketTimeout: remaining(),
@@ -391,7 +402,7 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
                 throw Object.assign(new Error("IMAP TLS was not negotiated."), { code: "ERR_TLS_NOT_NEGOTIATED" });
             }
             connectionStage = "imap_operation";
-            return await withTimeout(action(client, config), remaining());
+            return await withTimeout(action(client), remaining());
         } catch (error) {
             logImapDiagnostic(dependencies, error, mailboxId, connectionStage);
             return normalizeError(error);

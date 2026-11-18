@@ -170,7 +170,9 @@ export async function removeSuppression(
         if (suppression.reason === "UNSUBSCRIBE" && (!input.reOptedIn || !input.note?.trim())) {
             throw new AppError(status.CONFLICT, "Confirm re-opt-in and provide a note before removing this suppression.");
         }
-        await transaction.suppression.delete({ where: { id: suppression.id } });
+        await transaction.suppression.deleteMany({
+            where: { id: suppression.id, organizationId },
+        });
         let contactStatusChanged = false;
         if (suppression.contactId) {
             const remaining = await transaction.suppression.count({
@@ -197,7 +199,7 @@ export async function removeSuppression(
                 });
                 if (contact?.marketingConsentAt) {
                     await transaction.contact.update({
-                        where: { id: contact.id },
+                        where: { id: contact.id, organizationId },
                         data: { status: "ACTIVE" },
                     });
                     contactStatusChanged = true;

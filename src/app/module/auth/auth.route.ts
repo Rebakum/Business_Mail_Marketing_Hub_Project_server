@@ -2,7 +2,11 @@
 import { Router } from "express";
 import { AuthController } from "./auth.controller";
 import { authenticate } from "@/app/middleware/authenticates";
-import { loginRateLimit, registrationRateLimit } from "@/app/middleware/authRateLimiter";
+import {
+    loginRateLimit,
+    registrationRateLimit,
+    verificationRequestRateLimit,
+} from "@/app/middleware/authRateLimiter";
 
 const router = Router();
 
@@ -10,6 +14,12 @@ router.post(
     "/register",
     registrationRateLimit,
     AuthController.createUser
+);
+
+router.post(
+    "/resend-verification-email",
+    verificationRequestRateLimit,
+    AuthController.resendVerificationEmail,
 );
 
 

@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import status from "http-status";
 import { AppError } from "@/app/errorHelpers/AppError";
+import { envVars } from "@/app/config/env";
 import { catchAsync } from "@/app/shared/catchAsync";
 import { sendResponse } from "@/app/utils/sendResponse";
 import {
@@ -75,12 +76,36 @@ export const MailMarketingController = {
 
     getSettings: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
-        respond(res, await MailHubSettingsService.get(organizationId), "Mail Hub settings retrieved successfully.");
+        const customerDefaults = req.user?.accountType === "CUSTOMER"
+            ? {
+                dailySendLimit: envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT,
+                ratePerMinute: envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE,
+            }
+            : undefined;
+        respond(
+            res,
+            await MailHubSettingsService.get(organizationId, customerDefaults),
+            "Mail Hub settings retrieved successfully.",
+        );
     }),
 
     putSettings: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const input = mailHubSettingsInputSchema.parse(req.body);
+        if (
+            req.user?.accountType === "CUSTOMER" &&
+            (
+                input.dailySendLimit === null ||
+                input.ratePerMinute === null ||
+                input.dailySendLimit > envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT ||
+                input.ratePerMinute > envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE
+            )
+        ) {
+            throw new AppError(
+                status.BAD_REQUEST,
+                "Customer campaign limits must be set and cannot exceed the configured workspace defaults.",
+            );
+        }
         const result = await MailHubSettingsService.put(organizationId, input);
         audit(req, organizationId, "settings.updated", "settings", organizationId);
         respond(res, result, "Mail Hub settings updated successfully.");
@@ -88,7 +113,14 @@ export const MailMarketingController = {
 
     getDashboard: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
-        respond(res, await MarketingService.getDashboardData(organizationId), "Mail Hub dashboard retrieved successfully.");
+        respond(
+            res,
+            await MarketingService.getDashboardData(organizationId, {
+                userId: req.user!.userId,
+                isCustomerWorkspace: req.user!.accountType === "CUSTOMER",
+            }),
+            "Mail Hub dashboard retrieved successfully.",
+        );
     }),
 
     listContacts: catchAsync(async (req: Request, res: Response) => {

@@ -43,13 +43,9 @@ services:
       - key: MAILHUB_REDIS_URL
         sync: false
       - key: MAILHUB_IMAP_CONNECTION_TIMEOUT
-        value: 30000
+        value: 15000
       - key: MAILHUB_SMTP_CONNECTION_TIMEOUT
-        value: 30000
-      - key: MAILHUB_IMAP_ALLOWED_HOSTS
-        sync: false
-      - key: MAILHUB_SMTP_ALLOWED_HOSTS
-        sync: false
+        value: 15000
       - key: MAILHUB_CURSOR_SIGNING_KEY
         sync: false
       - key: MAILHUB_ALLOW_LOCAL_DEV
@@ -103,10 +99,6 @@ services:
       - key: REDIS_URL
         sync: false
       - key: MAILHUB_REDIS_URL
-        sync: false
-      - key: MAILHUB_IMAP_ALLOWED_HOSTS
-        sync: false
-      - key: MAILHUB_SMTP_ALLOWED_HOSTS
         sync: false
       - key: MAILHUB_CURSOR_SIGNING_KEY
         sync: false

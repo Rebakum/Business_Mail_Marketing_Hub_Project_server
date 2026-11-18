@@ -5,8 +5,7 @@ const providerSchema = z
     .string()
     .trim()
     .min(1)
-    .max(64)
-    .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/);
+    .max(64);
 
 const connectionConfigSchema = z.record(z.string(), z.unknown()).superRefine((config, context) => {
     if ("saveToSent" in config && typeof config.saveToSent !== "boolean") {

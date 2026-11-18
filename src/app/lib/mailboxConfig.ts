@@ -1,37 +1,43 @@
 import { z } from "zod";
 import { mailboxPortPolicy, normalizeMailboxHostname } from "./mailboxNetwork";
 
-const mailboxConnectionConfigSchema = z.object({
-    host: z.string().transform((host, context) => {
+function hostnameSchema(protocol: "IMAP" | "SMTP") {
+    return z.string().transform((host, context) => {
         const normalized = normalizeMailboxHostname(host);
         if (!normalized) {
-            context.addIssue({ code: "custom", message: "Host must be a valid public DNS hostname." });
+            context.addIssue({
+                code: "custom",
+                message: `${protocol} host must be a valid public DNS hostname.`,
+            });
             return z.NEVER;
         }
         return normalized;
-    }),
+    });
+}
+
+const protocolConfigSchema = (protocol: "IMAP" | "SMTP") => z.object({
+    host: hostnameSchema(protocol),
     port: z.number().int().min(1).max(65535),
     secure: z.boolean(),
+    username: z.string().trim().min(1).max(320).optional(),
+}).strict();
+
+const mailboxConnectionConfigSchema = z.object({
     username: z.string().trim().min(1).max(320),
     saveToSent: z.boolean().optional(),
-    smtp: z.object({
-        host: z.string().transform((host, context) => {
-            const normalized = normalizeMailboxHostname(host);
-            if (!normalized) {
-                context.addIssue({ code: "custom", message: "Host must be a valid public DNS hostname." });
-                return z.NEVER;
-            }
-            return normalized;
-        }),
-        port: z.number().int().min(1).max(65535),
-        secure: z.boolean(),
-        username: z.string().trim().min(1).max(320).optional(),
-    }).strict().optional(),
+    imap: protocolConfigSchema("IMAP").optional(),
+    smtp: protocolConfigSchema("SMTP").optional(),
 }).strict().superRefine((config, context) => {
-    if (!mailboxPortPolicy("IMAP", config.port, config.secure)) {
+    if (!config.imap && !config.smtp) {
         context.addIssue({
             code: "custom",
-            path: ["port"],
+            message: "Configure IMAP, SMTP, or both for this mailbox.",
+        });
+    }
+    if (config.imap && !mailboxPortPolicy("IMAP", config.imap.port, config.imap.secure)) {
+        context.addIssue({
+            code: "custom",
+            path: ["imap", "port"],
             message: "IMAP must use port 993 with implicit TLS or port 143 with STARTTLS.",
         });
     }
@@ -46,6 +52,7 @@ const mailboxConnectionConfigSchema = z.object({
 
 export type MailboxConnectionConfig = z.infer<typeof mailboxConnectionConfigSchema>;
 export type MailboxSmtpConnectionConfig = NonNullable<MailboxConnectionConfig["smtp"]>;
+export type MailboxImapConnectionConfig = NonNullable<MailboxConnectionConfig["imap"]>;
 
 export class MailboxConfigurationError extends Error {
     constructor(message = "Mailbox connection configuration is invalid.") {
@@ -54,37 +61,28 @@ export class MailboxConfigurationError extends Error {
     }
 }
 
-export function validateMailboxConnectionConfig(input: unknown, provider?: string): MailboxConnectionConfig {
-    const result = mailboxConnectionConfigSchema.safeParse(input);
-    if (!result.success) {
-        throw new MailboxConfigurationError();
+function normalizeLegacyMailboxConfig(input: unknown): unknown {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+    const config = input as Record<string, unknown>;
+    const hasLegacyImapFields = ["host", "port", "secure"].some((key) => key in config);
+    if (!hasLegacyImapFields) return input;
+    if ("imap" in config) {
+        throw new MailboxConfigurationError("IMAP settings are invalid.");
     }
 
-    const managedSentDomains = [
-        "gmail.com",
-        "googlemail.com",
-        "outlook.com",
-        "office365.com",
-    ];
-    const managedProvider = /^(gmail|googlemail|outlook|office365|microsoft365)$/i.test(provider ?? "");
-    const hostSavesSentMail = (host: string | undefined) => {
-        const normalizedHost = host?.toLowerCase() ?? "";
-        return managedSentDomains.some((domain) =>
-            normalizedHost === domain || normalizedHost.endsWith(`.${domain}`),
-        );
-    };
-    const providerSavesSentMail = managedProvider ||
-        hostSavesSentMail(result.data.host) ||
-        hostSavesSentMail(result.data.smtp?.host);
+    const { host, port, secure, ...rest } = config;
+    return { ...rest, imap: { host, port, secure } };
+}
+
+export function validateMailboxConnectionConfig(input: unknown): MailboxConnectionConfig {
+    const result = mailboxConnectionConfigSchema.safeParse(normalizeLegacyMailboxConfig(input));
+    if (!result.success) {
+        const issue = result.error.issues[0];
+        throw new MailboxConfigurationError(issue?.message ?? "Mailbox connection configuration is invalid.");
+    }
+
     return {
         ...result.data,
-        saveToSent: result.data.saveToSent ?? !providerSavesSentMail,
-        ...(result.data.smtp
-            ? {
-                smtp: {
-                    ...result.data.smtp,
-                },
-            }
-            : {}),
+        saveToSent: result.data.saveToSent ?? true,
     };
 }

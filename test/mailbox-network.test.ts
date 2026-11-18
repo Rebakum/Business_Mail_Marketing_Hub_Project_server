@@ -1,27 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    isMailboxHostAllowed,
     isPublicMailboxAddress,
     mailboxPortPolicy,
     normalizeMailboxHostname,
-    parseMailboxAllowedHosts,
 } from "../src/app/lib/mailboxNetwork";
 import { MailboxConfigurationError, validateMailboxConnectionConfig } from "../src/app/lib/mailboxConfig";
-
-test("mailbox allowlists normalize case and whitespace and support comma-separated hosts", () => {
-    assert.deepEqual(
-        [...parseMailboxAllowedHosts(" SMTP.GMAIL.COM , imap.gmail.com , smtp.gmail.com ")],
-        ["smtp.gmail.com", "imap.gmail.com"],
-    );
-});
 
 test("mailbox hostnames normalize case, trailing dots, and IDNs", () => {
     assert.equal(normalizeMailboxHostname("IMAP.GMAIL.COM."), "imap.gmail.com");
     assert.equal(normalizeMailboxHostname("münich.example"), "xn--mnich-kva.example");
-    assert.equal(normalizeMailboxHostname("imap.hostinger.com"), "imap.hostinger.com");
-    assert.equal(normalizeMailboxHostname("imap.stackmail.com"), "imap.stackmail.com");
-    assert.equal(normalizeMailboxHostname("mail.example-cpanel.com"), "mail.example-cpanel.com");
+    assert.equal(normalizeMailboxHostname("imap.custom-domain.example"), "imap.custom-domain.example");
 });
 
 test("mailbox hostnames reject literals, local names, ambiguous encodings, and URL syntax", () => {
@@ -48,17 +37,6 @@ test("mailbox hostnames reject literals, local names, ambiguous encodings, and U
     ]) {
         assert.equal(normalizeMailboxHostname(host), null, host);
     }
-});
-
-test("strict mailbox host allowlists remain exact while unset allowlists permit validated names", () => {
-    assert.equal(isMailboxHostAllowed("smtp.gmail.com", undefined), true);
-    assert.equal(isMailboxHostAllowed("SMTP.GMAIL.COM.", "smtp.gmail.com"), true);
-    assert.equal(isMailboxHostAllowed("smtp.other.com", "smtp.gmail.com"), false);
-    assert.equal(isMailboxHostAllowed("smtp.gmail.com", ""), false);
-    assert.deepEqual([...parseMailboxAllowedHosts("SMTP.GMAIL.COM., imap.hostinger.com")], [
-        "smtp.gmail.com",
-        "imap.hostinger.com",
-    ]);
 });
 
 test("public address policy rejects special, reserved, mapped-private, and translated ranges", () => {
@@ -122,8 +100,3 @@ test("only required TLS ports and matching TLS modes are accepted", () => {
     }
 });
 
-test("missing, empty, and wildcard allowlists parse to no permitted hosts", () => {
-    assert.equal(parseMailboxAllowedHosts(undefined).size, 0);
-    assert.equal(parseMailboxAllowedHosts(" , , ").size, 0);
-    assert.equal(parseMailboxAllowedHosts("*.gmail.com").size, 0);
-});

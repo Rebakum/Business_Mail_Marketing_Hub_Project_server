@@ -34,17 +34,15 @@ function createFixture(options: {
     verifyError?: unknown;
     sendError?: unknown;
     organization?: string;
+    imapEnabled?: boolean;
     smtpHost?: string;
     smtpPort?: number;
     smtpSecure?: boolean;
-    smtpAllowlist?: string;
-    dynamicAllowlist?: boolean;
     rebindAddresses?: string[];
     timeout?: string;
     verifyHangs?: boolean;
     resolvedAddresses?: string[];
     resolveError?: unknown;
-    provider?: string;
     saveToSent?: boolean;
     appendResult?: boolean | null;
     appendError?: unknown;
@@ -120,14 +118,18 @@ function createFixture(options: {
                 return {
                     id: mailboxId,
                     organizationId: organization,
-                    provider: options.provider ?? "imap",
+                    provider: "Custom / Other",
                     email: "support@example.invalid",
                     connectionConfig: {
-                        host: "imap.example.invalid",
-                        port: 993,
-                        secure: true,
                         username: "support@example.invalid",
                         ...(options.saveToSent === undefined ? {} : { saveToSent: options.saveToSent }),
+                        ...(options.imapEnabled === false ? {} : {
+                            imap: {
+                                host: "imap.example.invalid",
+                                port: 993,
+                                secure: true,
+                            },
+                        }),
                         smtp: {
                             host: options.smtpHost ?? "smtp.example.invalid",
                             port: options.smtpPort ?? 465,
@@ -145,11 +147,6 @@ function createFixture(options: {
             calls.verificationOutcomes.push(outcome);
         },
         getEnvironment: () => ({
-            MAILHUB_SMTP_ALLOWED_HOSTS: options.dynamicAllowlist
-                ? undefined
-                : options.smtpAllowlist === undefined
-                    ? "smtp.example.invalid"
-                    : options.smtpAllowlist,
             MAILHUB_SMTP_CONNECTION_TIMEOUT: options.timeout ?? "30000",
         }),
         logDiagnostic: (diagnostic) => calls.diagnostics.push(diagnostic),
@@ -334,11 +331,9 @@ test("regular SMTP sends save the exact serialized message and tolerate Sent app
     assert.doesNotMatch(JSON.stringify(calls.sentCopyDiagnostics), /synthetic-mailbox-password|Private message body|Private subject/);
 });
 
-test("managed providers, disabled settings, campaigns, and test sends skip Sent-copy work", async () => {
+test("disabled Sent-folder saving, campaign sends, and test sends skip Sent-copy work", async () => {
     for (const configuration of [
-        { provider: "gmail" },
-        { provider: "imap", smtpHost: "smtp.office365.com", smtpAllowlist: "smtp.office365.com" },
-        { provider: "imap", saveToSent: false },
+        { saveToSent: false },
     ]) {
         const { service, calls } = createFixture(configuration);
         const result = await service.send(organizationId, mailboxId, sendEmailSchema.parse({
@@ -378,10 +373,9 @@ test("raw-message generation failure does not block SMTP submission", async () =
     }]);
 });
 
-test("SMTP normalizes a trailing dot and accepts an exact hostname allowlist", async () => {
+test("SMTP normalizes a trailing dot and verifies any saved public hostname", async () => {
     const { service, calls } = createFixture({
         smtpHost: "SMTP.GMAIL.COM.",
-        smtpAllowlist: "smtp.other.invalid, SMTP.GMAIL.COM.",
     });
 
     assert.deepEqual(await service.verifyConnection(organizationId, mailboxId), { connected: true });
@@ -395,7 +389,6 @@ test("SMTP normalizes a trailing dot and accepts an exact hostname allowlist", a
 test("SMTP permits a dynamic custom host while pinning DNS and preserving TLS hostname verification", async () => {
     const { service, calls } = createFixture({
         smtpHost: "smtp.custom-cpanel.example",
-        dynamicAllowlist: true,
         rebindAddresses: ["93.184.216.34", "127.0.0.1"],
     });
     await service.verifyConnection(organizationId, mailboxId);
@@ -409,7 +402,6 @@ test("SMTP port 587 requires STARTTLS", async () => {
         smtpHost: "smtp.stackmail.com",
         smtpPort: 587,
         smtpSecure: false,
-        smtpAllowlist: "smtp.stackmail.com",
     });
     await service.verifyConnection(organizationId, mailboxId);
     assert.equal(calls.transportOptions[0].port, 587);
@@ -419,7 +411,6 @@ test("SMTP port 587 requires STARTTLS", async () => {
 
 test("SMTP rejects mixed public/private DNS answers and sanitizes DNS failures", async () => {
     const mixed = createFixture({
-        dynamicAllowlist: true,
         resolvedAddresses: ["93.184.216.34", "169.254.169.254"],
     });
     await assert.rejects(
@@ -429,7 +420,6 @@ test("SMTP rejects mixed public/private DNS answers and sanitizes DNS failures",
     assert.equal(mixed.calls.transportOptions.length, 0);
 
     const dnsFailure = createFixture({
-        dynamicAllowlist: true,
         resolveError: new Error("resolver leaked private answer"),
     });
     await assert.rejects(
@@ -467,24 +457,29 @@ test("SMTP TLS failures and timeouts are categorized without exposing transport 
     assert.equal(timeout.calls.closed, 1);
 });
 
-test("SMTP rejects misspelled or unlisted hosts and an empty allowlist before decrypting credentials", async () => {
-    for (const [smtpHost, smtpAllowlist] of [
-        ["smpt.gmail.com", "smtp.gmail.com"],
-        ["smtp.unknown.invalid", "smtp.gmail.com"],
-        ["smtp.gmail.com", ""],
-    ]) {
-        const { service, calls } = createFixture({ smtpHost, smtpAllowlist });
+test("invalid SMTP port and TLS mode are rejected before credential decryption", async () => {
+    const { service, calls } = createFixture({ smtpPort: 25 });
+    await assert.rejects(
+        () => service.verifyConnection(organizationId, mailboxId),
+        (error: unknown) => error instanceof AppError &&
+            error.statusCode === 409 &&
+            error.message === "SMTP must use port 465 with implicit TLS or port 587 with STARTTLS.",
+    );
+    assert.equal(calls.decryptCount, 0);
+});
 
-        await assert.rejects(
-            () => service.verifyConnection(organizationId, mailboxId),
-            (error: unknown) => error instanceof AppError && error.statusCode === 403,
-        );
-        assert.equal(calls.decryptCount, 0);
-        assert.equal(calls.diagnostics[0]?.category, "host_not_allowed");
-        assert.equal(calls.diagnostics[0]?.mailboxId, mailboxId);
-        assert.equal(calls.diagnostics[0]?.connectionStage, "host_allowlist");
-        assert.doesNotMatch(JSON.stringify(calls.diagnostics), new RegExp(secret));
-    }
+test("SMTP-only mailboxes send without attempting IMAP Sent-folder append", async () => {
+    const { service, calls } = createFixture({ imapEnabled: false });
+    const result = await service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        to: ["synthetic@example.invalid"],
+        subject: "SMTP-only test",
+        text: "Mocked send",
+    }));
+
+    assert.equal(result.acceptedCount, 1);
+    assert.equal(result.sentCopySaved, undefined);
+    assert.equal(calls.rawBuilds.length, 0);
+    assert.equal(calls.appendedMessages.length, 0);
 });
 
 test("SMTP authentication and delivery errors do not expose credentials or message content", async () => {
@@ -667,7 +662,7 @@ test("SMTP partial recipient rejection returns only safe recipient addresses", a
     assert.doesNotMatch(JSON.stringify(result), /private provider diagnostics|must not be returned/);
 });
 
-test("SMTP refuses cross-organization mailboxes and unapproved SMTP hosts", async () => {
+test("SMTP refuses cross-organization mailbox access", async () => {
     const { service, calls } = createFixture();
     await assert.rejects(
         () => service.send(otherOrganizationId, mailboxId, sendEmailSchema.parse({
@@ -679,49 +674,6 @@ test("SMTP refuses cross-organization mailboxes and unapproved SMTP hosts", asyn
     );
     assert.deepEqual(calls.scopedIds, [[otherOrganizationId, mailboxId]]);
     assert.equal(calls.transportOptions.length, 0);
-
-    const unapproved = createMailboxEmailService({
-        repository: {
-            async find() {
-                return {
-                    id: mailboxId,
-                    organizationId,
-                    provider: "imap",
-                    email: "support@example.invalid",
-                    connectionConfig: {
-                        host: "imap.example.invalid",
-                        port: 993,
-                        secure: true,
-                        username: "support@example.invalid",
-                        smtp: { host: "smtp.example.invalid", port: 465, secure: true },
-                    },
-                    credentialCiphertext: Buffer.from("encrypted"),
-                    credentialNonce: Buffer.alloc(12),
-                    credentialAuthTag: Buffer.alloc(16),
-                    credentialKeyVersion: "v1",
-                };
-            },
-        },
-        getEnvironment: () => ({ MAILHUB_SMTP_ALLOWED_HOSTS: "" }),
-        resolveHost: async () => ["93.184.216.34"],
-        createTransport: () => {
-            throw new Error("Transport must not be created for an unapproved host.");
-        },
-        decryptCredential: () => secret,
-        imap: {
-            appendSentMessage: async () => true,
-            getMessage: async () => sourceMessage,
-            getMessageAttachment: async () => ({
-                filename: "report.pdf",
-                content: Buffer.from(""),
-                size: 0,
-            }),
-        },
-    });
-    await assert.rejects(
-        () => unapproved.verifyConnection(organizationId, mailboxId),
-        (error: unknown) => error instanceof AppError && error.statusCode === 403,
-    );
 });
 
 test("attachment MIME, individual size, total size and recipient headers are validated", async () => {

@@ -90,3 +90,37 @@ test("authentication limiter keeps counters isolated by client IP", () => {
     assert.equal(firstIp.statusCode, 200);
     assert.equal(secondIp.statusCode, 200);
 });
+
+test("verification limiter enforces both IP and normalized email keys", () => {
+    const limiter = createAuthRateLimiter({
+        max: 1,
+        windowMs: 60_000,
+        message: "Too many verification attempts",
+        keySelectors: [
+            (req) => `ip:${req.ip}`,
+            (req) => {
+                const body = req.body as { email?: string } | undefined;
+                return body?.email ? `email:${body.email.trim().toLowerCase()}` : null;
+            },
+        ],
+    });
+    const invoke = (ip: string, email: string) => {
+        const result = responseDouble();
+        let nextCalled = false;
+        limiter(
+            { ip, body: { email } } as Request,
+            result.response,
+            () => { nextCalled = true; },
+        );
+        return { result, nextCalled };
+    };
+
+    assert.equal(invoke("192.0.2.31", "Person@example.invalid").nextCalled, true);
+    const sameEmail = invoke("192.0.2.32", "person@example.invalid");
+    assert.equal(sameEmail.nextCalled, false);
+    assert.equal(sameEmail.result.statusCode, 429);
+
+    const sameIp = invoke("192.0.2.31", "other@example.invalid");
+    assert.equal(sameIp.nextCalled, false);
+    assert.equal(sameIp.result.statusCode, 429);
+});

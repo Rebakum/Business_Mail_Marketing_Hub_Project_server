@@ -43,8 +43,7 @@ function createFixture(options: {
     host?: string;
     port?: number;
     secure?: boolean;
-    allowedHosts?: string;
-    dynamicAllowlist?: boolean;
+    imapEnabled?: boolean;
     resolvedAddresses?: string[];
     rebindAddresses?: string[];
     timeout?: string;
@@ -104,10 +103,19 @@ function createFixture(options: {
         id: mailboxId,
         organizationId,
         connectionConfig: {
-            host: options.host ?? "imap.example.invalid",
-            port: options.port ?? 993,
-            secure: options.secure ?? true,
             username: "test@example.invalid",
+            ...(options.imapEnabled === false ? {} : {
+                imap: {
+                    host: options.host ?? "imap.example.invalid",
+                    port: options.port ?? 993,
+                    secure: options.secure ?? true,
+                },
+            }),
+            smtp: {
+                host: "smtp.example.invalid",
+                port: 465,
+                secure: true,
+            },
         },
         credentialCiphertext: Buffer.from("encrypted"),
         credentialNonce: Buffer.alloc(12),
@@ -225,11 +233,6 @@ function createFixture(options: {
             calls.verificationOutcomes.push(outcome);
         },
         getEnvironment: () => ({
-            MAILHUB_IMAP_ALLOWED_HOSTS: options.dynamicAllowlist
-                ? undefined
-                : options.allowedHosts === undefined
-                    ? "imap.example.invalid"
-                    : options.allowedHosts,
             MAILHUB_IMAP_CONNECTION_TIMEOUT: options.timeout ?? "30000",
             MAILHUB_CURSOR_SIGNING_KEY: cursorKey,
         }),
@@ -309,10 +312,9 @@ test("IMAP connection uses TLS, pinned public DNS, and always cleans up", async 
     assert.equal(calls.loggedOut, 1);
 });
 
-test("IMAP normalizes a trailing dot and accepts an exact hostname allowlist", async () => {
+test("IMAP normalizes a trailing dot and verifies any saved public hostname", async () => {
     const { service, calls } = createFixture({
         host: "IMAP.GMAIL.COM.",
-        allowedHosts: "imap.other.invalid, IMAP.GMAIL.COM.",
     });
 
     assert.deepEqual(await service.testConnection(organizationId, mailboxId), { connected: true });
@@ -325,7 +327,6 @@ test("IMAP normalizes a trailing dot and accepts an exact hostname allowlist", a
 test("IMAP supports dynamic custom hosts and pins the single validated DNS answer", async () => {
     const { service, calls } = createFixture({
         host: "mail.custom-cpanel.example",
-        dynamicAllowlist: true,
         rebindAddresses: ["93.184.216.34", "127.0.0.1"],
     });
     await service.testConnection(organizationId, mailboxId);
@@ -339,7 +340,6 @@ test("IMAP port 143 requires STARTTLS and verifies the configured hostname", asy
         host: "imap.hostinger.com",
         port: 143,
         secure: false,
-        allowedHosts: "imap.hostinger.com",
     });
     await service.testConnection(organizationId, mailboxId);
     assert.equal(calls.clientOptions?.secure, false);
@@ -466,12 +466,6 @@ test("IMAP rejects any mixed public and private DNS answer and DNS failures safe
     );
     assert.equal(privateAddress.calls.clientOptions, undefined);
 
-    const notAllowed = createFixture({ host: "other.example.invalid" });
-    await assert.rejects(
-        () => notAllowed.service.testConnection(organizationId, mailboxId),
-        (error: unknown) => error instanceof AppError && error.statusCode === 403,
-    );
-
     const dnsFailure = createFixture({ resolveError: new Error("secret resolver response") });
     await assert.rejects(
         () => dnsFailure.service.testConnection(organizationId, mailboxId),
@@ -481,22 +475,15 @@ test("IMAP rejects any mixed public and private DNS answer and DNS failures safe
     );
 });
 
-test("IMAP rejects an empty allowlist safely", async () => {
-    const { service, calls } = createFixture({
-        host: "imap.gmail.com",
-        allowedHosts: "",
-    });
-
+test("SMTP-only mailboxes return a clear error for inbox operations", async () => {
+    const { service, calls } = createFixture({ imapEnabled: false });
     await assert.rejects(
         () => service.testConnection(organizationId, mailboxId),
-        (error: unknown) => error instanceof AppError && error.statusCode === 403,
+        (error: unknown) => error instanceof AppError &&
+            error.statusCode === 409 &&
+            error.message === "IMAP is not configured for this mailbox.",
     );
     assert.equal(calls.clientOptions, undefined);
-    assert.deepEqual(calls.diagnostics[0], {
-        category: "host_not_allowed",
-        mailboxId,
-        connectionStage: "host_allowlist",
-    });
 });
 
 test("folder listing and message details stay read-only and sanitize HTML", async () => {

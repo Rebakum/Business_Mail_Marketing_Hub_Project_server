@@ -9,11 +9,14 @@ import { AppError } from "@/app/errorHelpers/AppError";
 import { createMailboxCredentialCipher, type NullableMailboxCredentialEnvelope } from "@/app/lib/mailboxCredentials";
 import {
     isPublicMailboxAddress,
-    isMailboxHostAllowed,
     MailboxNetworkPolicyError,
     resolvePublicMailboxAddresses,
 } from "@/app/lib/mailboxNetwork";
-import { validateMailboxConnectionConfig, type MailboxConnectionConfig } from "@/app/lib/mailboxConfig";
+import {
+    MailboxConfigurationError,
+    validateMailboxConnectionConfig,
+    type MailboxConnectionConfig,
+} from "@/app/lib/mailboxConfig";
 import { prisma } from "@/app/lib/prisma";
 import { recordMailboxVerification } from "./mailbox.service";
 import {
@@ -47,7 +50,6 @@ interface MailboxRepository {
 }
 
 export interface MailboxEmailEnvironment {
-    MAILHUB_SMTP_ALLOWED_HOSTS?: string;
     MAILHUB_SMTP_CONNECTION_TIMEOUT?: string | number;
 }
 
@@ -145,8 +147,8 @@ interface MailboxEmailDependencies {
     };
 }
 
-const DEFAULT_TIMEOUT_MS = 30_000;
-const MAX_TIMEOUT_MS = 120_000;
+const DEFAULT_TIMEOUT_MS = 15_000;
+const MAX_TIMEOUT_MS = 30_000;
 const MAX_MESSAGE_ID_LENGTH = 252;
 
 async function buildRawMessage(mail: SendMailOptions): Promise<Buffer> {
@@ -244,7 +246,7 @@ function logSmtpDiagnostic(
         ? String(error.code).toUpperCase()
         : "";
     const code = syntheticCode ?? rawCode;
-    const category = connectionStage === "host_allowlist" || connectionStage === "public_ip_validation"
+    const category = connectionStage === "public_ip_validation"
         ? "host_not_allowed"
         : connectionStage === "dns_resolution"
             ? "dns_failure"
@@ -378,16 +380,16 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
 
         let config: MailboxConnectionConfig;
         try {
-            config = validateMailboxConnectionConfig(mailbox.connectionConfig, mailbox.provider);
-        } catch {
-            throw safeError(status.CONFLICT, "Mailbox connection configuration is invalid.");
+            config = validateMailboxConnectionConfig(mailbox.connectionConfig);
+        } catch (error) {
+            throw safeError(
+                status.CONFLICT,
+                error instanceof MailboxConfigurationError
+                    ? error.message
+                    : "Mailbox connection configuration is invalid.",
+            );
         }
-        if (!config.smtp) throw safeError(status.CONFLICT, "SMTP settings are not configured for this mailbox.");
-
-        if (!isMailboxHostAllowed(config.smtp.host, dependencies.getEnvironment().MAILHUB_SMTP_ALLOWED_HOSTS)) {
-            logSmtpDiagnostic(dependencies, new Error("Host policy rejected the hostname."), mailboxId, "host_allowlist");
-            throw safeError(status.FORBIDDEN, "SMTP server host is not allowed.");
-        }
+        if (!config.smtp) throw safeError(status.CONFLICT, "SMTP is not configured for this mailbox.");
 
         let credential: string;
         try {
@@ -658,7 +660,7 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
             };
             let sentCopySaved: boolean | undefined;
             let rawMessage: Buffer | undefined;
-            if (shouldSaveToSent && config.saveToSent) {
+            if (shouldSaveToSent && config.saveToSent && config.imap) {
                 try {
                     rawMessage = await (dependencies.buildRawMessage ?? buildRawMessage)(mail);
                 } catch {
@@ -677,7 +679,7 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
                 throw safeError(status.BAD_GATEWAY, "SMTP server rejected all email recipients.");
             }
 
-            if (shouldSaveToSent && config.saveToSent && rawMessage) {
+            if (shouldSaveToSent && config.saveToSent && config.imap && rawMessage) {
                 try {
                     const saved = await dependencies.imap.appendSentMessage(
                         organizationId,

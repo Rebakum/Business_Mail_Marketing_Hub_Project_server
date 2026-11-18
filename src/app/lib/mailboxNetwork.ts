@@ -44,18 +44,6 @@ export function normalizeMailboxHostname(input: string): string | null {
     return hostname;
 }
 
-export function parseMailboxAllowedHosts(value: string | undefined): Set<string> {
-    if (value === undefined) return new Set();
-    const hosts = value.split(",").map((host) => normalizeMailboxHostname(host.trim()));
-    return new Set(hosts.filter((host): host is string => host !== null));
-}
-
-export function isMailboxHostAllowed(host: string, allowlist: string | undefined): boolean {
-    const normalized = normalizeMailboxHostname(host);
-    if (!normalized) return false;
-    return allowlist === undefined || parseMailboxAllowedHosts(allowlist).has(normalized);
-}
-
 export function isPublicMailboxAddress(address: string): boolean {
     try {
         return ipaddr.parse(address).range() === "unicast";

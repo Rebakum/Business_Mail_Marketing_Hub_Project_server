@@ -5,6 +5,10 @@ import { AccountType, OrgRole, PlatformRole, UserStatus } from "../prisma/genera
 import { AppError } from "../src/app/errorHelpers/AppError";
 import { createAuthenticateMiddleware } from "../src/app/middleware/authenticates";
 import { createRequireOrgRole } from "../src/app/middleware/requireOrgRole";
+import {
+    createRequireMailHubAccess,
+    createRequireMailHubOrganization,
+} from "../src/app/middleware/mailHubAccess";
 import { requirePlatformRole } from "../src/app/middleware/requirePlatformRole";
 import type { IAuthenticatedUser } from "../src/app/interface/authenticatedUser";
 import { createToken, vefiryToken } from "../src/app/utils/jwt";
@@ -12,6 +16,7 @@ import { createToken, vefiryToken } from "../src/app/utils/jwt";
 const activeStaff = {
     id: "staff-user",
     email: "staff@example.invalid",
+    emailVerified: true,
     accountType: AccountType.STAFF,
     platformRole: PlatformRole.SUPER_ADMIN,
     status: UserStatus.ACTIVE,
@@ -21,6 +26,7 @@ const activeStaff = {
 type TestAccount = {
     id: string;
     email: string;
+    emailVerified: boolean;
     accountType: AccountType;
     platformRole: PlatformRole;
     status: UserStatus;
@@ -42,6 +48,28 @@ function runMiddleware(
         },
     );
     return Promise.resolve(result).then(() => ({ nextError, nextCalls, request }));
+}
+
+function runMailHubOrganizationParam(
+    middleware: (
+        req: Request,
+        res: Response,
+        next: (error?: unknown) => void,
+        organizationId: string,
+    ) => unknown,
+    request: Partial<Request>,
+    organizationId: string,
+) {
+    let nextError: unknown;
+    const result = middleware(
+        request as Request,
+        {} as Response,
+        (error?: unknown) => {
+            nextError = error;
+        },
+        organizationId,
+    );
+    return Promise.resolve(result).then(() => ({ nextError }));
 }
 
 function successfulVerifier() {
@@ -134,6 +162,7 @@ test("authentication uses current database account and role values instead of st
     assert.deepEqual((result.request as Request).user, {
         userId: activeStaff.id,
         email: activeStaff.email,
+        emailVerified: activeStaff.emailVerified,
         accountType: AccountType.STAFF,
         platformRole: PlatformRole.SUPER_ADMIN,
     });
@@ -184,6 +213,70 @@ test("platform RBAC permits intended staff roles and denies other roles and acco
         },
     );
     assert.equal((customerDenied.nextError as AppError).statusCode, 403);
+});
+
+test("Mail Hub access requires a verified customer or preserves Super Admin access", async () => {
+    const middleware = createRequireMailHubAccess();
+    const customer = {
+        userId: "customer",
+        email: "customer@example.invalid",
+        emailVerified: true,
+        accountType: AccountType.CUSTOMER,
+        platformRole: null,
+    } satisfies IAuthenticatedUser;
+    const allowed = await runMiddleware(middleware, { user: customer } as Partial<Request>);
+    assert.equal(allowed.nextError, undefined);
+
+    const unverified = await runMiddleware(
+        middleware,
+        { user: { ...customer, emailVerified: false } } as Partial<Request>,
+    );
+    assert.equal((unverified.nextError as AppError).statusCode, 403);
+
+    const admin = await runMiddleware(
+        middleware,
+        { user: { ...activeStaff, userId: activeStaff.id } as IAuthenticatedUser } as Partial<Request>,
+    );
+    assert.equal(admin.nextError, undefined);
+});
+
+test("Mail Hub organization authorization blocks user A from every user B resource group", async () => {
+    const orgA = "00000000-0000-4000-8000-000000000001";
+    const orgB = "00000000-0000-4000-8000-000000000002";
+    const middleware = createRequireMailHubOrganization(async (userId, organizationId) =>
+        userId === "user-a" && organizationId === orgA,
+    );
+    const user = {
+        userId: "user-a",
+        email: "a@example.invalid",
+        emailVerified: true,
+        accountType: AccountType.CUSTOMER,
+        platformRole: null,
+    } satisfies IAuthenticatedUser;
+    const resourceGroups = [
+        "mailboxes and messages",
+        "contacts and exports",
+        "contact lists",
+        "templates",
+        "campaigns and recipients",
+        "dashboard metrics",
+        "suppressions and unsubscribe administration",
+        "settings and activity logs",
+    ];
+
+    for (const resource of resourceGroups) {
+        const denied = await runMailHubOrganizationParam(middleware, {
+            user,
+            params: { organizationId: orgB },
+        } as Partial<Request>, orgB);
+        assert.equal((denied.nextError as AppError).statusCode, 404, resource);
+
+        const allowed = await runMailHubOrganizationParam(middleware, {
+            user,
+            params: { organizationId: orgA },
+        } as Partial<Request>, orgA);
+        assert.equal(allowed.nextError, undefined, resource);
+    }
 });
 
 test("organization OWNER and MEMBER access follow the allowed role list", async () => {

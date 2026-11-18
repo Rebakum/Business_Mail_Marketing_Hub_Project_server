@@ -172,9 +172,13 @@ function fakeRetryDatabase() {
             recipient.status = "QUEUED";
             return true;
         },
-        async resetOutbox(recipientId, attemptCount) {
+        async resetOutbox(organizationId, campaignId, recipientId, attemptCount) {
+            const recipient = recipients.find((item) =>
+                item.organizationId === organizationId &&
+                item.campaignId === campaignId &&
+                item.id === recipientId);
             const outbox = outboxes.get(recipientId);
-            if (!outbox) throw new Error("Missing outbox");
+            if (!recipient || !outbox) throw new Error("Missing outbox");
             outbox.idempotencyKey = `recipient-${recipientId}-retry-${attemptCount}`;
             outbox.status = "PENDING";
         },

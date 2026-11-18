@@ -60,6 +60,18 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 // ── Better Auth handler (must be before body parsers for raw body support) ────
+app.use("/api/auth", (req: Request, _res: Response, next: NextFunction) => {
+    const authPath = req.path.toLowerCase().replace(/\/+$/, "");
+    if (authPath === "/sign-up" || authPath.startsWith("/sign-up/")) {
+        next(new AppError(status.NOT_FOUND, "Use the personal workspace registration endpoint."));
+        return;
+    }
+    if (authPath === "/send-verification-email") {
+        next(new AppError(status.NOT_FOUND, "Use the verification email request endpoint."));
+        return;
+    }
+    next();
+});
 app.all("/api/auth/*path", toNodeHandler(auth));
 
 // ── Body / Cookie parsers ─────────────────────────────────────────────────────

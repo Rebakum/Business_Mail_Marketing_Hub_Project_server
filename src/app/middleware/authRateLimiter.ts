@@ -6,6 +6,7 @@ interface RateLimitOptions {
     max: number;
     windowMs: number;
     message: string;
+    keySelectors?: Array<(req: Request) => string | null>;
 }
 
 interface RateLimitEntry {
@@ -15,36 +16,26 @@ interface RateLimitEntry {
 
 const MAX_TRACKED_CLIENTS = 10_000;
 
-export const createAuthRateLimiter = ({ max, windowMs, message }: RateLimitOptions) => {
+export const createAuthRateLimiter = ({ max, windowMs, message, keySelectors }: RateLimitOptions) => {
     const clients = new Map<string, RateLimitEntry>();
     let requestsSinceCleanup = 0;
 
     return (req: Request, res: Response, next: NextFunction): void => {
         const now = Date.now();
         const clientIp = req.ip || req.socket.remoteAddress || "unknown";
-        const entry = clients.get(clientIp);
+        const selectedKeys = keySelectors?.map((selectKey) => selectKey(req)).filter(
+            (key): key is string => key !== null,
+        ) ?? [clientIp];
+        const keys = [...new Set(selectedKeys)];
+        const blockedEntries = keys
+            .map((key) => clients.get(key))
+            .filter((entry): entry is RateLimitEntry => Boolean(entry && entry.resetAt > now && entry.count >= max));
 
-        if (!entry || entry.resetAt <= now) {
-            if (!entry && clients.size >= MAX_TRACKED_CLIENTS) {
-                for (const [ip, tracked] of clients) {
-                    if (tracked.resetAt <= now) clients.delete(ip);
-                }
-
-                if (clients.size >= MAX_TRACKED_CLIENTS) {
-                    res.setHeader("Retry-After", String(Math.ceil(windowMs / 1000)));
-                    res.status(503).json({
-                        success: false,
-                        error: {
-                            code: "RATE_LIMIT_UNAVAILABLE",
-                            message: "Authentication is temporarily unavailable. Please try again later.",
-                        },
-                    });
-                    return;
-                }
-            }
-            clients.set(clientIp, { count: 1, resetAt: now + windowMs });
-        } else if (entry.count >= max) {
-            const retryAfter = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+        if (blockedEntries.length > 0) {
+            const retryAfter = Math.max(
+                1,
+                Math.ceil((Math.min(...blockedEntries.map(({ resetAt }) => resetAt)) - now) / 1000),
+            );
             res.setHeader("Retry-After", String(retryAfter));
             res.setHeader("RateLimit-Limit", String(max));
             res.setHeader("RateLimit-Remaining", "0");
@@ -57,23 +48,55 @@ export const createAuthRateLimiter = ({ max, windowMs, message }: RateLimitOptio
                 },
             });
             return;
-        } else {
-            entry.count += 1;
-            clients.set(clientIp, entry);
         }
 
-        const currentEntry = clients.get(clientIp);
-        if (currentEntry) {
-            const resetAfter = Math.max(1, Math.ceil((currentEntry.resetAt - now) / 1000));
+        const newKeys = keys.filter((key) => {
+            const entry = clients.get(key);
+            return !entry || entry.resetAt <= now;
+        });
+        if (newKeys.length > 0 && clients.size + newKeys.length > MAX_TRACKED_CLIENTS) {
+            for (const [key, tracked] of clients) {
+                if (tracked.resetAt <= now) clients.delete(key);
+            }
+            if (clients.size + newKeys.length > MAX_TRACKED_CLIENTS) {
+                res.setHeader("Retry-After", String(Math.ceil(windowMs / 1000)));
+                res.status(503).json({
+                    success: false,
+                    error: {
+                        code: "RATE_LIMIT_UNAVAILABLE",
+                        message: "Authentication is temporarily unavailable. Please try again later.",
+                    },
+                });
+                return;
+            }
+        }
+
+        let remaining = max;
+        let resetAt = now + windowMs;
+        for (const key of keys) {
+            const entry = clients.get(key);
+            if (!entry || entry.resetAt <= now) {
+                clients.set(key, { count: 1, resetAt: now + windowMs });
+            } else {
+                entry.count += 1;
+            }
+            const currentEntry = clients.get(key);
+            if (currentEntry) {
+                remaining = Math.min(remaining, max - currentEntry.count);
+                resetAt = Math.min(resetAt, currentEntry.resetAt);
+            }
+        }
+        if (keys.length > 0) {
+            const resetAfter = Math.max(1, Math.ceil((resetAt - now) / 1000));
             res.setHeader("RateLimit-Limit", String(max));
-            res.setHeader("RateLimit-Remaining", String(Math.max(0, max - currentEntry.count)));
+            res.setHeader("RateLimit-Remaining", String(Math.max(0, remaining)));
             res.setHeader("RateLimit-Reset", String(resetAfter));
         }
 
         requestsSinceCleanup += 1;
         if (requestsSinceCleanup >= 256) {
-            for (const [ip, tracked] of clients) {
-                if (tracked.resetAt <= now) clients.delete(ip);
+            for (const [key, tracked] of clients) {
+                if (tracked.resetAt <= now) clients.delete(key);
             }
             requestsSinceCleanup = 0;
         }
@@ -90,8 +113,20 @@ export const loginRateLimit = createAuthRateLimiter({
     message: "Too many login attempts. Please try again later.",
 });
 
-export const registrationRateLimit = createAuthRateLimiter({
+const verificationRequestRateLimit = createAuthRateLimiter({
     max: authRateLimitConfig.registration.max,
     windowMs: authRateLimitConfig.registration.window * 1000,
     message: "Too many registration attempts. Please try again later.",
+    keySelectors: [
+        (req) => `ip:${req.ip || req.socket.remoteAddress || "unknown"}`,
+        (req) => {
+            const body = req.body as { email?: unknown } | undefined;
+            return typeof body?.email === "string" && body.email.trim()
+                ? `email:${body.email.trim().toLowerCase()}`
+                : null;
+        },
+    ],
 });
+
+export const registrationRateLimit = verificationRequestRateLimit;
+export { verificationRequestRateLimit };

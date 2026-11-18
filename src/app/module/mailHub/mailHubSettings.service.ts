@@ -16,6 +16,11 @@ interface MailHubSettingsRepository {
     save(organizationId: string, input: MailHubSettingsInput): Promise<MailHubSettingsRecord>;
 }
 
+interface CustomerSettingDefaults {
+    dailySendLimit: number;
+    ratePerMinute: number;
+}
+
 function databaseError(): AppError {
     return new AppError(status.INTERNAL_SERVER_ERROR, "Mail Hub settings operation failed.");
 }
@@ -32,7 +37,7 @@ export function createMailHubSettingsService(repository: MailHubSettingsReposito
     }
 
     return {
-        async get(organizationId: string) {
+        async get(organizationId: string, customerDefaults?: CustomerSettingDefaults) {
             await requireOrganization(organizationId);
             let settings: MailHubSettingsRecord | null;
             try {
@@ -40,13 +45,25 @@ export function createMailHubSettingsService(repository: MailHubSettingsReposito
             } catch {
                 throw databaseError();
             }
-            return settings ?? {
+            const result = settings ?? {
                 organizationId,
                 dailySendLimit: null,
                 ratePerMinute: null,
                 defaultMailboxId: null,
                 createdAt: null,
                 updatedAt: null,
+            };
+            if (!customerDefaults) return result;
+            return {
+                ...result,
+                dailySendLimit: Math.min(
+                    result.dailySendLimit ?? customerDefaults.dailySendLimit,
+                    customerDefaults.dailySendLimit,
+                ),
+                ratePerMinute: Math.min(
+                    result.ratePerMinute ?? customerDefaults.ratePerMinute,
+                    customerDefaults.ratePerMinute,
+                ),
             };
         },
 

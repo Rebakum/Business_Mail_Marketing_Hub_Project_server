@@ -149,7 +149,7 @@ test("legacy unbound credential envelopes remain decryptable during rollout", ()
     }), "legacy-secret");
 });
 
-test("mailbox connection configuration validates host, port, secure setting and username", () => {
+test("mailbox connection configuration accepts saved IMAP and SMTP settings and normalizes legacy records", () => {
     assert.deepEqual(
         validateMailboxConnectionConfig({
             host: "IMAP.Example.com",
@@ -158,10 +158,12 @@ test("mailbox connection configuration validates host, port, secure setting and 
             username: "mailbox@example.com",
         }),
         {
-            host: "imap.example.com",
-            port: 993,
-            secure: true,
             username: "mailbox@example.com",
+            imap: {
+                host: "imap.example.com",
+                port: 993,
+                secure: true,
+            },
             saveToSent: true,
         },
     );
@@ -203,10 +205,12 @@ test("mailbox connection configuration validates host, port, secure setting and 
             },
         }),
         {
-            host: "imap.example.com",
-            port: 993,
-            secure: true,
             username: "support@example.com",
+            imap: {
+                host: "imap.example.com",
+                port: 993,
+                secure: true,
+            },
             saveToSent: true,
             smtp: {
                 host: "smtp.example.com",
@@ -215,25 +219,19 @@ test("mailbox connection configuration validates host, port, secure setting and 
             },
         },
     );
-    assert.equal(validateMailboxConnectionConfig({
-        host: "imap.gmail.com",
-        port: 993,
-        secure: true,
-        username: "support@gmail.com",
-        smtp: { host: "smtp.gmail.com", port: 465, secure: true },
-    }, "gmail").saveToSent, false);
-    assert.equal(validateMailboxConnectionConfig({
-        host: "imap.example.com",
-        port: 993,
-        secure: true,
-        username: "support@example.com",
-        saveToSent: true,
-    }, "office365").saveToSent, true);
+    const smtpOnly = validateMailboxConnectionConfig({
+        username: "campaign@example.com",
+        smtp: { host: "smtp.custom.example", port: 587, secure: false },
+    });
+    assert.equal(smtpOnly.imap, undefined);
+    assert.deepEqual(smtpOnly.smtp, {
+        host: "smtp.custom.example",
+        port: 587,
+        secure: false,
+    });
+    assert.equal(smtpOnly.saveToSent, true);
     assert.throws(
         () => validateMailboxConnectionConfig({
-            host: "imap.example.com",
-            port: 993,
-            secure: true,
             username: "support@example.com",
             smtp: {
                 host: "smtp.example.com",
@@ -250,9 +248,7 @@ test("plaintext secrets and unknown properties are rejected without echoing valu
     const password = "do-not-echo-this-password";
     assert.throws(
         () => validateMailboxConnectionConfig({
-            host: "imap.example.com",
-            port: 993,
-            secure: true,
+            smtp: { host: "smtp.example.com", port: 465, secure: true },
             username: "mailbox@example.com",
             password,
         }),
@@ -265,9 +261,7 @@ test("plaintext secrets and unknown properties are rejected without echoing valu
 
     assert.throws(
         () => validateMailboxConnectionConfig({
-            host: "imap.example.com",
-            port: 993,
-            secure: true,
+            smtp: { host: "smtp.example.com", port: 465, secure: true },
             username: "mailbox@example.com",
             accessToken: "secret-token",
         }),

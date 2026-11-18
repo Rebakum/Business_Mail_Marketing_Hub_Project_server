@@ -13,8 +13,6 @@ function validEnvironment(): NodeJS.ProcessEnv {
         CORS_ALLOWED_ORIGINS: "https://app.example.invalid",
         MAILHUB_ENCRYPTION_KEY: "a".repeat(64),
         MAILHUB_ENCRYPTION_KEY_VERSION: "v1",
-        MAILHUB_IMAP_ALLOWED_HOSTS: "imap.example.invalid",
-        MAILHUB_SMTP_ALLOWED_HOSTS: "smtp.example.invalid",
         MAILHUB_CURSOR_SIGNING_KEY: "cursor-test-key-that-is-at-least-32-bytes",
         MAILHUB_UNSUBSCRIBE_TOKEN_KEY: "c".repeat(64),
         ACCESS_TOKEN_SECRET: "test-only-access-token-secret",
@@ -31,9 +29,7 @@ test("valid required and Mail Hub configuration is parsed into typed values", ()
         MAILHUB_ENCRYPTION_KEY_VERSION: "v1",
         MAILHUB_PREVIOUS_ENCRYPTION_KEYS: JSON.stringify({ "v0": "b".repeat(64) }),
         MAILHUB_IMAP_CONNECTION_TIMEOUT: "30000",
-        MAILHUB_SMTP_CONNECTION_TIMEOUT: "45000",
-        MAILHUB_IMAP_ALLOWED_HOSTS: "imap.example.invalid, mail.example.invalid",
-        MAILHUB_SMTP_ALLOWED_HOSTS: "smtp.example.invalid",
+        MAILHUB_SMTP_CONNECTION_TIMEOUT: "30000",
         MAILHUB_CURSOR_SIGNING_KEY: "cursor-test-key-that-is-at-least-32-bytes",
         MAILHUB_CAMPAIGN_WORKER_ENABLED: "false",
         MAILHUB_CAMPAIGN_WORKER_CONCURRENCY: "4",
@@ -52,7 +48,10 @@ test("valid required and Mail Hub configuration is parsed into typed values", ()
     assert.equal(config.MAILHUB_IMAP_CONNECTION_TIMEOUT, 30_000);
     assert.equal(config.MAILHUB_REDIS_URL, undefined);
     assert.equal(config.REDIS_URL, "redis://localhost:6379");
-    assert.equal(config.MAILHUB_IMAP_ALLOWED_HOSTS, "imap.example.invalid,mail.example.invalid");
+    assert.equal(config.MAILHUB_SMTP_CONNECTION_TIMEOUT, 30_000);
+    assert.equal(config.MAILHUB_DEFAULT_DAILY_SEND_LIMIT, 100);
+    assert.equal(config.MAILHUB_DEFAULT_RATE_PER_MINUTE, 5);
+    assert.equal(config.MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT, 25);
 });
 
 test("campaign email provider configuration accepts only explicit staging mock settings", () => {
@@ -94,25 +93,6 @@ test("production requires Mail Hub encryption, cursor, and unsubscribe keys at s
     }
 });
 
-test("production supports dynamic public-host validation when optional allowlists are unset", () => {
-    const environment = validEnvironment();
-    delete environment.MAILHUB_IMAP_ALLOWED_HOSTS;
-    delete environment.MAILHUB_SMTP_ALLOWED_HOSTS;
-    const config = loadEnvVariables(environment);
-    assert.equal(config.MAILHUB_IMAP_ALLOWED_HOSTS, undefined);
-    assert.equal(config.MAILHUB_SMTP_ALLOWED_HOSTS, undefined);
-});
-
-test("an explicitly empty mailbox allowlist remains strict mode", () => {
-    const config = loadEnvVariables({
-        ...validEnvironment(),
-        MAILHUB_IMAP_ALLOWED_HOSTS: "",
-        MAILHUB_SMTP_ALLOWED_HOSTS: "  ",
-    });
-    assert.equal(config.MAILHUB_IMAP_ALLOWED_HOSTS, "");
-    assert.equal(config.MAILHUB_SMTP_ALLOWED_HOSTS, "");
-});
-
 test("invalid URLs are rejected", () => {
     assert.throws(
         () => loadEnvVariables({ ...validEnvironment(), FRONTEND_URL: "not-a-url" }),
@@ -127,15 +107,23 @@ test("invalid numeric and boolean settings are rejected", () => {
     );
     assert.throws(
         () => loadEnvVariables({ ...validEnvironment(), MAILHUB_IMAP_CONNECTION_TIMEOUT: "999" }),
-        /MAILHUB_IMAP_CONNECTION_TIMEOUT must be between 1000 and 120000/,
+        /MAILHUB_IMAP_CONNECTION_TIMEOUT must be between 1000 and 30000/,
     );
     assert.throws(
         () => loadEnvVariables({ ...validEnvironment(), MAILHUB_CAMPAIGN_WORKER_ENABLED: "yes" }),
         /MAILHUB_CAMPAIGN_WORKER_ENABLED must be either/,
     );
+    assert.throws(
+        () => loadEnvVariables({ ...validEnvironment(), MAILHUB_DEFAULT_RATE_PER_MINUTE: "601" }),
+        /MAILHUB_DEFAULT_RATE_PER_MINUTE must be a positive integer/,
+    );
+    assert.throws(
+        () => loadEnvVariables({ ...validEnvironment(), AUTH_SMTP_HOST: "smtp.example.invalid" }),
+        /AUTH_SMTP_\* and AUTH_EMAIL_FROM must be configured together/,
+    );
 });
 
-test("invalid encryption, cursor, unsubscribe keys and wildcard hostnames are rejected", () => {
+test("invalid encryption, cursor, and unsubscribe keys are rejected", () => {
     assert.throws(
         () => loadEnvVariables({
             ...validEnvironment(),
@@ -151,10 +139,6 @@ test("invalid encryption, cursor, unsubscribe keys and wildcard hostnames are re
     assert.throws(
         () => loadEnvVariables({ ...validEnvironment(), MAILHUB_UNSUBSCRIBE_TOKEN_KEY: "invalid" }),
         /MAILHUB_UNSUBSCRIBE_TOKEN_KEY must be a 32-byte key/,
-    );
-    assert.throws(
-        () => loadEnvVariables({ ...validEnvironment(), MAILHUB_SMTP_ALLOWED_HOSTS: "*.example.invalid" }),
-        /MAILHUB_SMTP_ALLOWED_HOSTS must contain exact public DNS hostnames/,
     );
 });
 

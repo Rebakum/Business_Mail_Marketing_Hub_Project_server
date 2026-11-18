@@ -10,6 +10,7 @@ import { prisma } from "../lib/prisma";
 type AuthenticatedAccount = {
     id: string;
     email: string;
+    emailVerified: boolean;
     accountType: NonNullable<Express.Request["user"]>["accountType"];
     platformRole: NonNullable<Express.Request["user"]>["platformRole"];
     status: UserStatus;
@@ -59,6 +60,7 @@ export const createAuthenticateMiddleware = ({
             req.user = {
                 userId: user.id,
                 email: user.email,
+                emailVerified: user.emailVerified,
                 accountType: user.accountType,
                 platformRole: user.platformRole,
             };
@@ -77,6 +79,7 @@ export const authenticate = createAuthenticateMiddleware({
             select: {
                 id: true,
                 email: true,
+                emailVerified: true,
                 accountType: true,
                 platformRole: true,
                 status: true,

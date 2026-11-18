@@ -1,5 +1,4 @@
 import dotenv from "dotenv";
-import { normalizeMailboxHostname } from "../lib/mailboxNetwork";
 
 dotenv.config();
 
@@ -27,8 +26,6 @@ export interface EnvConfig {
     MAILHUB_REDIS_URL?: string;
     MAILHUB_IMAP_CONNECTION_TIMEOUT?: number;
     MAILHUB_SMTP_CONNECTION_TIMEOUT?: number;
-    MAILHUB_IMAP_ALLOWED_HOSTS?: string;
-    MAILHUB_SMTP_ALLOWED_HOSTS?: string;
     MAILHUB_CURSOR_SIGNING_KEY?: string;
     MAILHUB_ALLOW_LOCAL_DEV?: boolean;
     MAILHUB_CAMPAIGN_WORKER_ENABLED?: boolean;
@@ -40,6 +37,15 @@ export interface EnvConfig {
     MAILHUB_UNSUBSCRIBE_TOKEN_KEY?: string;
     MAILHUB_PUBLIC_URL?: string;
     MAILHUB_PUBLIC_API_URL?: string;
+    MAILHUB_DEFAULT_DAILY_SEND_LIMIT: number;
+    MAILHUB_DEFAULT_RATE_PER_MINUTE: number;
+    MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT: number;
+    AUTH_SMTP_HOST?: string;
+    AUTH_SMTP_PORT?: number;
+    AUTH_SMTP_SECURE?: boolean;
+    AUTH_SMTP_USERNAME?: string;
+    AUTH_SMTP_PASSWORD?: string;
+    AUTH_EMAIL_FROM?: string;
 }
 
 type Environment = NodeJS.ProcessEnv;
@@ -125,16 +131,6 @@ function validateUrl(
         throw new Error(`Environment variable ${name} must be a valid ${requireOrigin ? "origin" : "URL"}.`);
     }
     return value;
-}
-
-function validateHostAllowlist(name: string, value: string | undefined): string | undefined {
-    if (value === undefined) return undefined;
-    if (!value.trim()) return "";
-    const hosts = value.split(",").map((host) => normalizeMailboxHostname(host.trim()));
-    if (hosts.some((host) => host === null)) {
-        throw new Error(`Environment variable ${name} must contain exact public DNS hostnames without wildcards.`);
-    }
-    return [...new Set(hosts)].join(",");
 }
 
 function validateHexKey(name: string, value: string | undefined): string | undefined {
@@ -312,13 +308,34 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
     } else if (deploymentEnvironment) {
         throw new Error("Environment variable MAILHUB_DEPLOYMENT_ENV must be staging or production.");
     }
-    const imapTimeout = positiveInteger(environment, "MAILHUB_IMAP_CONNECTION_TIMEOUT", { maximum: 120_000 });
-    const smtpTimeout = positiveInteger(environment, "MAILHUB_SMTP_CONNECTION_TIMEOUT", { maximum: 120_000 });
+    const imapTimeout = positiveInteger(environment, "MAILHUB_IMAP_CONNECTION_TIMEOUT", { maximum: 30_000 });
+    const smtpTimeout = positiveInteger(environment, "MAILHUB_SMTP_CONNECTION_TIMEOUT", { maximum: 30_000 });
     if (imapTimeout !== undefined && imapTimeout < 1_000) {
-        throw new Error("Environment variable MAILHUB_IMAP_CONNECTION_TIMEOUT must be between 1000 and 120000.");
+        throw new Error("Environment variable MAILHUB_IMAP_CONNECTION_TIMEOUT must be between 1000 and 30000.");
     }
     if (smtpTimeout !== undefined && smtpTimeout < 1_000) {
-        throw new Error("Environment variable MAILHUB_SMTP_CONNECTION_TIMEOUT must be between 1000 and 120000.");
+        throw new Error("Environment variable MAILHUB_SMTP_CONNECTION_TIMEOUT must be between 1000 and 30000.");
+    }
+    const defaultDailySendLimit = positiveInteger(environment, "MAILHUB_DEFAULT_DAILY_SEND_LIMIT", { maximum: 1_000_000 }) ?? 100;
+    const defaultRatePerMinute = positiveInteger(environment, "MAILHUB_DEFAULT_RATE_PER_MINUTE", { maximum: 600 }) ?? 5;
+    const defaultDirectSendDailyLimit = positiveInteger(environment, "MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT", { maximum: 1_000_000 }) ?? 25;
+    const authSmtpHost = optionalValue(environment, "AUTH_SMTP_HOST");
+    const authSmtpPort = positiveInteger(environment, "AUTH_SMTP_PORT", { maximum: 65_535 });
+    const authSmtpSecure = optionalBoolean(environment, "AUTH_SMTP_SECURE");
+    const authSmtpUsername = optionalValue(environment, "AUTH_SMTP_USERNAME");
+    const authSmtpPassword = optionalValue(environment, "AUTH_SMTP_PASSWORD");
+    const authEmailFrom = optionalValue(environment, "AUTH_EMAIL_FROM");
+    const authEmailSettings = [
+        authSmtpHost,
+        authSmtpPort,
+        authSmtpSecure,
+        authSmtpUsername,
+        authSmtpPassword,
+        authEmailFrom,
+    ];
+    if (authEmailSettings.some((value) => value !== undefined) &&
+        authEmailSettings.some((value) => value === undefined)) {
+        throw new Error("AUTH_SMTP_* and AUTH_EMAIL_FROM must be configured together.");
     }
 
     return {
@@ -343,14 +360,6 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         MAILHUB_REDIS_URL: mailhubRedisUrl,
         MAILHUB_IMAP_CONNECTION_TIMEOUT: imapTimeout,
         MAILHUB_SMTP_CONNECTION_TIMEOUT: smtpTimeout,
-        MAILHUB_IMAP_ALLOWED_HOSTS: validateHostAllowlist(
-            "MAILHUB_IMAP_ALLOWED_HOSTS",
-            environment.MAILHUB_IMAP_ALLOWED_HOSTS,
-        ),
-        MAILHUB_SMTP_ALLOWED_HOSTS: validateHostAllowlist(
-            "MAILHUB_SMTP_ALLOWED_HOSTS",
-            environment.MAILHUB_SMTP_ALLOWED_HOSTS,
-        ),
         MAILHUB_CURSOR_SIGNING_KEY: cursorSigningKey,
         MAILHUB_ALLOW_LOCAL_DEV: allowLocalDev,
         MAILHUB_CAMPAIGN_WORKER_ENABLED: optionalBoolean(environment, "MAILHUB_CAMPAIGN_WORKER_ENABLED"),
@@ -365,6 +374,15 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         MAILHUB_UNSUBSCRIBE_TOKEN_KEY: unsubscribeTokenKey,
         MAILHUB_PUBLIC_URL: mailhubPublicUrl,
         MAILHUB_PUBLIC_API_URL: mailhubPublicApiUrl,
+        MAILHUB_DEFAULT_DAILY_SEND_LIMIT: defaultDailySendLimit,
+        MAILHUB_DEFAULT_RATE_PER_MINUTE: defaultRatePerMinute,
+        MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT: defaultDirectSendDailyLimit,
+        AUTH_SMTP_HOST: authSmtpHost,
+        AUTH_SMTP_PORT: authSmtpPort,
+        AUTH_SMTP_SECURE: authSmtpSecure,
+        AUTH_SMTP_USERNAME: authSmtpUsername,
+        AUTH_SMTP_PASSWORD: authSmtpPassword,
+        AUTH_EMAIL_FROM: authEmailFrom,
     };
 }
 

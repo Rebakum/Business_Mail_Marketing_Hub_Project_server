@@ -101,14 +101,19 @@ test("health endpoint and custom authentication route limits are wired", async (
     assert.deepEqual(registration.statuses, [400, 400, 400, 429]);
     assert.ok(Number(registration.headers?.get("retry-after")) > 0);
     assert.equal(registration.headers?.get("ratelimit-limit"), "3");
+
+    const verification = await postSeries(
+        "/api/v1/auth/resend-verification-email",
+        4,
+        "198.51.100.13",
+    );
+    assert.deepEqual(verification.statuses, [400, 400, 400, 429]);
 });
 
 test("Better Auth endpoint-specific sign-in, sign-up, reset, and verification limits are wired", async () => {
     const endpoints = [
         { path: "/api/auth/sign-in/email", count: 6, max: 5, ip: "198.51.100.21" },
-        { path: "/api/auth/sign-up/email", count: 4, max: 3, ip: "198.51.100.22" },
         { path: "/api/auth/request-password-reset", count: 4, max: 3, ip: "198.51.100.23" },
-        { path: "/api/auth/send-verification-email", count: 4, max: 3, ip: "198.51.100.24" },
     ];
 
     for (const endpoint of endpoints) {
@@ -118,6 +123,22 @@ test("Better Auth endpoint-specific sign-in, sign-up, reset, and verification li
         assert.ok(Number(result.headers?.get("x-retry-after")) > 0);
         assert.deepEqual(result.statuses.slice(0, -1), Array(endpoint.count - 1).fill(400));
     }
+
+    const directVerification = await fetch(`${baseUrl}/api/auth/send-verification-email`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "bypass@example.invalid" }),
+    });
+    await directVerification.arrayBuffer();
+    assert.equal(directVerification.status, 404, "verification sends must use the throttled API route");
+
+    const directSignup = await fetch(`${baseUrl}/api/auth/sign-up/email`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "bypass@example.invalid", password: "irrelevant" }),
+    });
+    await directSignup.arrayBuffer();
+    assert.equal(directSignup.status, 404, "direct Better Auth signup must remain closed");
 
     const resetCallback = await getSeries(
         "/api/auth/reset-password/test-token",

@@ -2,7 +2,10 @@
 import { fromNodeHeaders as betterAuthFromNodeHeaders } from "better-auth/node";
 
 import status from "http-status";
-import { registerUserSchema } from "@/app/validations/registration.validation";
+import {
+    registerUserSchema,
+    resendVerificationEmailSchema,
+} from "@/app/validations/registration.validation";
 import { AuthService } from "./auth.service";
 import { Request, Response } from "express";
 import { catchAsync } from "@/app/shared/catchAsync";
@@ -24,10 +27,29 @@ export const AuthController = {
         );
 
         sendResponse(res, {
-            httpStatusCode: status.CREATED,
+            httpStatusCode: data.created ? status.CREATED : status.OK,
             success: true,
-            message: "Account created successfully.",
+            message: data.created
+                ? "Account created. Check your email for a verification link."
+                : "This email is registered but not verified. We sent a new verification link.",
             result: data,
+        });
+    }),
+
+    resendVerificationEmail: catchAsync(async (req: Request, res: Response) => {
+        const { email } = resendVerificationEmailSchema.parse(req.body);
+        const sent = await AuthService.resendVerificationEmail(
+            email,
+            betterAuthFromNodeHeaders(req.headers),
+        );
+
+        sendResponse(res, {
+            httpStatusCode: status.OK,
+            success: true,
+            message: sent
+                ? "This email is registered but not verified. We sent a new verification link."
+                : "If an unverified account exists for this email, a verification link has been sent.",
+            result: null,
         });
     }),
 
@@ -98,7 +120,15 @@ export const AuthController = {
 
         const dbUser = await prisma.user.findUnique({
             where: { id: userId },
-            select: { id: true, name: true, email: true, accountType: true, platformRole: true, status: true },
+            select: {
+                id: true,
+                name: true,
+                email: true,
+                emailVerified: true,
+                accountType: true,
+                platformRole: true,
+                status: true,
+            },
         });
 
         if (!dbUser || dbUser.status !== "ACTIVE") {

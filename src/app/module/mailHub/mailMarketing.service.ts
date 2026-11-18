@@ -4,7 +4,10 @@ import sanitizeHtml from "sanitize-html";
 import status from "http-status";
 import { Prisma } from "../../../../prisma/generated/prisma/client";
 import { envVars } from "@/app/config/env";
+import { resolveCampaignSendLimits } from "./mailHubSendLimits";
+import { getCustomerMailHubQuotas } from "./mailHubUsage.service";
 import { AppError } from "@/app/errorHelpers/AppError";
+import { validateMailboxConnectionConfig } from "@/app/lib/mailboxConfig";
 import { prisma } from "@/app/lib/prisma";
 import { recordAudit } from "./auditLog";
 import {
@@ -388,7 +391,7 @@ export async function updateContact(
                 : undefined
         );
         return transaction.contact.update({
-            where: { id: contactId },
+            where: { id: contactId, organizationId },
             data: {
                 ...(email === undefined ? {} : { email }),
                 ...(input.name === undefined ? {} : { name: input.name }),
@@ -632,7 +635,7 @@ export async function updateContactList(organizationId: string, listId: string, 
     }));
     if (!list) throw appError(status.NOT_FOUND, "Contact list not found.");
     return databaseOperation(() => prisma.contactList.update({
-        where: { id: listId },
+        where: { id: listId, organizationId },
         data: { name },
         include: { _count: { select: { members: true } } },
     }), "A list with this name already exists in the organization.");
@@ -887,7 +890,7 @@ export async function updateEmailTemplate(organizationId: string, templateId: st
     }));
     if (!template) throw appError(status.NOT_FOUND, "Email template not found.");
     return databaseOperation(() => prisma.emailTemplate.update({
-        where: { id: templateId },
+        where: { id: templateId, organizationId },
         data: {
             ...input,
             ...(input.bodyHtml === undefined ? {} : { bodyHtml: sanitizeMarketingTemplateHtml(input.bodyHtml) }),
@@ -911,12 +914,26 @@ async function validateCampaignReferences(
             ? transaction.emailTemplate.findFirst({ where: { id: input.templateId, organizationId }, select: { id: true } })
             : null,
         input.mailboxId
-            ? transaction.mailbox.findFirst({ where: { id: input.mailboxId, organizationId }, select: { id: true } })
+            ? transaction.mailbox.findFirst({
+                where: { id: input.mailboxId, organizationId },
+                select: { id: true, connectionConfig: true },
+            })
             : null,
         transaction.contactList.findMany({ where: { id: { in: input.listIds }, organizationId }, select: { id: true } }),
     ])));
     if (input.templateId && !template) throw appError(status.NOT_FOUND, "Email template not found in this organization.");
     if (input.mailboxId && !mailbox) throw appError(status.NOT_FOUND, "Mailbox not found in this organization.");
+    if (mailbox) {
+        let connectionConfig: ReturnType<typeof validateMailboxConnectionConfig>;
+        try {
+            connectionConfig = validateMailboxConnectionConfig(mailbox.connectionConfig);
+        } catch {
+            throw appError(status.CONFLICT, "Campaign sender mailbox configuration is invalid.");
+        }
+        if (!connectionConfig.smtp) {
+            throw appError(status.CONFLICT, "Campaign sender mailbox needs SMTP configuration.");
+        }
+    }
     if (lists.length !== input.listIds.length) throw appError(status.NOT_FOUND, "One or more contact lists were not found in this organization.");
 }
 
@@ -996,13 +1013,13 @@ export async function updateCampaign(organizationId: string, campaignId: string,
             let canUpdateTemplate = false;
             if (campaign.emailTemplateId) {
                 const references = await transaction.campaign.count({
-                    where: { emailTemplateId: campaign.emailTemplateId },
+                    where: { emailTemplateId: campaign.emailTemplateId, organizationId },
                 });
                 canUpdateTemplate = references === 1 && (templateId === undefined || templateId === campaign.emailTemplateId);
             }
             if (canUpdateTemplate && campaign.emailTemplateId) {
                 await transaction.emailTemplate.update({
-                    where: { id: campaign.emailTemplateId },
+                    where: { id: campaign.emailTemplateId, organizationId },
                     data: {
                         name: fields.name ?? campaign.name,
                         subject: fields.subjectLine ?? campaign.emailTemplate?.subject ?? "",
@@ -1024,7 +1041,7 @@ export async function updateCampaign(organizationId: string, campaignId: string,
             }
         }
         const updated = await transaction.campaign.update({
-            where: { id: campaignId },
+            where: { id: campaignId, organizationId },
             data: {
                 ...fields,
                 ...(emailTemplateId ? { emailTemplateId } : {}),
@@ -1068,7 +1085,7 @@ export async function listCampaigns(organizationId: string, page: number, limit:
     const grouped = campaignIds.length
         ? await databaseOperation(() => prisma.campaignRecipient.groupBy({
             by: ["campaignId", "status"],
-            where: { campaignId: { in: campaignIds } },
+            where: { campaignId: { in: campaignIds }, campaign: { organizationId } },
             _count: { _all: true },
         }))
         : [];
@@ -1099,7 +1116,7 @@ export async function getCampaign(organizationId: string, campaignId: string) {
     if (!campaign) throw appError(status.NOT_FOUND, "Campaign not found.");
     const deliveryCounts = await databaseOperation(() => prisma.campaignRecipient.groupBy({
         by: ["status"],
-        where: { campaignId },
+        where: { campaignId, campaign: { organizationId } },
         _count: { _all: true },
     }));
     return {
@@ -1122,7 +1139,10 @@ export async function readDashboardMetric<T>(
     }
 }
 
-export async function getDashboardData(organizationId: string) {
+export async function getDashboardData(
+    organizationId: string,
+    options: { userId?: string; isCustomerWorkspace?: boolean } = {},
+) {
     await requireOrganization(organizationId);
     const now = new Date();
     const { todayStart, tomorrowStart, historyStart, monthStart, nextMonthStart, timeZone } = dashboardDateWindow(now);
@@ -1155,7 +1175,7 @@ export async function getDashboardData(organizationId: string) {
                 const activeOutboxIds = queueState.activeOutboxIds;
                 if (activeOutboxIds.length === 0) return { campaigns: [], workerStatus: queueState.workerStatus };
                 const activeOutboxes = await prisma.campaignOutbox.findMany({
-                    where: { id: { in: activeOutboxIds } },
+                    where: { id: { in: activeOutboxIds }, campaign: { organizationId } },
                     select: {
                         id: true,
                         campaignId: true,
@@ -1275,10 +1295,30 @@ export async function getDashboardData(organizationId: string) {
         : activeCampaignState.workerStatus;
     const activeCampaign = activeCampaigns[0] ?? null;
     const sendingCampaigns = activeCampaigns.length;
+    const sendLimits = resolveCampaignSendLimits(
+        settings,
+        options.isCustomerWorkspace ?? false,
+        {
+            customerDailySendLimit: envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT,
+            customerRatePerMinute: envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE,
+            staffRatePerMinute: envVars.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? 60,
+        },
+    );
+    const userQuotas = options.isCustomerWorkspace && options.userId
+        ? await readDashboardMetric(
+            ["usageQuotas"],
+            () => getCustomerMailHubQuotas(organizationId, options.userId!, {
+                dailySendLimit: sendLimits.dailySendLimit ?? envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT,
+                ratePerMinute: sendLimits.ratePerMinute ?? envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE,
+            }, now),
+            null,
+            degradedMetrics,
+        )
+        : null;
     const campaignCounts = activeCampaign
         ? await readDashboardMetric(["runningCampaign"], () => prisma.campaignRecipient.groupBy({
             by: ["status"],
-            where: { campaignId: activeCampaign.id },
+            where: { campaignId: activeCampaign.id, campaign: { organizationId } },
             _count: { _all: true },
         }), [], degradedMetrics)
         : [];
@@ -1316,7 +1356,8 @@ export async function getDashboardData(organizationId: string) {
             campaignsThisMonth,
             sendingCampaigns,
             submittedToday,
-            providerDailyLimit: settings?.dailySendLimit ?? null,
+            providerDailyLimit: sendLimits.dailySendLimit,
+            userQuotas,
             workerStatus,
         },
         sendingHistory,
@@ -1324,7 +1365,7 @@ export async function getDashboardData(organizationId: string) {
             id: activeCampaign.id,
             name: activeCampaign.name,
             sender: activeCampaign.mailbox?.email ?? "No mailbox",
-            ratePerMinute: settings?.ratePerMinute ?? envVars.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? 60,
+            ratePerMinute: sendLimits.ratePerMinute,
             eligible: counts.recipients,
             queued: counts.queued,
             submitted: counts.submitted,
@@ -1453,6 +1494,11 @@ export async function queueCampaign(organizationId: string, campaignId: string, 
         },
     }));
     if (!campaign) throw appError(status.CONFLICT, "Only draft campaigns can be queued.");
+    await validateCampaignReferences(organizationId, {
+        templateId: undefined,
+        mailboxId: campaign.mailboxId,
+        listIds: [],
+    });
     assertCampaignQueueRequirements({
         mailboxId: campaign.mailboxId,
         listCount: campaign.selectedLists.length,
@@ -1519,7 +1565,12 @@ export async function queueCampaign(organizationId: string, campaignId: string, 
                     skipDuplicates: true,
                 });
                 return transaction.campaignRecipient.findMany({
-                    where: { campaignId, contactId: { in: contactIds }, status: "QUEUED" },
+                    where: {
+                        campaignId,
+                        campaign: { organizationId },
+                        contactId: { in: contactIds },
+                        status: "QUEUED",
+                    },
                     select: { id: true },
                 });
             },
@@ -1537,7 +1588,7 @@ export async function queueCampaign(organizationId: string, campaignId: string, 
             },
             setSkippedCount: async (count) => {
                 await transaction.campaign.update({
-                    where: { id: campaignId },
+                    where: { id: campaignId, organizationId },
                     data: { skippedCount: count },
                 });
             },
@@ -1583,12 +1634,17 @@ export async function cancelCampaign(organizationId: string, campaignId: string)
         await transaction.campaignRecipient.updateMany({
             where: {
                 campaignId,
+                campaign: { organizationId },
                 status: { in: ["PENDING", "QUEUED", "PROCESSING", "RETRYING"] },
             },
             data: { status: "CANCELED", lastErrorCode: "CAMPAIGN_CANCELED" },
         });
         await transaction.campaignOutbox.updateMany({
-            where: { campaignId, status: { in: ["PENDING", "PROCESSING"] } },
+            where: {
+                campaignId,
+                campaign: { organizationId },
+                status: { in: ["PENDING", "PROCESSING"] },
+            },
             data: { status: "PUBLISHED", lastErrorCode: "CAMPAIGN_CANCELED" },
         });
         return transaction.campaign.findFirstOrThrow({
@@ -1731,11 +1787,19 @@ export async function publicUnsubscribe(token: string): Promise<{ unsubscribed: 
     if (disposition === "already-unsubscribed") return { unsubscribed: true };
     await databaseOperation(() => prisma.$transaction(async (transaction) => {
         const claimed = await transaction.unsubscribeToken.updateMany({
-            where: { id: record.id, usedAt: null, expiresAt: { gt: new Date() } },
+            where: {
+                id: record.id,
+                organizationId: record.organizationId,
+                usedAt: null,
+                expiresAt: { gt: new Date() },
+            },
             data: { usedAt: new Date() },
         });
         if (claimed.count === 0) {
-            const current = await transaction.unsubscribeToken.findUnique({ where: { id: record.id }, select: { usedAt: true } });
+            const current = await transaction.unsubscribeToken.findFirst({
+                where: { id: record.id, organizationId: record.organizationId },
+                select: { usedAt: true },
+            });
             if (!current?.usedAt) throw appError(status.NOT_FOUND, "Unsubscribe link is invalid or expired.");
             return;
         }

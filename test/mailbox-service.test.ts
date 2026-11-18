@@ -112,7 +112,7 @@ function createFixture(existingOrganizations = [organizationA, organizationB]) {
 function createInput(overrides: Record<string, unknown> = {}) {
     return createMailboxSchema.parse({
         email: "Support@Example.com",
-        provider: "imap",
+        provider: "Custom / Other (self-hosted)",
         connectionConfig: {
             host: "imap.example.com",
             port: 993,
@@ -160,7 +160,7 @@ test("mailbox Zod validation accepts a boolean saveToSent setting and rejects ot
     };
     assert.equal(createMailboxSchema.safeParse({
         email: "support@example.com",
-        provider: "imap",
+        provider: "Provider name with spaces",
         connectionConfig: { ...config, saveToSent: false },
         credential: "synthetic-password",
     }).success, true);
@@ -280,7 +280,7 @@ test("cross-organization update and delete do not modify another organization's 
         (error: unknown) => error instanceof AppError && error.statusCode === 404,
     );
     assert.equal(records.length, 1);
-    assert.equal(records[0].provider, "imap");
+    assert.equal(records[0].provider, "Custom / Other (self-hosted)");
 });
 
 test("delete removes only the mailbox selected by organization and id", async () => {

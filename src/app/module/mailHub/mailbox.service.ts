@@ -60,7 +60,7 @@ interface MailboxUpdateData {
 
 export interface MailboxRepository {
     organizationExists(organizationId: string): Promise<boolean>;
-    listOrganizations(): Promise<Array<{ id: string; name: string }>>;
+    listOrganizations(userId?: string): Promise<Array<{ id: string; name: string }>>;
     create(data: MailboxCreateData): Promise<MailboxRecord>;
     list(organizationId: string): Promise<MailboxRecord[]>;
     find(organizationId: string, mailboxId: string): Promise<MailboxRecord | null>;
@@ -72,7 +72,7 @@ function toPublicConfiguration(record: MailboxRecord): MailboxConfiguration {
     try {
         return {
             ...record,
-            connectionConfig: validateMailboxConnectionConfig(record.connectionConfig, record.provider),
+            connectionConfig: validateMailboxConnectionConfig(record.connectionConfig),
         };
     } catch {
         throw new AppError(status.INTERNAL_SERVER_ERROR, "Mailbox configuration could not be read safely.");
@@ -110,12 +110,12 @@ export function createMailboxService(
         }
     }
 
-    function validateConfig(input: unknown, provider?: string): MailboxConnectionConfig {
+    function validateConfig(input: unknown): MailboxConnectionConfig {
         try {
-            return validateMailboxConnectionConfig(input, provider);
+            return validateMailboxConnectionConfig(input);
         } catch (error) {
             if (error instanceof MailboxConfigurationError) {
-                throw new AppError(status.BAD_REQUEST, "Mailbox connection configuration is invalid.");
+                throw new AppError(status.BAD_REQUEST, error.message);
             }
             throw error;
         }
@@ -136,9 +136,9 @@ export function createMailboxService(
     }
 
     return {
-        async listOrganizations(): Promise<Array<{ id: string; name: string }>> {
+        async listOrganizations(userId?: string): Promise<Array<{ id: string; name: string }>> {
             try {
-                return await repository.listOrganizations();
+                return await repository.listOrganizations(userId);
             } catch {
                 throw new AppError(status.INTERNAL_SERVER_ERROR, "Organizations could not be retrieved.");
             }
@@ -151,7 +151,7 @@ export function createMailboxService(
         ): Promise<MailboxConfiguration> {
             try {
                 await requireOrganization(organizationId);
-                const connectionConfig = validateConfig(input.connectionConfig, input.provider);
+                const connectionConfig = validateConfig(input.connectionConfig);
                 const id = randomUUID();
                 const context = { organizationId, mailboxId: id };
                 const credentialEnvelope = encrypt(input.credential, context);
@@ -208,7 +208,7 @@ export function createMailboxService(
                 if (input.email !== undefined) data.email = input.email;
                 if (input.provider !== undefined) data.provider = input.provider;
                 if (input.connectionConfig !== undefined) {
-                    data.connectionConfig = validateConfig(input.connectionConfig, input.provider ?? existing.provider);
+                    data.connectionConfig = validateConfig(input.connectionConfig);
                 }
                 if (input.credential !== undefined) {
                     data.credentialEnvelope = encrypt(input.credential, { organizationId, mailboxId });
@@ -256,9 +256,12 @@ const prismaMailboxRepository: MailboxRepository = {
         });
         return organization !== null;
     },
-    listOrganizations() {
+    listOrganizations(userId?: string) {
         return prisma.organization.findMany({
-            where: { isDeleted: false },
+            where: {
+                isDeleted: false,
+                ...(userId ? { members: { some: { userId, removedAt: null } } } : {}),
+            },
             orderBy: { name: "asc" },
             select: { id: true, name: true },
         });

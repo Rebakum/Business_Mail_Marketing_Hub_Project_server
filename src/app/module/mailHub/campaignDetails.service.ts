@@ -4,6 +4,7 @@ import { envVars } from "@/app/config/env";
 import { prisma } from "@/app/lib/prisma";
 import { signCursor, verifySignedCursor } from "@/app/lib/signedCursor";
 import { MAX_CAMPAIGN_RECIPIENT_ATTEMPTS } from "./mailMarketing.limits";
+import { resolveCampaignSendLimits } from "./mailHubSendLimits";
 
 const QUEUED_STATUSES = ["PENDING", "QUEUED", "PROCESSING", "RETRYING"] as const;
 const SUBMITTED_STATUSES = ["SENT", "OPENED", "CLICKED", "REPLIED"] as const;
@@ -147,6 +148,7 @@ export async function listCampaignRecipients(
                     : undefined;
         const where = {
             campaignId,
+            campaign: { organizationId },
             ...(statuses ? { status: { in: statuses } } : {}),
             ...(input.status === "skipped"
                 ? { status: "UNSUBSCRIBED" as const, lastErrorCode: "SUPPRESSED" }
@@ -228,20 +230,29 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
         });
         if (!campaign) throw appError(status.NOT_FOUND, "Campaign not found.");
 
-        const [recipientCount, grouped, settings, dailyLimitDelay] = await Promise.all([
-            prisma.campaignRecipient.count({ where: { campaignId } }),
+        const [recipientCount, grouped, settings, customerMembership, dailyLimitDelay] = await Promise.all([
+            prisma.campaignRecipient.count({ where: { campaignId, campaign: { organizationId } } }),
             prisma.campaignRecipient.groupBy({
                 by: ["status"],
-                where: { campaignId },
+                where: { campaignId, campaign: { organizationId } },
                 _count: { _all: true },
             }),
             prisma.mailHubSettings.findUnique({
                 where: { organizationId },
                 select: { dailySendLimit: true, ratePerMinute: true },
             }),
+            prisma.membership.findFirst({
+                where: {
+                    organizationId,
+                    removedAt: null,
+                    user: { accountType: "CUSTOMER" },
+                },
+                select: { id: true },
+            }),
             prisma.campaignOutbox.findFirst({
                 where: {
                     campaignId,
+                    campaign: { organizationId },
                     status: "PUBLISHED",
                     lastErrorCode: "DAILY_LIMIT_DELAY",
                     availableAt: { gt: new Date() },
@@ -281,6 +292,15 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
         const failed = countStatus(grouped, FAILED_STATUSES);
         const skippedRows = countStatus(grouped, ["UNSUBSCRIBED"]);
         const canceled = countStatus(grouped, ["CANCELED"]);
+        const sendLimits = resolveCampaignSendLimits(
+            settings,
+            customerMembership !== null,
+            {
+                customerDailySendLimit: envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT,
+                customerRatePerMinute: envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE,
+                staffRatePerMinute: envVars.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? 60,
+            },
+        );
         return {
             id: campaign.id,
             name: campaign.name,
@@ -289,8 +309,8 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
             createdAt: campaign.createdAt.toISOString(),
             startedAt: campaign.startedAt?.toISOString() ?? null,
             completedAt: campaign.completedAt?.toISOString() ?? null,
-            ratePerMinute: settings?.ratePerMinute ?? envVars.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? 60,
-            dailySendLimit: settings?.dailySendLimit ?? null,
+            ratePerMinute: sendLimits.ratePerMinute,
+            dailySendLimit: sendLimits.dailySendLimit,
             dailyLimitDelayUntil: dailyLimitDelay?.availableAt.toISOString() ?? null,
             counts: {
                 eligible,
@@ -316,7 +336,7 @@ export interface CampaignRetryTransaction {
     findCampaign(organizationId: string, campaignId: string): Promise<{ id: string; status: string } | null>;
     findRetryableRecipients(organizationId: string, campaignId: string, maxAttempts: number): Promise<CampaignRetryRecipient[]>;
     claimRecipient(organizationId: string, campaignId: string, recipient: CampaignRetryRecipient, maxAttempts: number): Promise<boolean>;
-    resetOutbox(recipientId: string, attemptCount: number): Promise<void>;
+    resetOutbox(organizationId: string, campaignId: string, recipientId: string, attemptCount: number): Promise<void>;
     resumeCampaign(organizationId: string, campaignId: string): Promise<boolean>;
 }
 
@@ -355,7 +375,7 @@ export function createRetryFailedCampaignService(database: CampaignRetryDatabase
                         MAX_CAMPAIGN_RECIPIENT_ATTEMPTS,
                     );
                     if (!claimed) continue;
-                    await transaction.resetOutbox(recipient.id, recipient.attemptCount);
+                    await transaction.resetOutbox(organizationId, campaignId, recipient.id, recipient.attemptCount);
                     retried += 1;
                 }
                 if (retried === 0) throw appError(status.CONFLICT, "No failed recipients are eligible for retry.");
@@ -370,8 +390,8 @@ export function createRetryFailedCampaignService(database: CampaignRetryDatabase
 
 const retryFailedCampaign = createRetryFailedCampaignService({
     transaction: (organizationId, campaignId, operation) => prisma.$transaction(async (transaction) => {
-        await transaction.$queryRaw`
-            SELECT pg_advisory_xact_lock(hashtextextended(${campaignId}, 0))
+        await transaction.$queryRaw<Array<{ locked: boolean }>>`
+            SELECT pg_advisory_xact_lock(hashtextextended(${campaignId}, 0)) IS NULL AS "locked"
         `;
         return operation({
         findCampaign: (organizationId, campaignId) => transaction.campaign.findFirst({
@@ -381,6 +401,7 @@ const retryFailedCampaign = createRetryFailedCampaignService({
         findRetryableRecipients: (organizationId, campaignId, maxAttempts) => transaction.campaignRecipient.findMany({
             where: {
                 campaignId,
+                campaign: { organizationId },
                 status: "FAILED",
                 attemptCount: { lt: maxAttempts },
                 contact: {
@@ -398,6 +419,7 @@ const retryFailedCampaign = createRetryFailedCampaignService({
                 where: {
                     id: recipient.id,
                     campaignId,
+                    campaign: { organizationId },
                     status: "FAILED",
                     attemptCount: { equals: recipient.attemptCount, lt: maxAttempts },
                     contact: {
@@ -411,9 +433,9 @@ const retryFailedCampaign = createRetryFailedCampaignService({
             });
             return changed.count === 1;
         },
-        resetOutbox: async (recipientId, attemptCount) => {
-            await transaction.campaignOutbox.update({
-                where: { recipientId },
+        resetOutbox: async (organizationId, campaignId, recipientId, attemptCount) => {
+            const updated = await transaction.campaignOutbox.updateMany({
+                where: { recipientId, campaignId, campaign: { organizationId } },
                 data: {
                     idempotencyKey: `recipient-${recipientId}-retry-${attemptCount}`,
                     status: "PENDING",
@@ -423,6 +445,7 @@ const retryFailedCampaign = createRetryFailedCampaignService({
                     lastErrorCode: null,
                 },
             });
+            if (updated.count !== 1) throw appError(status.NOT_FOUND, "Campaign recipient outbox record not found.");
         },
         resumeCampaign: async (organizationId, campaignId) => {
             const result = await transaction.campaign.updateMany({

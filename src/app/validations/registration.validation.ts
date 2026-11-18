@@ -9,5 +9,8 @@ export const registerUserSchema = z.object({
         .regex(/[0-9]/, "Must contain at least one number"),
 });
 
+export const resendVerificationEmailSchema = z.object({
+    email: z.string().trim().toLowerCase().email("Invalid email address"),
+});
 
 export type IRegisterUserPayload = z.infer<typeof registerUserSchema>;
