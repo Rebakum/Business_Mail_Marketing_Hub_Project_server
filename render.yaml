@@ -50,8 +50,8 @@ services:
         sync: false
       - key: MAILHUB_ALLOW_LOCAL_DEV
         value: false
-      - key: MAILHUB_CAMPAIGN_WORKER_ENABLED
-        value: false
+      - key: CAMPAIGN_WORKER_MODE
+        value: separate
       - key: MAILHUB_CAMPAIGN_WORKER_CONCURRENCY
         value: 4
       - key: MAILHUB_CAMPAIGN_RATE_PER_MINUTE
@@ -104,8 +104,8 @@ services:
         sync: false
       - key: MAILHUB_ALLOW_LOCAL_DEV
         value: false
-      - key: MAILHUB_CAMPAIGN_WORKER_ENABLED
-        value: true
+      - key: CAMPAIGN_WORKER_MODE
+        value: separate
       - key: MAILHUB_CAMPAIGN_WORKER_CONCURRENCY
         value: 4
       - key: MAILHUB_CAMPAIGN_RATE_PER_MINUTE

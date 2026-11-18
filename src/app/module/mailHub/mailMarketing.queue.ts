@@ -1,4 +1,5 @@
 import { DelayedError, Queue, Worker, type Job } from "bullmq";
+import { randomUUID } from "node:crypto";
 import status from "http-status";
 import { AppError } from "@/app/errorHelpers/AppError";
 import { envVars } from "@/app/config/env";
@@ -7,6 +8,9 @@ import { MailboxEmailService } from "./mailbox.email.service";
 import {
     assertCampaignWorkerAllowed,
     campaignSendDisposition,
+    getCampaignRecipientAllowlist,
+    isCampaignRecipientAllowed,
+    isCampaignWorkerJobAllowed,
     validateCampaignPublicOrigin,
 } from "./campaignWorkerPolicy";
 import {
@@ -28,9 +32,17 @@ import {
 } from "./campaignEmailProvider";
 import {
     CAMPAIGN_QUEUE_NAME,
+    campaignQueueRedisHost,
     createCampaignQueueConnection,
+    markRedisReady,
     reportRedisUnavailable,
 } from "./campaignQueue";
+import {
+    campaignQueueJobId,
+    recoverMissingCampaignJobs,
+    type CampaignDispatchRecoveryCampaign,
+    type CampaignDispatchRecoveryOutbox,
+} from "./campaignQueueRecovery";
 
 const QUEUE_NAME = CAMPAIGN_QUEUE_NAME;
 const OUTBOX_BATCH_SIZE = 50;
@@ -41,6 +53,31 @@ interface CampaignJob {
     outboxId: string;
     organizationId: string;
 }
+
+interface CampaignWorkerScope {
+    organizationId: string;
+    campaignIds: ReadonlySet<string>;
+    recipientIds: ReadonlySet<string>;
+    recipientEmails: ReadonlySet<string>;
+    dailySendLimit: number;
+    ratePerMinute: number;
+}
+
+export interface IsolatedCampaignRunOptions {
+    organizationId: string;
+    campaignIds: readonly string[];
+    allowedRecipientEmails: readonly string[];
+}
+
+export interface IsolatedCampaignRunSummary {
+    queueName: string;
+    campaignIds: string[];
+    recipientCount: number;
+    beforeCounts: Record<string, number>;
+    afterCounts: Record<string, number>;
+}
+
+const SUBMITTED_RECIPIENT_STATUSES = new Set(["SENT", "OPENED", "CLICKED", "REPLIED"]);
 
 function safeErrorType(error: unknown): string {
     if (error instanceof AppError) return "AppError";
@@ -86,7 +123,7 @@ async function publishOutbox(queue: Queue<CampaignJob>): Promise<void> {
         select: {
             id: true,
             type: true,
-            idempotencyKey: true,
+            recipientId: true,
             campaign: { select: { organizationId: true } },
         },
     });
@@ -105,7 +142,11 @@ async function publishOutbox(queue: Queue<CampaignJob>): Promise<void> {
                 outboxId: entry.id,
                 organizationId: entry.campaign.organizationId,
             }, {
-                jobId: entry.idempotencyKey,
+                jobId: campaignQueueJobId({
+                    id: entry.id,
+                    type: entry.type,
+                    recipientId: entry.recipientId,
+                }),
                 attempts: 5,
                 backoff: { type: "exponential", delay: 30_000 },
                 removeOnComplete: { age: 7 * 24 * 60 * 60 },
@@ -115,7 +156,12 @@ async function publishOutbox(queue: Queue<CampaignJob>): Promise<void> {
                 where: { id: entry.id, campaign: { organizationId: entry.campaign.organizationId } },
                 data: { status: "PUBLISHED", publishedAt: new Date(), lastErrorCode: null },
             });
-        } catch {
+        } catch (error) {
+            console.error("Campaign outbox publish failed.", {
+                outboxId: entry.id,
+                jobType: entry.type,
+                category: safeErrorType(error),
+            });
             await prisma.campaignOutbox.updateMany({
                 where: { id: entry.id, campaign: { organizationId: entry.campaign.organizationId } },
                 data: {
@@ -126,6 +172,97 @@ async function publishOutbox(queue: Queue<CampaignJob>): Promise<void> {
             });
         }
     }
+}
+
+async function recoverMissingCampaignQueueJobs(queue: Queue<CampaignJob>): Promise<number> {
+    const now = new Date();
+    return recoverMissingCampaignJobs({
+        findDueCampaigns: (currentTime) => prisma.campaign.findMany({
+            where: {
+                status: { in: ["QUEUED", "SCHEDULED"] },
+                OR: [
+                    { scheduledAt: null },
+                    { scheduledAt: { lte: currentTime } },
+                ],
+            },
+            select: { id: true, organizationId: true, status: true, scheduledAt: true },
+        }),
+        findOutboxes: async (campaignId, currentTime) => {
+            const staleProcessingBefore = new Date(currentTime.getTime() - 5 * 60_000);
+            const outboxes = await prisma.campaignOutbox.findMany({
+                where: {
+                    campaignId,
+                    status: { in: ["PENDING", "PUBLISHED", "PROCESSING"] },
+                    OR: [
+                        { type: "DISPATCH_CAMPAIGN" },
+                        {
+                            type: "SEND_RECIPIENT",
+                            recipient: {
+                                is: { status: { in: ["PENDING", "QUEUED", "RETRYING"] } },
+                            },
+                        },
+                        {
+                            type: "SEND_RECIPIENT",
+                            recipient: {
+                                is: {
+                                    status: "PROCESSING",
+                                    startedAt: { lt: staleProcessingBefore },
+                                },
+                            },
+                        },
+                    ],
+                },
+                select: {
+                    id: true,
+                    type: true,
+                    status: true,
+                    recipientId: true,
+                    recipient: { select: { status: true, startedAt: true } },
+                },
+            });
+            return outboxes.map((outbox) => ({
+                id: outbox.id,
+                type: outbox.type,
+                status: outbox.status,
+                recipientId: outbox.recipientId,
+                recipientStatus: outbox.recipient?.status ?? null,
+                recipientStartedAt: outbox.recipient?.startedAt ?? null,
+            }));
+        },
+        createDispatchOutbox: async (campaign: CampaignDispatchRecoveryCampaign, availableAt) => {
+            const outbox = await prisma.campaignOutbox.upsert({
+                where: { idempotencyKey: `campaign:${campaign.id}` },
+                create: {
+                    campaignId: campaign.id,
+                    type: "DISPATCH_CAMPAIGN",
+                    idempotencyKey: `campaign:${campaign.id}`,
+                    availableAt,
+                },
+                update: {},
+                select: { id: true, type: true, status: true, recipientId: true },
+            });
+            return {
+                id: outbox.id,
+                type: outbox.type,
+                status: outbox.status,
+                recipientId: outbox.recipientId,
+                recipientStatus: null,
+                recipientStartedAt: null,
+            } satisfies CampaignDispatchRecoveryOutbox;
+        },
+        requeueOutbox: async (outboxId, availableAt) => {
+            const updated = await prisma.campaignOutbox.updateMany({
+                where: { id: outboxId, status: { in: ["PENDING", "PUBLISHED"] } },
+                data: {
+                    status: "PENDING",
+                    availableAt,
+                    publishedAt: null,
+                    lastErrorCode: null,
+                },
+            });
+            return updated.count === 1;
+        },
+    }, queue, now);
 }
 
 async function finishCampaignIfIdle(campaignId: string, organizationId: string): Promise<void> {
@@ -152,7 +289,14 @@ async function finishCampaignIfIdle(campaignId: string, organizationId: string):
     });
 }
 
-async function dispatchCampaign(campaignId: string, organizationId: string): Promise<void> {
+async function dispatchCampaign(
+    campaignId: string,
+    organizationId: string,
+    scope?: CampaignWorkerScope,
+): Promise<void> {
+    if (scope && !isCampaignWorkerJobAllowed(scope, organizationId, campaignId, null)) {
+        throw new Error("Campaign is outside the isolated worker scope.");
+    }
     const campaign = await prisma.campaign.findFirst({
         where: { id: campaignId, organizationId },
         select: {
@@ -186,6 +330,7 @@ async function dispatchCampaign(campaignId: string, organizationId: string): Pro
                 campaignId,
                 campaign: { organizationId },
                 status: "QUEUED",
+                ...(scope ? { id: { in: [...scope.recipientIds] } } : {}),
             },
             orderBy: { id: "asc" },
             take: CONTACT_BATCH_SIZE,
@@ -255,7 +400,11 @@ async function sendRecipient(
     recipientId: string,
     job: Job<CampaignJob>,
     emailProvider: CampaignEmailProvider,
+    scope?: CampaignWorkerScope,
 ): Promise<void> {
+    if (scope && !scope.recipientIds.has(recipientId)) {
+        throw new Error("Recipient is outside the isolated worker scope.");
+    }
     const recipient = await prisma.campaignRecipient.findFirst({
         where: {
             id: recipientId,
@@ -264,10 +413,24 @@ async function sendRecipient(
         include: { campaign: { include: { emailTemplate: true } }, contact: true },
     });
     if (!recipient) return;
-    if (["SENT", "OPENED", "CLICKED", "REPLIED", "FAILED", "UNSUBSCRIBED", "CANCELED"].includes(recipient.status)) return;
+    if (SUBMITTED_RECIPIENT_STATUSES.has(recipient.status) ||
+        ["FAILED", "BOUNCED", "UNSUBSCRIBED", "CANCELED"].includes(recipient.status)) return;
     const campaign = recipient.campaign;
     if (campaign.organizationId !== job.data.organizationId) return;
+    if (scope && !isCampaignWorkerJobAllowed(scope, campaign.organizationId, campaign.id, recipientId)) {
+        throw new Error("Campaign is outside the isolated worker scope.");
+    }
     const contact = recipient.contact;
+    if (scope && !scope.recipientEmails.has(contact.email.trim().toLowerCase())) {
+        throw new Error("Recipient email is outside the isolated worker scope.");
+    }
+    if (!isCampaignRecipientAllowed(contact.email, envVars)) {
+        console.warn("Campaign recipient blocked by worker allowlist.", {
+            campaignId: campaign.id,
+            recipientId,
+        });
+        return;
+    }
     const sendDisposition = campaignSendDisposition(campaign.status);
     if (sendDisposition === "wait") {
         await delayCampaignJobUntil(job, new Date(Date.now() + 30_000));
@@ -452,6 +615,12 @@ async function sendRecipient(
                 });
                 return { state: "skipped" as const };
             }
+            if (
+                !isCampaignRecipientAllowed(deliveryContact.email, envVars) ||
+                (scope && !scope.recipientEmails.has(deliveryContact.email.trim().toLowerCase()))
+            ) {
+                return { state: "blocked" as const };
+            }
             if (!isValidCampaignEmail(deliveryContact.email)) {
                 await transaction.campaignRecipient.updateMany({
                     where: {
@@ -525,6 +694,16 @@ async function sendRecipient(
                     staffRatePerMinute: envVars.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? 60,
                 },
             );
+            const boundedSendLimits = scope
+                ? {
+                    dailySendLimit: sendLimits.dailySendLimit === null
+                        ? scope.dailySendLimit
+                        : Math.min(sendLimits.dailySendLimit, scope.dailySendLimit),
+                    ratePerMinute: sendLimits.ratePerMinute === null
+                        ? scope.ratePerMinute
+                        : Math.min(sendLimits.ratePerMinute, scope.ratePerMinute),
+                }
+                : sendLimits;
             const dailySubmitted = await transaction.campaignRecipient.count({
                 where: {
                     id: { not: recipientId },
@@ -561,9 +740,9 @@ async function sendRecipient(
                   )
             `;
             const throttleUntil = getCampaignThrottleUntil(now, {
-                dailySendLimit: sendLimits.dailySendLimit,
+                dailySendLimit: boundedSendLimits.dailySendLimit,
                 submittedToday: dailySubmitted,
-                ratePerMinute: sendLimits.ratePerMinute ?? envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE,
+                ratePerMinute: boundedSendLimits.ratePerMinute ?? envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE,
                 submittedInLastMinute: recentSubmissions[0]?.count ?? 0,
                 oldestRecentSubmission: recentSubmissions[0]?.oldest ?? null,
             });
@@ -664,6 +843,13 @@ async function sendRecipient(
             });
             await delayCampaignJobUntil(job, submission.until);
         }
+        if (submission.state === "blocked") {
+            console.warn("Campaign recipient blocked by worker allowlist.", {
+                campaignId: campaign.id,
+                recipientId,
+            });
+            return;
+        }
         if (submission.state === "paused") {
             await delayCampaignJobUntil(job, new Date(Date.now() + 30_000));
         }
@@ -711,7 +897,12 @@ async function sendRecipient(
 async function processOutboxJob(
     job: Job<CampaignJob>,
     emailProvider: CampaignEmailProvider,
+    scope?: CampaignWorkerScope,
 ): Promise<void> {
+    console.info("Campaign job picked up.", {
+        jobId: job.id,
+        outboxId: job.data.outboxId,
+    });
     const outbox = await prisma.campaignOutbox.findFirst({
         where: {
             id: job.data.outboxId,
@@ -727,8 +918,22 @@ async function processOutboxJob(
             campaign: { select: { organizationId: true } },
         },
     });
-    if (!outbox) return;
-    if (job.data.organizationId && job.data.organizationId !== outbox.campaign.organizationId) return;
+    if (!outbox) {
+        console.info("Campaign job skipped.", { jobId: job.id, reason: "outbox_not_found" });
+        return;
+    }
+    if (scope && !isCampaignWorkerJobAllowed(
+        scope,
+        outbox.campaign.organizationId,
+        outbox.campaignId,
+        outbox.recipientId,
+    )) {
+        throw new Error("Campaign job is outside the isolated worker scope.");
+    }
+    if (job.data.organizationId && job.data.organizationId !== outbox.campaign.organizationId) {
+        console.info("Campaign job skipped.", { jobId: job.id, reason: "organization_mismatch" });
+        return;
+    }
     job.data.organizationId = outbox.campaign.organizationId;
     await prisma.campaignOutbox.updateMany({
         where: {
@@ -739,24 +944,426 @@ async function processOutboxJob(
         },
         data: { lastErrorCode: null },
     });
-    await processCampaignOutbox({
-        campaignId: outbox.campaignId,
-        recipientId: outbox.recipientId,
-        type: outbox.type,
-        organizationId: outbox.campaign.organizationId,
-    }, {
-        dispatchCampaign,
-        sendRecipient: (recipientId, organizationId) => {
-            job.data.organizationId = organizationId;
-            return sendRecipient(recipientId, job, emailProvider);
-        },
-    }, outbox.campaign.organizationId);
+    try {
+        await processCampaignOutbox({
+            campaignId: outbox.campaignId,
+            recipientId: outbox.recipientId,
+            type: outbox.type,
+            organizationId: outbox.campaign.organizationId,
+        }, {
+            dispatchCampaign: (campaignId, organizationId) => dispatchCampaign(campaignId, organizationId, scope),
+            sendRecipient: (recipientId, organizationId) => {
+                job.data.organizationId = organizationId;
+                return sendRecipient(recipientId, job, emailProvider, scope);
+            },
+        }, outbox.campaign.organizationId);
+    } catch (error) {
+        if (error instanceof DelayedError) {
+            console.info("Campaign job deferred.", {
+                jobId: job.id,
+                reason: "campaign_not_ready_or_send_limit",
+            });
+        }
+        throw error;
+    }
+
+    if (outbox.type === "SEND_RECIPIENT" && outbox.recipientId) {
+        const recipient = await prisma.campaignRecipient.findFirst({
+            where: { id: outbox.recipientId, campaign: { organizationId: job.data.organizationId } },
+            select: { status: true, lastErrorCode: true },
+        });
+        if (recipient && ["SENT", "OPENED", "CLICKED", "REPLIED"].includes(recipient.status)) {
+            console.info("Campaign job succeeded.", { jobId: job.id, category: "recipient_sent" });
+        } else if (recipient && ["FAILED", "BOUNCED"].includes(recipient.status)) {
+            console.error("Campaign job failed.", {
+                jobId: job.id,
+                category: recipient.lastErrorCode ?? "delivery_failed",
+            });
+        } else {
+            console.info("Campaign job skipped.", {
+                jobId: job.id,
+                reason: recipient ? `recipient_${recipient.status.toLowerCase()}` : "recipient_not_found",
+            });
+        }
+        return;
+    }
+
+    const campaign = await prisma.campaign.findFirst({
+        where: { id: outbox.campaignId, organizationId: job.data.organizationId },
+        select: { status: true },
+    });
+    if (campaign?.status === "RUNNING") {
+        console.info("Campaign job succeeded.", { jobId: job.id, category: "campaign_dispatched" });
+    } else {
+        console.info("Campaign job skipped.", {
+            jobId: job.id,
+            reason: campaign ? `campaign_${campaign.status.toLowerCase()}` : "campaign_not_found",
+        });
+    }
 }
 
-export async function startCampaignWorker(): Promise<{
+async function waitForIsolatedQueueToDrain(
+    queue: Queue<CampaignJob>,
+    timeoutMs: number,
+): Promise<Record<string, number>> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        const counts = await queue.getJobCounts(
+            "waiting",
+            "active",
+            "delayed",
+            "failed",
+            "completed",
+            "waiting-children",
+        );
+        if (
+            counts.waiting === 0 &&
+            counts.active === 0 &&
+            counts.delayed === 0 &&
+            counts["waiting-children"] === 0
+        ) {
+            return counts;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw new AppError(status.SERVICE_UNAVAILABLE, "Isolated campaign queue did not drain before its timeout.");
+}
+
+function assertIsolatedQueueSucceeded(counts: Record<string, number>): void {
+    if ((counts.failed ?? 0) > 0) {
+        throw new AppError(status.SERVICE_UNAVAILABLE, "An isolated campaign job failed; remaining sends were stopped.");
+    }
+}
+
+export async function runIsolatedCampaigns(
+    options: IsolatedCampaignRunOptions,
+): Promise<IsolatedCampaignRunSummary> {
+    assertCampaignWorkerAllowed(envVars, "separate");
+    if (
+        !options.organizationId ||
+        options.campaignIds.length === 0 ||
+        new Set(options.campaignIds).size !== options.campaignIds.length ||
+        options.allowedRecipientEmails.length === 0
+    ) {
+        throw new AppError(status.BAD_REQUEST, "The isolated campaign scope is invalid.");
+    }
+
+    const campaignIds = [...options.campaignIds];
+    const recipientEmails = new Set(options.allowedRecipientEmails.map((email) => email.trim().toLowerCase()));
+    if (
+        recipientEmails.size !== options.allowedRecipientEmails.length ||
+        [...recipientEmails].some((email) => !isCampaignRecipientAllowed(email, envVars))
+    ) {
+        throw new AppError(status.SERVICE_UNAVAILABLE, "The isolated recipient scope is outside the worker allowlist.");
+    }
+
+    const now = new Date();
+    const campaigns = await prisma.campaign.findMany({
+        where: { id: { in: campaignIds }, organizationId: options.organizationId },
+        select: {
+            id: true,
+            organizationId: true,
+            name: true,
+            status: true,
+            scheduledAt: true,
+            mailbox: { select: { email: true } },
+            recipients: {
+                orderBy: { id: "asc" },
+                select: {
+                    id: true,
+                    status: true,
+                    contact: { select: { email: true } },
+                },
+            },
+        },
+    });
+    if (campaigns.length !== campaignIds.length) {
+        throw new AppError(status.NOT_FOUND, "An isolated campaign was not found in the requested workspace.");
+    }
+
+    const recipientIds = new Set<string>();
+    for (const campaign of campaigns) {
+        if (!["QUEUED", "SCHEDULED", "RUNNING"].includes(campaign.status)) {
+            throw new AppError(status.CONFLICT, "An isolated campaign is not in a sendable state.");
+        }
+        if (campaign.scheduledAt && campaign.scheduledAt.getTime() > now.getTime()) {
+            throw new AppError(status.CONFLICT, "An isolated campaign is not due yet.");
+        }
+        const outsideRecipient = campaign.recipients.some(({ contact }) =>
+            !recipientEmails.has(contact.email.trim().toLowerCase()) ||
+            !isCampaignRecipientAllowed(contact.email, envVars),
+        );
+        if (outsideRecipient) {
+            console.error("Isolated campaign preflight blocked.", {
+                campaignId: campaign.id,
+                reason: "recipient_outside_allowlist",
+            });
+            throw new AppError(status.CONFLICT, "An isolated campaign contains a recipient outside its allowlist.");
+        }
+        for (const recipient of campaign.recipients) {
+            if (recipient.status === "PROCESSING") {
+                throw new AppError(status.CONFLICT, "An isolated campaign has a recipient already processing.");
+            }
+            if (["PENDING", "QUEUED", "RETRYING"].includes(recipient.status)) {
+                recipientIds.add(recipient.id);
+            }
+        }
+        console.info("Isolated campaign recipients verified.", {
+            campaignId: campaign.id,
+            sender: campaign.mailbox?.email ?? "unconfigured",
+            recipients: campaign.recipients.map(({ contact }) => contact.email),
+        });
+    }
+    const customerMembership = await prisma.membership.findFirst({
+        where: {
+            organizationId: options.organizationId,
+            removedAt: null,
+            user: { accountType: "CUSTOMER" },
+        },
+        select: { id: true },
+    });
+    if (!customerMembership) {
+        throw new AppError(status.FORBIDDEN, "Isolated campaign sending is restricted to a customer workspace.");
+    }
+
+    const settings = await prisma.mailHubSettings.findUnique({
+        where: { organizationId: options.organizationId },
+        select: { dailySendLimit: true, ratePerMinute: true },
+    });
+    const sendLimits = resolveCampaignSendLimits(settings, true, {
+        customerDailySendLimit: Math.min(envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT, 100),
+        customerRatePerMinute: Math.min(envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE, 5),
+        staffRatePerMinute: 5,
+    });
+    const dailySendLimit = sendLimits.dailySendLimit ?? 100;
+    const currentUtcDayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const nextUtcDayStart = new Date(currentUtcDayStart.getTime() + 24 * 60 * 60 * 1000);
+    const alreadySubmittedToday = await prisma.campaignRecipient.count({
+        where: {
+            campaign: { organizationId: options.organizationId },
+            OR: [
+                {
+                    status: { in: ["SENT", "OPENED", "CLICKED", "REPLIED"] },
+                    sentAt: { gte: currentUtcDayStart, lt: nextUtcDayStart },
+                },
+                {
+                    status: "PROCESSING",
+                    startedAt: { gte: currentUtcDayStart, lt: nextUtcDayStart },
+                },
+            ],
+        },
+    });
+    if (alreadySubmittedToday + recipientIds.size > dailySendLimit) {
+        throw new AppError(status.TOO_MANY_REQUESTS, "The remaining daily send allowance is insufficient for this isolated run.");
+    }
+
+    const scope: CampaignWorkerScope = {
+        organizationId: options.organizationId,
+        campaignIds: new Set(campaignIds),
+        recipientIds,
+        recipientEmails,
+        dailySendLimit,
+        ratePerMinute: Math.min(sendLimits.ratePerMinute ?? 5, 5),
+    };
+    const emailProvider = createCampaignEmailProvider(envVars, {
+        send: (...args) => MailboxEmailService.send(...args),
+    });
+    if (!envVars.MAILHUB_UNSUBSCRIBE_TOKEN_KEY) {
+        throw new AppError(status.SERVICE_UNAVAILABLE, "Campaign unsubscribe encryption is not configured.");
+    }
+    publicOrigin("MAILHUB_PUBLIC_URL", "Campaign unsubscribe page URL");
+    publicOrigin("MAILHUB_PUBLIC_API_URL", "Campaign unsubscribe API URL");
+
+    const runId = randomUUID().replace(/-/g, "");
+    const queueName = `mailhub-marketing-isolated-${runId}`;
+    const connection = createCampaignQueueConnection();
+    const queue = new Queue<CampaignJob>(queueName, { connection });
+    const worker = new Worker<CampaignJob>(
+        queueName,
+        (job) => processOutboxJob(job, emailProvider, scope),
+        { connection, concurrency: 1, limiter: { max: scope.ratePerMinute, duration: 60_000 } },
+    );
+    const reportRedisError = (error: Error) => {
+        if (reportRedisUnavailable(error)) return;
+        console.error("Isolated campaign queue connection error.", { errorType: safeErrorType(error) });
+    };
+    connection.on("error", reportRedisError);
+    queue.on("error", reportRedisError);
+    worker.on("error", reportRedisError);
+    worker.on("failed", (job, error) => {
+        console.error("Isolated campaign job failed.", {
+            jobId: job?.id,
+            category: safeErrorType(error),
+        });
+    });
+
+    let readinessTimeout: NodeJS.Timeout | undefined;
+    try {
+        await Promise.race([
+            Promise.all([queue.waitUntilReady(), worker.waitUntilReady()]),
+            new Promise<never>((_, reject) => {
+                readinessTimeout = setTimeout(() => reject(new Error("Redis readiness timeout.")), 15_000);
+            }),
+        ]);
+        if (await queue.isPaused()) {
+            throw new AppError(status.SERVICE_UNAVAILABLE, "The isolated campaign queue is unexpectedly paused.");
+        }
+        const beforeCounts = await queue.getJobCounts(
+            "waiting",
+            "active",
+            "delayed",
+            "failed",
+            "completed",
+            "waiting-children",
+        );
+        console.info("Isolated campaign worker connected.", {
+            queueName,
+            redisHost: campaignQueueRedisHost(),
+            mode: envVars.NODE_ENV,
+            campaignCount: campaignIds.length,
+            recipientCount: recipientIds.size,
+            maxPerDay: scope.dailySendLimit,
+            maxPerMinute: scope.ratePerMinute,
+        });
+
+        for (const campaign of campaigns) {
+            const outbox = await prisma.campaignOutbox.upsert({
+                where: { idempotencyKey: `campaign:${campaign.id}` },
+                create: {
+                    campaignId: campaign.id,
+                    type: "DISPATCH_CAMPAIGN",
+                    idempotencyKey: `campaign:${campaign.id}`,
+                    availableAt: now,
+                },
+                update: {
+                    status: "PENDING",
+                    availableAt: now,
+                    publishedAt: null,
+                    lastErrorCode: null,
+                },
+                select: { id: true },
+            });
+            await queue.add("DISPATCH_CAMPAIGN", {
+                outboxId: outbox.id,
+                organizationId: options.organizationId,
+            }, {
+                jobId: `${runId}-dispatch-${campaign.id}`,
+                attempts: 5,
+                backoff: { type: "exponential", delay: 30_000 },
+                removeOnComplete: false,
+                removeOnFail: false,
+            });
+            await prisma.campaignOutbox.updateMany({
+                where: { id: outbox.id, campaignId: campaign.id },
+                data: { status: "PUBLISHED", publishedAt: new Date(), lastErrorCode: null },
+            });
+        }
+
+        const dispatchCounts = await waitForIsolatedQueueToDrain(queue, 10 * 60_000);
+        assertIsolatedQueueSucceeded(dispatchCounts);
+
+        const activeRecipients = await prisma.campaignRecipient.findMany({
+            where: {
+                id: { in: [...recipientIds] },
+                campaignId: { in: campaignIds },
+                campaign: { organizationId: options.organizationId },
+                status: { in: ["PENDING", "QUEUED", "RETRYING"] },
+            },
+            select: {
+                id: true,
+                campaignId: true,
+                contact: { select: { email: true } },
+            },
+        });
+        if (activeRecipients.some(({ contact }) =>
+            !recipientEmails.has(contact.email.trim().toLowerCase()) ||
+            !isCampaignRecipientAllowed(contact.email, envVars),
+        )) {
+            throw new AppError(status.CONFLICT, "An isolated campaign recipient changed outside the approved allowlist.");
+        }
+        if (activeRecipients.length > 0) {
+            await prisma.campaignOutbox.createMany({
+                data: activeRecipients.map((recipient) => ({
+                    campaignId: recipient.campaignId,
+                    recipientId: recipient.id,
+                    idempotencyKey: `recipient-${recipient.id}`,
+                    type: "SEND_RECIPIENT",
+                    availableAt: new Date(),
+                })),
+                skipDuplicates: true,
+            });
+            const recipientOutboxes = await prisma.campaignOutbox.findMany({
+                where: {
+                    campaignId: { in: campaignIds },
+                    recipientId: { in: activeRecipients.map(({ id }) => id) },
+                    type: "SEND_RECIPIENT",
+                    recipient: { is: { status: { in: ["PENDING", "QUEUED", "RETRYING"] } } },
+                },
+                select: { id: true, campaignId: true, recipientId: true },
+            });
+            for (const outbox of recipientOutboxes) {
+                if (!outbox.recipientId || !scope.recipientIds.has(outbox.recipientId) ||
+                    !scope.campaignIds.has(outbox.campaignId)) {
+                    throw new AppError(status.CONFLICT, "An isolated recipient job is outside the approved scope.");
+                }
+                await prisma.campaignOutbox.updateMany({
+                    where: { id: outbox.id, campaignId: { in: campaignIds } },
+                    data: { status: "PENDING", availableAt: new Date(), publishedAt: null, lastErrorCode: null },
+                });
+                await queue.add("SEND_RECIPIENT", {
+                    outboxId: outbox.id,
+                    organizationId: options.organizationId,
+                }, {
+                    jobId: `${runId}-recipient-${outbox.recipientId}`,
+                    attempts: 5,
+                    backoff: { type: "exponential", delay: 30_000 },
+                    removeOnComplete: false,
+                    removeOnFail: false,
+                });
+                await prisma.campaignOutbox.updateMany({
+                    where: { id: outbox.id, campaignId: { in: campaignIds } },
+                    data: { status: "PUBLISHED", publishedAt: new Date(), lastErrorCode: null },
+                });
+            }
+        }
+
+        const afterCounts = await waitForIsolatedQueueToDrain(queue, 10 * 60_000);
+        assertIsolatedQueueSucceeded(afterCounts);
+        console.info("Isolated campaign run completed.", {
+            queueName,
+            campaignIds,
+            recipientCount: recipientIds.size,
+            queueCounts: afterCounts,
+        });
+        return {
+            queueName,
+            campaignIds,
+            recipientCount: recipientIds.size,
+            beforeCounts,
+            afterCounts,
+        };
+    } finally {
+        if (readinessTimeout) clearTimeout(readinessTimeout);
+        await Promise.allSettled([worker.close(), queue.close()]);
+        if (connection.status !== "end") await connection.quit().catch(() => connection.disconnect());
+    }
+}
+
+export async function startCampaignWorker(
+    processMode: "embedded" | "separate",
+): Promise<{
     close: () => Promise<void>;
 }> {
-    assertCampaignWorkerAllowed(envVars);
+    assertCampaignWorkerAllowed(envVars, processMode);
+    const recipientAllowlist = envVars.NODE_ENV === "production"
+        ? "unrestricted-production"
+        : [...getCampaignRecipientAllowlist(envVars).recipients];
+    console.info("Campaign worker starting.", {
+        mode: envVars.CAMPAIGN_WORKER_MODE,
+        processMode,
+        queueName: QUEUE_NAME,
+        recipientAllowlist,
+    });
     const emailProvider = createCampaignEmailProvider(envVars, {
         send: (...args) => MailboxEmailService.send(...args),
     });
@@ -792,24 +1399,12 @@ export async function startCampaignWorker(): Promise<{
     connection.on("error", reportRedisError);
     queue.on("error", reportRedisError);
     worker.on("error", reportRedisError);
-    let readinessTimeout: NodeJS.Timeout | undefined;
-    try {
-        await Promise.race([
-            Promise.all([queue.waitUntilReady(), worker.waitUntilReady()]),
-            new Promise<never>((_, reject) => {
-                readinessTimeout = setTimeout(() => reject(new Error("Redis readiness timeout.")), 15_000);
-            }),
-        ]);
-    } catch {
-        connection.disconnect();
-        await Promise.allSettled([worker.close(), queue.close()]);
-        throw new AppError(status.SERVICE_UNAVAILABLE, "Campaign queue could not connect to Redis.");
-    } finally {
-        if (readinessTimeout) clearTimeout(readinessTimeout);
-    }
     let publishing = false;
+    let recovering = false;
+    let checkingReadiness = false;
+    let closed = false;
     const publish = async () => {
-        if (publishing) return;
+        if (publishing || closed || connection.status !== "ready") return;
         publishing = true;
         try {
             await publishOutbox(queue);
@@ -821,20 +1416,79 @@ export async function startCampaignWorker(): Promise<{
             publishing = false;
         }
     };
+    const recover = async () => {
+        if (recovering || closed || connection.status !== "ready") return;
+        recovering = true;
+        try {
+            const recoveredCount = await recoverMissingCampaignQueueJobs(queue);
+            if (recoveredCount > 0) {
+                console.warn("Campaign recovery requeued missing jobs.", { recoveredCount });
+            }
+        } catch (error) {
+            console.error("Campaign job recovery failed.", {
+                category: safeErrorType(error),
+            });
+        } finally {
+            recovering = false;
+        }
+    };
     const timer = setInterval(() => { void publish(); }, 2_000);
-    void publish();
+    const recoveryTimer = setInterval(() => { void recover(); }, 60_000);
     worker.on("failed", (job, error) => {
-        console.error("Campaign queue job failed.", {
+        console.error("Campaign job failed.", {
             jobId: job?.id,
-            errorType: safeErrorType(error),
+            category: safeErrorType(error),
         });
     });
+    const onRedisReady = async () => {
+        if (closed || checkingReadiness) return;
+        checkingReadiness = true;
+        markRedisReady();
+        try {
+            await Promise.all([queue.waitUntilReady(), worker.waitUntilReady()]);
+            if (closed) return;
+            console.info("Campaign worker connected.", {
+                queueName: QUEUE_NAME,
+                redisHost: campaignQueueRedisHost(),
+                mode: envVars.CAMPAIGN_WORKER_MODE,
+                processMode,
+                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                emailProvider: envVars.MAILHUB_CAMPAIGN_EMAIL_PROVIDER ?? "smtp",
+            });
+            await recover();
+            await publish();
+        } catch (error) {
+            if (!closed) {
+                console.error("Campaign worker readiness check failed.", {
+                    errorType: safeErrorType(error),
+                });
+            }
+        } finally {
+            checkingReadiness = false;
+        }
+    };
+    const redisReadyListener = () => { void onRedisReady(); };
+    connection.on("ready", redisReadyListener);
+    if (connection.status === "ready") redisReadyListener();
+
     return {
         async close() {
+            if (closed) return;
+            closed = true;
             clearInterval(timer);
-            await worker.close();
-            await queue.close();
-            await connection.quit();
+            clearInterval(recoveryTimer);
+            connection.off("ready", redisReadyListener);
+            try {
+                await worker.close();
+            } finally {
+                try {
+                    await queue.close();
+                } finally {
+                    if (connection.status !== "end") {
+                        await connection.quit().catch(() => connection.disconnect());
+                    }
+                }
+            }
         },
     };
 }

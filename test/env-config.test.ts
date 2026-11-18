@@ -31,9 +31,11 @@ test("valid required and Mail Hub configuration is parsed into typed values", ()
         MAILHUB_IMAP_CONNECTION_TIMEOUT: "30000",
         MAILHUB_SMTP_CONNECTION_TIMEOUT: "30000",
         MAILHUB_CURSOR_SIGNING_KEY: "cursor-test-key-that-is-at-least-32-bytes",
-        MAILHUB_CAMPAIGN_WORKER_ENABLED: "false",
+        CAMPAIGN_WORKER_MODE: "separate",
         MAILHUB_CAMPAIGN_WORKER_CONCURRENCY: "4",
         MAILHUB_CAMPAIGN_RATE_PER_MINUTE: "60",
+        MAIL_WORKER_ALLOWED_RECIPIENT_DOMAINS: "example.invalid",
+        MAIL_WORKER_ALLOWED_RECIPIENTS: "test@example.invalid",
         MAILHUB_UNSUBSCRIBE_TOKEN_KEY: "c".repeat(64),
         MAILHUB_PUBLIC_URL: "https://app.example.invalid",
         MAILHUB_PUBLIC_API_URL: "https://api.example.invalid",
@@ -42,7 +44,7 @@ test("valid required and Mail Hub configuration is parsed into typed values", ()
     });
 
     assert.equal(config.PORT, 5000);
-    assert.equal(config.MAILHUB_CAMPAIGN_WORKER_ENABLED, false);
+    assert.equal(config.CAMPAIGN_WORKER_MODE, "separate");
     assert.equal(config.MAILHUB_CAMPAIGN_WORKER_CONCURRENCY, 4);
     assert.equal(config.MAILHUB_CAMPAIGN_EMAIL_PROVIDER, "smtp");
     assert.equal(config.MAILHUB_IMAP_CONNECTION_TIMEOUT, 30_000);
@@ -52,6 +54,28 @@ test("valid required and Mail Hub configuration is parsed into typed values", ()
     assert.equal(config.MAILHUB_DEFAULT_DAILY_SEND_LIMIT, 100);
     assert.equal(config.MAILHUB_DEFAULT_RATE_PER_MINUTE, 5);
     assert.equal(config.MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT, 25);
+    assert.equal(config.MAIL_WORKER_ALLOWED_RECIPIENT_DOMAINS, "example.invalid");
+    assert.equal(config.MAIL_WORKER_ALLOWED_RECIPIENTS, "test@example.invalid");
+});
+
+test("campaign worker defaults to embedded and development recipient allowlist is fixed", () => {
+    const production = loadEnvVariables(validEnvironment());
+    assert.equal(production.CAMPAIGN_WORKER_MODE, "embedded");
+    assert.equal(production.MAIL_WORKER_ALLOWED_RECIPIENTS, undefined);
+
+    const development = loadEnvVariables({
+        ...validEnvironment(),
+        NODE_ENV: "development",
+        DATABASE_URL: "postgresql://test:test@localhost:5432/resurpass_test",
+        BETTER_AUTH_URL: "http://localhost:5000",
+        FRONTEND_URL: "http://localhost:3000",
+        CORS_ALLOWED_ORIGINS: "http://localhost:3000",
+    });
+    assert.equal(development.CAMPAIGN_WORKER_MODE, "embedded");
+    assert.equal(
+        development.MAIL_WORKER_ALLOWED_RECIPIENTS,
+        "zajibatuba@gmail.com,rebakpi@gmail.com,sultanakpi1122@gmail.com",
+    );
 });
 
 test("campaign email provider configuration accepts only explicit staging mock settings", () => {
@@ -110,8 +134,8 @@ test("invalid numeric and boolean settings are rejected", () => {
         /MAILHUB_IMAP_CONNECTION_TIMEOUT must be between 1000 and 30000/,
     );
     assert.throws(
-        () => loadEnvVariables({ ...validEnvironment(), MAILHUB_CAMPAIGN_WORKER_ENABLED: "yes" }),
-        /MAILHUB_CAMPAIGN_WORKER_ENABLED must be either/,
+        () => loadEnvVariables({ ...validEnvironment(), CAMPAIGN_WORKER_MODE: "yes" }),
+        /CAMPAIGN_WORKER_MODE must be embedded, separate, or off/,
     );
     assert.throws(
         () => loadEnvVariables({ ...validEnvironment(), MAILHUB_DEFAULT_RATE_PER_MINUTE: "601" }),

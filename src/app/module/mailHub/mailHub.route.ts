@@ -1,10 +1,12 @@
 import { Router } from "express";
 import { authenticate } from "@/app/middleware/authenticates";
 import { requireMailHubAccess, requireMailHubOrganization } from "@/app/middleware/mailHubAccess";
+import { requireSuperAdmin } from "@/app/middleware/requirePlatformRole";
 import { createAuthRateLimiter } from "@/app/middleware/authRateLimiter";
 import { campaignTestRateLimit } from "@/app/middleware/campaignTestRateLimiter";
 import { MailboxController } from "./mailbox.controller";
 import { MailMarketingController } from "./mailMarketing.controller";
+import { MailHubOperationsController } from "./mailHubOperations.controller";
 
 const router = Router();
 const mailHubRateLimit = createAuthRateLimiter({
@@ -36,6 +38,9 @@ router.use((req, _res, next) => {
 router.post("/unsubscribe", unsubscribeRateLimit, MailMarketingController.unsubscribe);
 router.get("/unsubscribe", unsubscribePreviewRateLimit, MailMarketingController.getUnsubscribePreview);
 router.use(authenticate, requireMailHubAccess, mailHubRateLimit);
+router.get("/admin/campaign-queue", requireSuperAdmin, MailHubOperationsController.getCampaignQueue);
+router.post("/admin/campaign-queue/pause", requireSuperAdmin, MailHubOperationsController.pauseCampaignQueue);
+router.post("/admin/campaign-queue/resume", requireSuperAdmin, MailHubOperationsController.resumeCampaignQueue);
 router.param("organizationId", requireMailHubOrganization);
 
 router.get("/organizations", MailboxController.listOrganizations);

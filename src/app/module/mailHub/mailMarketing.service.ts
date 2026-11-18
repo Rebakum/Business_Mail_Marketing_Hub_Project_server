@@ -27,7 +27,7 @@ import {
     dashboardDateWindow,
     type DashboardAttentionItem,
 } from "./campaignMetrics";
-import { getCampaignQueueState } from "./campaignQueue";
+import { assertCampaignQueueAvailable, getCampaignQueueState } from "./campaignQueue";
 import type {
     CampaignInput,
     CampaignUpdateInput,
@@ -1148,7 +1148,7 @@ export async function getDashboardData(
     const { todayStart, tomorrowStart, historyStart, monthStart, nextMonthStart, timeZone } = dashboardDateWindow(now);
     const degradedMetrics = new Set<string>();
     const [eligibleContacts, suppressedContacts, unsubscribesLast30Days, campaignsThisMonth, activeCampaignState, submittedToday,
-        suppressionCounts, mailboxes, failedCount, campaignsMissingSnapshots, pendingCampaignCount,
+    suppressionCounts, mailboxes, failedCount, campaignsMissingSnapshots, stalledCampaigns, pendingCampaignCount,
         submittedByDay, failedByDay, settings] =
         await Promise.all([
             readDashboardMetric(["eligibleContacts"], () => countEligibleContacts(organizationId), {
@@ -1236,6 +1236,19 @@ export async function getDashboardData(
                     recipients: { none: {} },
                 },
                 orderBy: { createdAt: "desc" },
+                take: 10,
+                select: { id: true, name: true, status: true },
+            }), [], degradedMetrics),
+            readDashboardMetric(["attentionItems"], () => prisma.campaign.findMany({
+                where: {
+                    organizationId,
+                    updatedAt: { lte: new Date(now.getTime() - 3 * 60_000) },
+                    OR: [
+                        { status: "QUEUED" },
+                        { status: "SCHEDULED", scheduledAt: { lte: now } },
+                    ],
+                },
+                orderBy: { updatedAt: "asc" },
                 take: 10,
                 select: { id: true, name: true, status: true },
             }), [], degradedMetrics),
@@ -1328,6 +1341,7 @@ export async function getDashboardData(
     const attentionItems = buildDashboardAttentionItems({
         failedCount,
         campaignsMissingSnapshots,
+        stalledCampaigns,
         workerStatus,
         pendingCampaignCount,
         mailboxes,
@@ -1509,6 +1523,7 @@ export async function queueCampaign(organizationId: string, campaignId: string, 
     if (schedule && schedule.getTime() <= Date.now()) {
         throw appError(status.BAD_REQUEST, "Campaign schedule must be in the future.");
     }
+    await assertCampaignQueueAvailable();
     const nextStatus = schedule ? "SCHEDULED" : "QUEUED";
     return databaseOperation(() => prisma.$transaction(async (transaction) => {
         const currentCampaign = await transaction.campaign.findFirst({
@@ -1692,6 +1707,7 @@ export async function resumeCampaign(organizationId: string, campaignId: string)
     const scheduledAt = campaign.scheduledAt && campaign.scheduledAt.getTime() > Date.now()
         ? campaign.scheduledAt
         : null;
+    await assertCampaignQueueAvailable();
     return databaseOperation(() => prisma.$transaction(async (transaction) => {
         const resumed = await transaction.campaign.updateMany({
             where: { id: campaignId, organizationId, status: "PAUSED" },

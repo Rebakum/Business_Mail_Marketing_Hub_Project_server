@@ -3,6 +3,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 export type NodeEnvironment = "development" | "test" | "production";
+export type CampaignWorkerMode = "embedded" | "separate" | "off";
 
 export interface EnvConfig {
     NODE_ENV: NodeEnvironment;
@@ -28,9 +29,11 @@ export interface EnvConfig {
     MAILHUB_SMTP_CONNECTION_TIMEOUT?: number;
     MAILHUB_CURSOR_SIGNING_KEY?: string;
     MAILHUB_ALLOW_LOCAL_DEV?: boolean;
-    MAILHUB_CAMPAIGN_WORKER_ENABLED?: boolean;
+    CAMPAIGN_WORKER_MODE: CampaignWorkerMode;
     MAILHUB_CAMPAIGN_WORKER_CONCURRENCY?: number;
     MAILHUB_CAMPAIGN_RATE_PER_MINUTE?: number;
+    MAIL_WORKER_ALLOWED_RECIPIENT_DOMAINS?: string;
+    MAIL_WORKER_ALLOWED_RECIPIENTS?: string;
     MAILHUB_CAMPAIGN_EMAIL_PROVIDER: "smtp" | "mock";
     MAILHUB_CAMPAIGN_MOCK_PROVIDER_ENABLED?: boolean;
     MAILHUB_DEPLOYMENT_ENV?: "staging" | "production";
@@ -68,6 +71,10 @@ const KEY_VERSION = /^[a-zA-Z0-9._-]{1,64}$/;
 
 function isNodeEnvironment(value: string): value is NodeEnvironment {
     return value === "development" || value === "test" || value === "production";
+}
+
+function isCampaignWorkerMode(value: string): value is CampaignWorkerMode {
+    return value === "embedded" || value === "separate" || value === "off";
 }
 
 function isDeploymentEnvironment(value: string): value is "staging" | "production" {
@@ -297,6 +304,10 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
 
     const workerConcurrency = positiveInteger(environment, "MAILHUB_CAMPAIGN_WORKER_CONCURRENCY", { maximum: 20 });
     const campaignRate = positiveInteger(environment, "MAILHUB_CAMPAIGN_RATE_PER_MINUTE", { maximum: 600 });
+    const campaignWorkerMode = optionalValue(environment, "CAMPAIGN_WORKER_MODE") ?? "embedded";
+    if (!isCampaignWorkerMode(campaignWorkerMode)) {
+        throw new Error("Environment variable CAMPAIGN_WORKER_MODE must be embedded, separate, or off.");
+    }
     const campaignEmailProvider = optionalValue(environment, "MAILHUB_CAMPAIGN_EMAIL_PROVIDER");
     const deploymentEnvironment = optionalValue(environment, "MAILHUB_DEPLOYMENT_ENV");
     let parsedDeploymentEnvironment: "staging" | "production" | undefined = undefined;
@@ -362,9 +373,14 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         MAILHUB_SMTP_CONNECTION_TIMEOUT: smtpTimeout,
         MAILHUB_CURSOR_SIGNING_KEY: cursorSigningKey,
         MAILHUB_ALLOW_LOCAL_DEV: allowLocalDev,
-        MAILHUB_CAMPAIGN_WORKER_ENABLED: optionalBoolean(environment, "MAILHUB_CAMPAIGN_WORKER_ENABLED"),
+        CAMPAIGN_WORKER_MODE: campaignWorkerMode,
         MAILHUB_CAMPAIGN_WORKER_CONCURRENCY: workerConcurrency,
         MAILHUB_CAMPAIGN_RATE_PER_MINUTE: campaignRate,
+        MAIL_WORKER_ALLOWED_RECIPIENT_DOMAINS: optionalValue(environment, "MAIL_WORKER_ALLOWED_RECIPIENT_DOMAINS"),
+        MAIL_WORKER_ALLOWED_RECIPIENTS: optionalValue(environment, "MAIL_WORKER_ALLOWED_RECIPIENTS") ??
+            (nodeEnvironment === "development"
+                ? "zajibatuba@gmail.com,rebakpi@gmail.com,sultanakpi1122@gmail.com"
+                : undefined),
         MAILHUB_CAMPAIGN_EMAIL_PROVIDER: campaignEmailProvider === "mock" ? "mock" : "smtp",
         MAILHUB_CAMPAIGN_MOCK_PROVIDER_ENABLED: optionalBoolean(
             environment,

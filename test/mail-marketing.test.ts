@@ -395,34 +395,38 @@ test("unsubscribe tokens are encrypted and bound to organization, contact, and r
     );
 });
 
-test("campaign worker remains disabled unless explicitly enabled in production", async () => {
+test("campaign worker refuses a process whose configured mode is off", async () => {
     await assert.rejects(
-        () => startCampaignWorker(),
+        () => startCampaignWorker("embedded"),
         (error: unknown) => error instanceof AppError && error.statusCode === 503,
     );
 });
 
-test("campaign worker requires both explicit local-development opt-ins", () => {
+test("campaign worker requires local-development opt-in and rejects production local mode", () => {
     assert.throws(() => assertCampaignWorkerAllowed({
         NODE_ENV: "development",
-        MAILHUB_CAMPAIGN_WORKER_ENABLED: true,
-    }), /explicit production enablement or both local development opt-ins/);
+        CAMPAIGN_WORKER_MODE: "embedded",
+    }, "embedded"), /MAILHUB_ALLOW_LOCAL_DEV=true/);
 
     assert.doesNotThrow(() => assertCampaignWorkerAllowed({
         NODE_ENV: "development",
+        CAMPAIGN_WORKER_MODE: "embedded",
         MAILHUB_ALLOW_LOCAL_DEV: true,
-        MAILHUB_CAMPAIGN_WORKER_ENABLED: true,
-    }));
+        MAIL_WORKER_ALLOWED_RECIPIENTS: "zajibatuba@gmail.com",
+    }, "embedded"));
     assert.equal(validateCampaignPublicOrigin("http://localhost:3000", "URL", {
         NODE_ENV: "development",
+        CAMPAIGN_WORKER_MODE: "embedded",
         MAILHUB_ALLOW_LOCAL_DEV: true,
     }), "http://localhost:3000");
     assert.equal(validateCampaignPublicOrigin("http://127.0.0.1:5000", "URL", {
         NODE_ENV: "development",
+        CAMPAIGN_WORKER_MODE: "embedded",
         MAILHUB_ALLOW_LOCAL_DEV: true,
     }), "http://127.0.0.1:5000");
     assert.throws(() => validateCampaignPublicOrigin("http://example.invalid", "URL", {
         NODE_ENV: "development",
+        CAMPAIGN_WORKER_MODE: "embedded",
         MAILHUB_ALLOW_LOCAL_DEV: true,
     }), /URL is invalid/);
 });
@@ -430,9 +434,9 @@ test("campaign worker requires both explicit local-development opt-ins", () => {
 test("campaign worker production mode rejects the local-development flag", () => {
     assert.throws(() => assertCampaignWorkerAllowed({
         NODE_ENV: "production",
+        CAMPAIGN_WORKER_MODE: "embedded",
         MAILHUB_ALLOW_LOCAL_DEV: true,
-        MAILHUB_CAMPAIGN_WORKER_ENABLED: true,
-    }), /MAILHUB_ALLOW_LOCAL_DEV must not be enabled in production/);
+    }, "embedded"), /MAILHUB_ALLOW_LOCAL_DEV must not be enabled in production/);
 });
 
 test("campaign worker startup reports safe missing-config messages and redacts unknown errors", () => {

@@ -19,29 +19,18 @@ test("development Redis retries use capped exponential backoff", () => {
     );
 });
 
-test("development Redis outage warning is emitted once until recovery", () => {
+test("Redis outage warning is emitted once until recovery in every runtime mode", () => {
     const warnings: string[] = [];
-    const reporter = createRedisUnavailableReporter("development", {
+    const reporter = createRedisUnavailableReporter({
         warn: (message) => warnings.push(message),
     });
     const refused = Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
 
     assert.equal(reporter.report(new AggregateError([refused])), true);
     assert.equal(reporter.report(new AggregateError([refused])), true);
-    assert.deepEqual(warnings, ["Redis unavailable, queue/worker features disabled"]);
+    assert.deepEqual(warnings, ["Redis unavailable; campaign worker will reconnect with backoff."]);
 
     reporter.markReady();
     reporter.report(refused);
     assert.equal(warnings.length, 2);
-});
-
-test("production Redis error reporting is left to the existing logger", () => {
-    const warnings: string[] = [];
-    const reporter = createRedisUnavailableReporter("production", {
-        warn: (message) => warnings.push(message),
-    });
-    const refused = Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
-
-    assert.equal(reporter.report(refused), false);
-    assert.deepEqual(warnings, []);
 });

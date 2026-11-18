@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+    campaignQueueJobId,
+    isCampaignDispatchDue,
+    recoverMissingCampaignJobs,
+    type CampaignDispatchRecoveryCampaign,
+    type CampaignDispatchRecoveryOutbox,
+    type CampaignDispatchRecoveryStore,
+} from "../src/app/module/mailHub/campaignQueueRecovery";
+
+const now = new Date("2026-11-17T20:00:00.000Z");
+const queuedCampaign: CampaignDispatchRecoveryCampaign = {
+    id: "campaign-1",
+    organizationId: "organization-1",
+    status: "QUEUED",
+    scheduledAt: null,
+};
+
+function dispatchOutbox(id = "outbox-1"): CampaignDispatchRecoveryOutbox {
+    return {
+        id,
+        type: "DISPATCH_CAMPAIGN",
+        status: "PUBLISHED",
+        recipientId: null,
+        recipientStatus: null,
+        recipientStartedAt: null,
+    };
+}
+
+function createStore(
+    campaigns: CampaignDispatchRecoveryCampaign[],
+    outboxes: CampaignDispatchRecoveryOutbox[],
+) {
+    const requeued: Array<{ id: string; availableAt: Date }> = [];
+    const created: CampaignDispatchRecoveryOutbox[] = [];
+    const store: CampaignDispatchRecoveryStore = {
+        async findDueCampaigns() {
+            return campaigns;
+        },
+        async findOutboxes(campaignId) {
+            return outboxes.filter((outbox) => outbox.id.startsWith(campaignId) || campaigns.length === 1);
+        },
+        async createDispatchOutbox(campaign, availableAt) {
+            const outbox = {
+                id: `${campaign.id}-dispatch`,
+                type: "DISPATCH_CAMPAIGN",
+                status: "PENDING",
+                recipientId: null,
+                recipientStatus: null,
+                recipientStartedAt: null,
+            };
+            created.push(outbox);
+            assert.equal(availableAt.getTime(), now.getTime());
+            return outbox;
+        },
+        async requeueOutbox(id, availableAt) {
+            requeued.push({ id, availableAt });
+            return true;
+        },
+    };
+    return { store, requeued, created };
+}
+
+test("recovery resets a due outbox when its BullMQ job is missing", async () => {
+    const { store, requeued } = createStore([queuedCampaign], [dispatchOutbox()]);
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob(jobId) {
+            assert.equal(jobId, "dispatch-outbox-1");
+            return null;
+        },
+    }, now);
+
+    assert.equal(recovered, 1);
+    assert.equal(requeued.length, 1);
+    assert.equal(requeued[0].id, "outbox-1");
+    assert.equal(requeued[0].availableAt.getTime(), now.getTime());
+});
+
+test("recovery creates a dispatch job for a past-due Dhaka schedule", async () => {
+    const scheduledCampaign = {
+        ...queuedCampaign,
+        status: "SCHEDULED",
+        scheduledAt: new Date("2026-11-18T01:50:00+06:00"),
+    };
+    assert.equal(isCampaignDispatchDue(scheduledCampaign, now), true);
+
+    const { store, requeued, created } = createStore([scheduledCampaign], []);
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob(jobId) {
+            assert.equal(jobId, "dispatch-campaign-1-dispatch");
+            return null;
+        },
+    }, now);
+
+    assert.equal(recovered, 1);
+    assert.equal(created.length, 1);
+    assert.equal(requeued[0].id, "campaign-1-dispatch");
+});
+
+test("recovery leaves live jobs alone and preserves recipient idempotency", async () => {
+    const recipientOutbox: CampaignDispatchRecoveryOutbox = {
+        id: "recipient-outbox",
+        type: "SEND_RECIPIENT",
+        status: "PUBLISHED",
+        recipientId: "recipient-1",
+        recipientStatus: "QUEUED",
+        recipientStartedAt: null,
+    };
+    const { store, requeued } = createStore([queuedCampaign], [dispatchOutbox(), recipientOutbox]);
+    const jobIds: string[] = [];
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob(jobId) {
+            jobIds.push(jobId);
+            return { async getState() { return "delayed"; }, async remove() {} };
+        },
+    }, now);
+
+    assert.equal(recovered, 0);
+    assert.deepEqual(requeued, []);
+    assert.deepEqual(jobIds, ["dispatch-outbox-1", "recipient-recipient-1"]);
+    assert.equal(campaignQueueJobId(recipientOutbox), "recipient-recipient-1");
+    assert.equal(campaignQueueJobId({ ...recipientOutbox, id: "replacement-outbox" }), "recipient-recipient-1");
+    assert.doesNotMatch(campaignQueueJobId(dispatchOutbox()), /:/);
+});
+
+test("recovery never requeues a recipient already sent", async () => {
+    const sentOutbox: CampaignDispatchRecoveryOutbox = {
+        id: "sent-outbox",
+        type: "SEND_RECIPIENT",
+        status: "PUBLISHED",
+        recipientId: "sent-recipient",
+        recipientStatus: "SENT",
+        recipientStartedAt: null,
+    };
+    const { store, requeued } = createStore([queuedCampaign], [dispatchOutbox(), sentOutbox]);
+    let queueLookups = 0;
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob() {
+            queueLookups += 1;
+            return { async getState() { return "active"; }, async remove() {} };
+        },
+    }, now);
+
+    assert.equal(recovered, 0);
+    assert.equal(queueLookups, 1);
+    assert.deepEqual(requeued, []);
+});
+
+test("recovery ignores future scheduled campaigns", async () => {
+    const futureCampaign = {
+        ...queuedCampaign,
+        status: "SCHEDULED",
+        scheduledAt: new Date("2026-11-17T20:01:00.000Z"),
+    };
+    const { store, requeued } = createStore([futureCampaign], []);
+    let queueLookups = 0;
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob() {
+            queueLookups += 1;
+            return null;
+        },
+    }, now);
+
+    assert.equal(recovered, 0);
+    assert.equal(queueLookups, 0);
+    assert.deepEqual(requeued, []);
+});

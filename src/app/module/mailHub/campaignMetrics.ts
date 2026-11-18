@@ -6,7 +6,7 @@ export type CampaignWorkerStatus = "available" | "offline" | "unavailable";
 
 export interface DashboardAttentionItem {
     id: string;
-    type: "failed-emails" | "campaign-snapshot" | "worker-status" | "mailbox-login" | "dashboard-data";
+    type: "failed-emails" | "campaign-snapshot" | "campaign-stalled" | "worker-status" | "mailbox-login" | "dashboard-data";
     title: string;
     description: string;
     actionLabel: string;
@@ -20,6 +20,7 @@ export function campaignWorkerStatus(workerCount: number): "available" | "offlin
 export function buildDashboardAttentionItems(input: {
     failedCount: number;
     campaignsMissingSnapshots: Array<{ id: string; name: string }>;
+    stalledCampaigns: Array<{ id: string; name: string; status: string }>;
     workerStatus: CampaignWorkerStatus;
     pendingCampaignCount: number;
     mailboxes: Array<{ id: string; email: string; connectionStatus: string }>;
@@ -42,6 +43,14 @@ export function buildDashboardAttentionItems(input: {
             actionLabel: "Review campaign",
             href: `/mail-hub/campaigns/${encodeURIComponent(campaign.id)}`,
         })),
+        ...(input.workerStatus === "available" ? input.stalledCampaigns.map((campaign) => ({
+            id: `campaign-stalled-${campaign.id}`,
+            type: "campaign-stalled" as const,
+            title: "Campaign delivery is stalled",
+            description: `${campaign.name} has been ${campaign.status === "QUEUED" ? "queued" : "scheduled"} past its start time for more than 3 minutes without progress.`,
+            actionLabel: "Review campaign",
+            href: `/mail-hub/campaigns/${encodeURIComponent(campaign.id)}`,
+        })) : []),
         ...(input.workerStatus === "unavailable" ? [{
             id: "campaign-worker-unavailable",
             type: "worker-status" as const,

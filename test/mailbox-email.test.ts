@@ -31,6 +31,7 @@ const sourceMessage = {
 };
 
 function createFixture(options: {
+    nodeEnv?: string;
     verifyError?: unknown;
     sendError?: unknown;
     organization?: string;
@@ -147,6 +148,7 @@ function createFixture(options: {
             calls.verificationOutcomes.push(outcome);
         },
         getEnvironment: () => ({
+            NODE_ENV: options.nodeEnv,
             MAILHUB_SMTP_CONNECTION_TIMEOUT: options.timeout ?? "30000",
         }),
         logDiagnostic: (diagnostic) => calls.diagnostics.push(diagnostic),
@@ -244,6 +246,31 @@ function createFixture(options: {
 
     return { service, calls };
 }
+
+test("development SMTP sends are restricted to the three approved addresses", async () => {
+    const fixture = createFixture({ nodeEnv: "development" });
+    await assert.rejects(
+        () => fixture.service.send(organizationId, mailboxId, {
+            mode: "new",
+            to: ["outside@example.invalid"],
+            subject: "Not sent",
+            text: "Not sent",
+        }),
+        (error: unknown) =>
+            error instanceof AppError &&
+            error.statusCode === 403 &&
+            error.message.includes("approved test recipient addresses"),
+    );
+    assert.equal(fixture.calls.messages.length, 0);
+
+    await fixture.service.send(organizationId, mailboxId, {
+        mode: "new",
+        to: ["zajibatuba@gmail.com"],
+        subject: "Approved test recipient",
+        text: "Allowed in development.",
+    });
+    assert.equal(fixture.calls.messages.length, 1);
+});
 
 test("SMTP verification and sending use the encrypted mailbox credential without returning it", async () => {
     const { service, calls } = createFixture();

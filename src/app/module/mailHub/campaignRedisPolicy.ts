@@ -33,7 +33,6 @@ export function campaignRedisRetryDelay(attempt: number): number {
 }
 
 export function createRedisUnavailableReporter(
-    environment: string,
     logger: Pick<Console, "warn">,
 ): {
     report: (error: unknown) => boolean;
@@ -42,9 +41,9 @@ export function createRedisUnavailableReporter(
     let warningLogged = false;
     return {
         report(error) {
-            if (environment !== "development" || !isRedisUnavailableError(error)) return false;
+            if (!isRedisUnavailableError(error)) return false;
             if (!warningLogged) {
-                logger.warn("Redis unavailable, queue/worker features disabled");
+                logger.warn("Redis unavailable; campaign worker will reconnect with backoff.");
                 warningLogged = true;
             }
             return true;

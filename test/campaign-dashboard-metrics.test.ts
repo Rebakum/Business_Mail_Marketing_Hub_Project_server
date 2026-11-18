@@ -124,6 +124,7 @@ test("attention items expose legacy snapshots, worker failures, and degraded das
     const base = {
         failedCount: 0,
         campaignsMissingSnapshots: [{ id: "legacy", name: "Old campaign" }],
+        stalledCampaigns: [{ id: "stalled", name: "Stalled campaign", status: "QUEUED" }],
         pendingCampaignCount: 2,
         mailboxes: [],
         degradedMetrics: ["campaignsThisMonth"],
@@ -131,10 +132,13 @@ test("attention items expose legacy snapshots, worker failures, and degraded das
     const offline = buildDashboardAttentionItems({ ...base, workerStatus: "offline" });
     assert.equal(offline.some((item) => item.type === "campaign-snapshot"), true);
     assert.equal(offline.some((item) => item.type === "worker-status"), true);
+    assert.equal(offline.some((item) => item.type === "campaign-stalled"), false);
     assert.equal(offline.some((item) => item.type === "dashboard-data"), true);
 
     const unavailable = buildDashboardAttentionItems({ ...base, workerStatus: "unavailable" });
     assert.equal(unavailable.some((item) => item.id === "campaign-worker-unavailable"), true);
+    const available = buildDashboardAttentionItems({ ...base, workerStatus: "available" });
+    assert.equal(available.some((item) => item.id === "campaign-stalled-stalled"), true);
     const idleOffline = buildDashboardAttentionItems({
         ...base,
         pendingCampaignCount: 0,

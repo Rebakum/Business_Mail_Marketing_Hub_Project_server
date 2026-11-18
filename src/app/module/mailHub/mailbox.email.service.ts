@@ -19,6 +19,7 @@ import {
 } from "@/app/lib/mailboxConfig";
 import { prisma } from "@/app/lib/prisma";
 import { recordMailboxVerification } from "./mailbox.service";
+import { isDevelopmentMailRecipientAllowed } from "./campaignWorkerPolicy";
 import {
     decodeOutgoingAttachments,
     isAllowedAttachmentMimeType,
@@ -50,6 +51,7 @@ interface MailboxRepository {
 }
 
 export interface MailboxEmailEnvironment {
+    NODE_ENV?: string;
     MAILHUB_SMTP_CONNECTION_TIMEOUT?: string | number;
 }
 
@@ -609,6 +611,15 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
 
             const attachments = validateOutgoingAttachments(outgoingAttachments);
             if (!to.length) throw safeError(status.BAD_REQUEST, "At least one recipient is required.");
+            if (
+                dependencies.getEnvironment().NODE_ENV === "development" &&
+                [...to, ...cc, ...bcc].some((recipient) => !isDevelopmentMailRecipientAllowed(recipient))
+            ) {
+                throw safeError(
+                    status.FORBIDDEN,
+                    "Development email sending is restricted to the approved test recipient addresses.",
+                );
+            }
             let safeHtml = html ? sanitizeHtml(html) : "";
             if (!safeHtml && text) {
                 safeHtml = `<pre>${escapeHtml(text)}</pre>`;

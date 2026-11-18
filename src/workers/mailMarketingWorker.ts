@@ -3,10 +3,20 @@ import { safeCampaignWorkerStartupMessage } from "@/app/module/mailHub/campaignW
 
 async function main() {
     try {
-        const worker = await startCampaignWorker();
+        const worker = await startCampaignWorker("separate");
+        let stopping = false;
         const close = async () => {
-            await worker.close();
-            process.exitCode = 0;
+            if (stopping) return;
+            stopping = true;
+            try {
+                await worker.close();
+                process.exitCode = 0;
+            } catch (error) {
+                console.error("Campaign worker shutdown failed.", {
+                    errorType: error instanceof Error ? error.constructor.name : "UnknownError",
+                });
+                process.exitCode = 1;
+            }
         };
         process.once("SIGINT", () => { void close(); });
         process.once("SIGTERM", () => { void close(); });

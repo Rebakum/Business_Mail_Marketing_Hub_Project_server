@@ -14,6 +14,6 @@ process.env.SUPER_ADMIN_PASSWORD = "test-only-password";
 process.env.SUPER_ADMIN_NAME = "Test Admin";
 process.env.MAILHUB_UNSUBSCRIBE_TOKEN_KEY = "11".repeat(32);
 process.env.MAILHUB_ALLOW_LOCAL_DEV = "false";
-process.env.MAILHUB_CAMPAIGN_WORKER_ENABLED = "false";
+process.env.CAMPAIGN_WORKER_MODE = "off";
 process.env.MAILHUB_PUBLIC_URL = "https://test-frontend.example.invalid";
 process.env.MAILHUB_PUBLIC_API_URL = "https://test-api.example.invalid";
