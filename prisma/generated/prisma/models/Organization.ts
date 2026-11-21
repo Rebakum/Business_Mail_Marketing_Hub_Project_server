@@ -208,6 +208,7 @@ export type OrganizationWhereInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenListRelationFilter
   mailHubSettings?: Prisma.XOR<Prisma.MailHubSettingsNullableScalarRelationFilter, Prisma.MailHubSettingsWhereInput> | null
   auditLogs?: Prisma.AuditLogListRelationFilter
+  notifications?: Prisma.NotificationListRelationFilter
 }
 
 export type OrganizationOrderByWithRelationInput = {
@@ -228,6 +229,7 @@ export type OrganizationOrderByWithRelationInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenOrderByRelationAggregateInput
   mailHubSettings?: Prisma.MailHubSettingsOrderByWithRelationInput
   auditLogs?: Prisma.AuditLogOrderByRelationAggregateInput
+  notifications?: Prisma.NotificationOrderByRelationAggregateInput
 }
 
 export type OrganizationWhereUniqueInput = Prisma.AtLeast<{
@@ -251,6 +253,7 @@ export type OrganizationWhereUniqueInput = Prisma.AtLeast<{
   unsubscribeTokens?: Prisma.UnsubscribeTokenListRelationFilter
   mailHubSettings?: Prisma.XOR<Prisma.MailHubSettingsNullableScalarRelationFilter, Prisma.MailHubSettingsWhereInput> | null
   auditLogs?: Prisma.AuditLogListRelationFilter
+  notifications?: Prisma.NotificationListRelationFilter
 }, "id" | "slug">
 
 export type OrganizationOrderByWithAggregationInput = {
@@ -297,6 +300,7 @@ export type OrganizationCreateInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationUncheckedCreateInput = {
@@ -317,6 +321,7 @@ export type OrganizationUncheckedCreateInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogUncheckedCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationUpdateInput = {
@@ -337,6 +342,7 @@ export type OrganizationUpdateInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationUncheckedUpdateInput = {
@@ -357,6 +363,7 @@ export type OrganizationUncheckedUpdateInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUncheckedUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationCreateManyInput = {
@@ -392,6 +399,11 @@ export type OrganizationUncheckedUpdateManyInput = {
 export type OrganizationScalarRelationFilter = {
   is?: Prisma.OrganizationWhereInput
   isNot?: Prisma.OrganizationWhereInput
+}
+
+export type OrganizationNullableScalarRelationFilter = {
+  is?: Prisma.OrganizationWhereInput | null
+  isNot?: Prisma.OrganizationWhereInput | null
 }
 
 export type OrganizationCountOrderByAggregateInput = {
@@ -522,6 +534,22 @@ export type OrganizationUpdateOneRequiredWithoutMembersNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.OrganizationUpdateToOneWithWhereWithoutMembersInput, Prisma.OrganizationUpdateWithoutMembersInput>, Prisma.OrganizationUncheckedUpdateWithoutMembersInput>
 }
 
+export type OrganizationCreateNestedOneWithoutNotificationsInput = {
+  create?: Prisma.XOR<Prisma.OrganizationCreateWithoutNotificationsInput, Prisma.OrganizationUncheckedCreateWithoutNotificationsInput>
+  connectOrCreate?: Prisma.OrganizationCreateOrConnectWithoutNotificationsInput
+  connect?: Prisma.OrganizationWhereUniqueInput
+}
+
+export type OrganizationUpdateOneWithoutNotificationsNestedInput = {
+  create?: Prisma.XOR<Prisma.OrganizationCreateWithoutNotificationsInput, Prisma.OrganizationUncheckedCreateWithoutNotificationsInput>
+  connectOrCreate?: Prisma.OrganizationCreateOrConnectWithoutNotificationsInput
+  upsert?: Prisma.OrganizationUpsertWithoutNotificationsInput
+  disconnect?: Prisma.OrganizationWhereInput | boolean
+  delete?: Prisma.OrganizationWhereInput | boolean
+  connect?: Prisma.OrganizationWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.OrganizationUpdateToOneWithWhereWithoutNotificationsInput, Prisma.OrganizationUpdateWithoutNotificationsInput>, Prisma.OrganizationUncheckedUpdateWithoutNotificationsInput>
+}
+
 export type OrganizationCreateNestedOneWithoutSubscriptionInput = {
   create?: Prisma.XOR<Prisma.OrganizationCreateWithoutSubscriptionInput, Prisma.OrganizationUncheckedCreateWithoutSubscriptionInput>
   connectOrCreate?: Prisma.OrganizationCreateOrConnectWithoutSubscriptionInput
@@ -581,6 +609,7 @@ export type OrganizationCreateWithoutAuditLogsInput = {
   suppressions?: Prisma.SuppressionCreateNestedManyWithoutOrganizationInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsCreateNestedOneWithoutOrganizationInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationUncheckedCreateWithoutAuditLogsInput = {
@@ -600,6 +629,7 @@ export type OrganizationUncheckedCreateWithoutAuditLogsInput = {
   suppressions?: Prisma.SuppressionUncheckedCreateNestedManyWithoutOrganizationInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedCreateNestedOneWithoutOrganizationInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationCreateOrConnectWithoutAuditLogsInput = {
@@ -635,6 +665,7 @@ export type OrganizationUpdateWithoutAuditLogsInput = {
   suppressions?: Prisma.SuppressionUpdateManyWithoutOrganizationNestedInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUpdateOneWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationUncheckedUpdateWithoutAuditLogsInput = {
@@ -654,6 +685,7 @@ export type OrganizationUncheckedUpdateWithoutAuditLogsInput = {
   suppressions?: Prisma.SuppressionUncheckedUpdateManyWithoutOrganizationNestedInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedUpdateOneWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationCreateWithoutCampaignsInput = {
@@ -673,6 +705,7 @@ export type OrganizationCreateWithoutCampaignsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationUncheckedCreateWithoutCampaignsInput = {
@@ -692,6 +725,7 @@ export type OrganizationUncheckedCreateWithoutCampaignsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogUncheckedCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationCreateOrConnectWithoutCampaignsInput = {
@@ -727,6 +761,7 @@ export type OrganizationUpdateWithoutCampaignsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationUncheckedUpdateWithoutCampaignsInput = {
@@ -746,6 +781,7 @@ export type OrganizationUncheckedUpdateWithoutCampaignsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUncheckedUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationCreateWithoutContactListsInput = {
@@ -765,6 +801,7 @@ export type OrganizationCreateWithoutContactListsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationUncheckedCreateWithoutContactListsInput = {
@@ -784,6 +821,7 @@ export type OrganizationUncheckedCreateWithoutContactListsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogUncheckedCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationCreateOrConnectWithoutContactListsInput = {
@@ -819,6 +857,7 @@ export type OrganizationUpdateWithoutContactListsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationUncheckedUpdateWithoutContactListsInput = {
@@ -838,6 +877,7 @@ export type OrganizationUncheckedUpdateWithoutContactListsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUncheckedUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationCreateWithoutInvitationsInput = {
@@ -857,6 +897,7 @@ export type OrganizationCreateWithoutInvitationsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationUncheckedCreateWithoutInvitationsInput = {
@@ -876,6 +917,7 @@ export type OrganizationUncheckedCreateWithoutInvitationsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogUncheckedCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationCreateOrConnectWithoutInvitationsInput = {
@@ -911,6 +953,7 @@ export type OrganizationUpdateWithoutInvitationsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationUncheckedUpdateWithoutInvitationsInput = {
@@ -930,6 +973,7 @@ export type OrganizationUncheckedUpdateWithoutInvitationsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUncheckedUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationCreateWithoutMailHubSettingsInput = {
@@ -949,6 +993,7 @@ export type OrganizationCreateWithoutMailHubSettingsInput = {
   suppressions?: Prisma.SuppressionCreateNestedManyWithoutOrganizationInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationUncheckedCreateWithoutMailHubSettingsInput = {
@@ -968,6 +1013,7 @@ export type OrganizationUncheckedCreateWithoutMailHubSettingsInput = {
   suppressions?: Prisma.SuppressionUncheckedCreateNestedManyWithoutOrganizationInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogUncheckedCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationCreateOrConnectWithoutMailHubSettingsInput = {
@@ -1003,6 +1049,7 @@ export type OrganizationUpdateWithoutMailHubSettingsInput = {
   suppressions?: Prisma.SuppressionUpdateManyWithoutOrganizationNestedInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationUncheckedUpdateWithoutMailHubSettingsInput = {
@@ -1022,6 +1069,7 @@ export type OrganizationUncheckedUpdateWithoutMailHubSettingsInput = {
   suppressions?: Prisma.SuppressionUncheckedUpdateManyWithoutOrganizationNestedInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUncheckedUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationCreateWithoutMailboxesInput = {
@@ -1041,6 +1089,7 @@ export type OrganizationCreateWithoutMailboxesInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationUncheckedCreateWithoutMailboxesInput = {
@@ -1060,6 +1109,7 @@ export type OrganizationUncheckedCreateWithoutMailboxesInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogUncheckedCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationCreateOrConnectWithoutMailboxesInput = {
@@ -1095,6 +1145,7 @@ export type OrganizationUpdateWithoutMailboxesInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationUncheckedUpdateWithoutMailboxesInput = {
@@ -1114,6 +1165,7 @@ export type OrganizationUncheckedUpdateWithoutMailboxesInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUncheckedUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationCreateWithoutMembersInput = {
@@ -1133,6 +1185,7 @@ export type OrganizationCreateWithoutMembersInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationUncheckedCreateWithoutMembersInput = {
@@ -1152,6 +1205,7 @@ export type OrganizationUncheckedCreateWithoutMembersInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogUncheckedCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationCreateOrConnectWithoutMembersInput = {
@@ -1187,6 +1241,7 @@ export type OrganizationUpdateWithoutMembersInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationUncheckedUpdateWithoutMembersInput = {
@@ -1197,6 +1252,103 @@ export type OrganizationUncheckedUpdateWithoutMembersInput = {
   isDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  invitations?: Prisma.InvitationUncheckedUpdateManyWithoutOrganizationNestedInput
+  subscription?: Prisma.SubscriptionUncheckedUpdateOneWithoutOrganizationNestedInput
+  campaigns?: Prisma.CampaignUncheckedUpdateManyWithoutOrganizationNestedInput
+  mailboxes?: Prisma.MailboxUncheckedUpdateManyWithoutOrganizationNestedInput
+  contactLists?: Prisma.ContactListUncheckedUpdateManyWithoutOrganizationNestedInput
+  suppressions?: Prisma.SuppressionUncheckedUpdateManyWithoutOrganizationNestedInput
+  unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutOrganizationNestedInput
+  mailHubSettings?: Prisma.MailHubSettingsUncheckedUpdateOneWithoutOrganizationNestedInput
+  auditLogs?: Prisma.AuditLogUncheckedUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutOrganizationNestedInput
+}
+
+export type OrganizationCreateWithoutNotificationsInput = {
+  id?: string
+  name: string
+  slug?: string | null
+  logoUrl?: string | null
+  isDeleted?: boolean
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  members?: Prisma.MembershipCreateNestedManyWithoutOrganizationInput
+  invitations?: Prisma.InvitationCreateNestedManyWithoutOrganizationInput
+  subscription?: Prisma.SubscriptionCreateNestedOneWithoutOrganizationInput
+  campaigns?: Prisma.CampaignCreateNestedManyWithoutOrganizationInput
+  mailboxes?: Prisma.MailboxCreateNestedManyWithoutOrganizationInput
+  contactLists?: Prisma.ContactListCreateNestedManyWithoutOrganizationInput
+  suppressions?: Prisma.SuppressionCreateNestedManyWithoutOrganizationInput
+  unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutOrganizationInput
+  mailHubSettings?: Prisma.MailHubSettingsCreateNestedOneWithoutOrganizationInput
+  auditLogs?: Prisma.AuditLogCreateNestedManyWithoutOrganizationInput
+}
+
+export type OrganizationUncheckedCreateWithoutNotificationsInput = {
+  id?: string
+  name: string
+  slug?: string | null
+  logoUrl?: string | null
+  isDeleted?: boolean
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  members?: Prisma.MembershipUncheckedCreateNestedManyWithoutOrganizationInput
+  invitations?: Prisma.InvitationUncheckedCreateNestedManyWithoutOrganizationInput
+  subscription?: Prisma.SubscriptionUncheckedCreateNestedOneWithoutOrganizationInput
+  campaigns?: Prisma.CampaignUncheckedCreateNestedManyWithoutOrganizationInput
+  mailboxes?: Prisma.MailboxUncheckedCreateNestedManyWithoutOrganizationInput
+  contactLists?: Prisma.ContactListUncheckedCreateNestedManyWithoutOrganizationInput
+  suppressions?: Prisma.SuppressionUncheckedCreateNestedManyWithoutOrganizationInput
+  unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutOrganizationInput
+  mailHubSettings?: Prisma.MailHubSettingsUncheckedCreateNestedOneWithoutOrganizationInput
+  auditLogs?: Prisma.AuditLogUncheckedCreateNestedManyWithoutOrganizationInput
+}
+
+export type OrganizationCreateOrConnectWithoutNotificationsInput = {
+  where: Prisma.OrganizationWhereUniqueInput
+  create: Prisma.XOR<Prisma.OrganizationCreateWithoutNotificationsInput, Prisma.OrganizationUncheckedCreateWithoutNotificationsInput>
+}
+
+export type OrganizationUpsertWithoutNotificationsInput = {
+  update: Prisma.XOR<Prisma.OrganizationUpdateWithoutNotificationsInput, Prisma.OrganizationUncheckedUpdateWithoutNotificationsInput>
+  create: Prisma.XOR<Prisma.OrganizationCreateWithoutNotificationsInput, Prisma.OrganizationUncheckedCreateWithoutNotificationsInput>
+  where?: Prisma.OrganizationWhereInput
+}
+
+export type OrganizationUpdateToOneWithWhereWithoutNotificationsInput = {
+  where?: Prisma.OrganizationWhereInput
+  data: Prisma.XOR<Prisma.OrganizationUpdateWithoutNotificationsInput, Prisma.OrganizationUncheckedUpdateWithoutNotificationsInput>
+}
+
+export type OrganizationUpdateWithoutNotificationsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  slug?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  isDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  members?: Prisma.MembershipUpdateManyWithoutOrganizationNestedInput
+  invitations?: Prisma.InvitationUpdateManyWithoutOrganizationNestedInput
+  subscription?: Prisma.SubscriptionUpdateOneWithoutOrganizationNestedInput
+  campaigns?: Prisma.CampaignUpdateManyWithoutOrganizationNestedInput
+  mailboxes?: Prisma.MailboxUpdateManyWithoutOrganizationNestedInput
+  contactLists?: Prisma.ContactListUpdateManyWithoutOrganizationNestedInput
+  suppressions?: Prisma.SuppressionUpdateManyWithoutOrganizationNestedInput
+  unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutOrganizationNestedInput
+  mailHubSettings?: Prisma.MailHubSettingsUpdateOneWithoutOrganizationNestedInput
+  auditLogs?: Prisma.AuditLogUpdateManyWithoutOrganizationNestedInput
+}
+
+export type OrganizationUncheckedUpdateWithoutNotificationsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  slug?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  logoUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  isDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  members?: Prisma.MembershipUncheckedUpdateManyWithoutOrganizationNestedInput
   invitations?: Prisma.InvitationUncheckedUpdateManyWithoutOrganizationNestedInput
   subscription?: Prisma.SubscriptionUncheckedUpdateOneWithoutOrganizationNestedInput
   campaigns?: Prisma.CampaignUncheckedUpdateManyWithoutOrganizationNestedInput
@@ -1225,6 +1377,7 @@ export type OrganizationCreateWithoutSubscriptionInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationUncheckedCreateWithoutSubscriptionInput = {
@@ -1244,6 +1397,7 @@ export type OrganizationUncheckedCreateWithoutSubscriptionInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogUncheckedCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationCreateOrConnectWithoutSubscriptionInput = {
@@ -1279,6 +1433,7 @@ export type OrganizationUpdateWithoutSubscriptionInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationUncheckedUpdateWithoutSubscriptionInput = {
@@ -1298,6 +1453,7 @@ export type OrganizationUncheckedUpdateWithoutSubscriptionInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUncheckedUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationCreateWithoutSuppressionsInput = {
@@ -1317,6 +1473,7 @@ export type OrganizationCreateWithoutSuppressionsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationUncheckedCreateWithoutSuppressionsInput = {
@@ -1336,6 +1493,7 @@ export type OrganizationUncheckedCreateWithoutSuppressionsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogUncheckedCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationCreateOrConnectWithoutSuppressionsInput = {
@@ -1371,6 +1529,7 @@ export type OrganizationUpdateWithoutSuppressionsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationUncheckedUpdateWithoutSuppressionsInput = {
@@ -1390,6 +1549,7 @@ export type OrganizationUncheckedUpdateWithoutSuppressionsInput = {
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUncheckedUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationCreateWithoutUnsubscribeTokensInput = {
@@ -1409,6 +1569,7 @@ export type OrganizationCreateWithoutUnsubscribeTokensInput = {
   suppressions?: Prisma.SuppressionCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationUncheckedCreateWithoutUnsubscribeTokensInput = {
@@ -1428,6 +1589,7 @@ export type OrganizationUncheckedCreateWithoutUnsubscribeTokensInput = {
   suppressions?: Prisma.SuppressionUncheckedCreateNestedManyWithoutOrganizationInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedCreateNestedOneWithoutOrganizationInput
   auditLogs?: Prisma.AuditLogUncheckedCreateNestedManyWithoutOrganizationInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutOrganizationInput
 }
 
 export type OrganizationCreateOrConnectWithoutUnsubscribeTokensInput = {
@@ -1463,6 +1625,7 @@ export type OrganizationUpdateWithoutUnsubscribeTokensInput = {
   suppressions?: Prisma.SuppressionUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutOrganizationNestedInput
 }
 
 export type OrganizationUncheckedUpdateWithoutUnsubscribeTokensInput = {
@@ -1482,6 +1645,7 @@ export type OrganizationUncheckedUpdateWithoutUnsubscribeTokensInput = {
   suppressions?: Prisma.SuppressionUncheckedUpdateManyWithoutOrganizationNestedInput
   mailHubSettings?: Prisma.MailHubSettingsUncheckedUpdateOneWithoutOrganizationNestedInput
   auditLogs?: Prisma.AuditLogUncheckedUpdateManyWithoutOrganizationNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutOrganizationNestedInput
 }
 
 
@@ -1498,6 +1662,7 @@ export type OrganizationCountOutputType = {
   suppressions: number
   unsubscribeTokens: number
   auditLogs: number
+  notifications: number
 }
 
 export type OrganizationCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1509,6 +1674,7 @@ export type OrganizationCountOutputTypeSelect<ExtArgs extends runtime.Types.Exte
   suppressions?: boolean | OrganizationCountOutputTypeCountSuppressionsArgs
   unsubscribeTokens?: boolean | OrganizationCountOutputTypeCountUnsubscribeTokensArgs
   auditLogs?: boolean | OrganizationCountOutputTypeCountAuditLogsArgs
+  notifications?: boolean | OrganizationCountOutputTypeCountNotificationsArgs
 }
 
 /**
@@ -1577,6 +1743,13 @@ export type OrganizationCountOutputTypeCountAuditLogsArgs<ExtArgs extends runtim
   where?: Prisma.AuditLogWhereInput
 }
 
+/**
+ * OrganizationCountOutputType without action
+ */
+export type OrganizationCountOutputTypeCountNotificationsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.NotificationWhereInput
+}
+
 
 export type OrganizationSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -1596,6 +1769,7 @@ export type OrganizationSelect<ExtArgs extends runtime.Types.Extensions.Internal
   unsubscribeTokens?: boolean | Prisma.Organization$unsubscribeTokensArgs<ExtArgs>
   mailHubSettings?: boolean | Prisma.Organization$mailHubSettingsArgs<ExtArgs>
   auditLogs?: boolean | Prisma.Organization$auditLogsArgs<ExtArgs>
+  notifications?: boolean | Prisma.Organization$notificationsArgs<ExtArgs>
   _count?: boolean | Prisma.OrganizationCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["organization"]>
 
@@ -1641,6 +1815,7 @@ export type OrganizationInclude<ExtArgs extends runtime.Types.Extensions.Interna
   unsubscribeTokens?: boolean | Prisma.Organization$unsubscribeTokensArgs<ExtArgs>
   mailHubSettings?: boolean | Prisma.Organization$mailHubSettingsArgs<ExtArgs>
   auditLogs?: boolean | Prisma.Organization$auditLogsArgs<ExtArgs>
+  notifications?: boolean | Prisma.Organization$notificationsArgs<ExtArgs>
   _count?: boolean | Prisma.OrganizationCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type OrganizationIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -1659,6 +1834,7 @@ export type $OrganizationPayload<ExtArgs extends runtime.Types.Extensions.Intern
     unsubscribeTokens: Prisma.$UnsubscribeTokenPayload<ExtArgs>[]
     mailHubSettings: Prisma.$MailHubSettingsPayload<ExtArgs> | null
     auditLogs: Prisma.$AuditLogPayload<ExtArgs>[]
+    notifications: Prisma.$NotificationPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -2072,6 +2248,7 @@ export interface Prisma__OrganizationClient<T, Null = never, ExtArgs extends run
   unsubscribeTokens<T extends Prisma.Organization$unsubscribeTokensArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Organization$unsubscribeTokensArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$UnsubscribeTokenPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   mailHubSettings<T extends Prisma.Organization$mailHubSettingsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Organization$mailHubSettingsArgs<ExtArgs>>): Prisma.Prisma__MailHubSettingsClient<runtime.Types.Result.GetResult<Prisma.$MailHubSettingsPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   auditLogs<T extends Prisma.Organization$auditLogsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Organization$auditLogsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AuditLogPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  notifications<T extends Prisma.Organization$notificationsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Organization$notificationsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$NotificationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -2728,6 +2905,30 @@ export type Organization$auditLogsArgs<ExtArgs extends runtime.Types.Extensions.
   take?: number
   skip?: number
   distinct?: Prisma.AuditLogScalarFieldEnum | Prisma.AuditLogScalarFieldEnum[]
+}
+
+/**
+ * Organization.notifications
+ */
+export type Organization$notificationsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the Notification
+   */
+  select?: Prisma.NotificationSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the Notification
+   */
+  omit?: Prisma.NotificationOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.NotificationInclude<ExtArgs> | null
+  where?: Prisma.NotificationWhereInput
+  orderBy?: Prisma.NotificationOrderByWithRelationInput | Prisma.NotificationOrderByWithRelationInput[]
+  cursor?: Prisma.NotificationWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.NotificationScalarFieldEnum | Prisma.NotificationScalarFieldEnum[]
 }
 
 /**

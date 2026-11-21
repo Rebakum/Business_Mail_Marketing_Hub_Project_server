@@ -1,12 +1,20 @@
 model Notification {
-    id        String   @id @default(uuid())
-    userId    String
-    title     String
-    body      String?
-    isRead    Boolean  @default(false)
-    createdAt DateTime @default(now())
+    id             String   @id @default(uuid())
+    userId         String
+    organizationId String?
+    type           String   @default("GENERAL")
+    title          String
+    body           String?
+    resourceType   String?
+    resourceId     String?
+    dedupeKey      String?  @unique
+    isRead         Boolean  @default(false)
+    createdAt      DateTime @default(now())
 
-    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+    user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+    organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 
+    @@index([userId, createdAt])
+    @@index([userId, isRead, createdAt])
     @@map("notification")
 }

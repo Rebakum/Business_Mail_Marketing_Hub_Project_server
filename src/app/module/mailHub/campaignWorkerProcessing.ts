@@ -10,6 +10,7 @@ export interface CampaignOutboxHandlers {
     sendRecipient(recipientId: string, organizationId: string): Promise<void>;
 }
 
+
 export async function processCampaignOutbox(
     outbox: CampaignOutboxJob | null,
     handlers: CampaignOutboxHandlers,

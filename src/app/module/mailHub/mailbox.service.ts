@@ -260,7 +260,11 @@ const prismaMailboxRepository: MailboxRepository = {
         return prisma.organization.findMany({
             where: {
                 isDeleted: false,
-                ...(userId ? { members: { some: { userId, removedAt: null } } } : {}),
+                ...(userId ? {
+                    members: {
+                        some: { userId, removedAt: null, role: "OWNER" },
+                    },
+                } : {}),
             },
             orderBy: { name: "asc" },
             select: { id: true, name: true },

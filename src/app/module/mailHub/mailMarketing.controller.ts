@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { randomUUID } from "node:crypto";
 import status from "http-status";
 import { AppError } from "@/app/errorHelpers/AppError";
 import { envVars } from "@/app/config/env";
@@ -34,6 +35,7 @@ import { CampaignDetailsService } from "./campaignDetails.service";
 import { recordAudit } from "./auditLog";
 import { auditLogQuerySchema, listAuditLogs } from "./auditLog.service";
 import * as SuppressionService from "./suppression.service";
+import { createWorkspaceNotification } from "./notification.service";
 
 function getPathId(value: string | string[] | undefined, fieldName: string): string {
     if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
@@ -212,8 +214,36 @@ export const MailMarketingController = {
 
     importContacts: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
-        const input = csvImportSchema.parse(req.body);
-        const result = await MarketingService.importContacts(organizationId, input.csv);
+        const importId = req.requestId ?? randomUUID();
+        let result: Awaited<ReturnType<typeof MarketingService.importContacts>>;
+        try {
+            const input = csvImportSchema.parse(req.body);
+            result = await MarketingService.importContacts(organizationId, input.csv);
+        } catch (error) {
+            await createWorkspaceNotification({
+                userId: req.user!.userId,
+                organizationId,
+                type: "CONTACT_IMPORT_FAILED",
+                dedupeKey: `contacts.import.failed.${importId}`,
+                resourceType: "contacts",
+            });
+            throw error;
+        }
+        const type = result.created === 0
+            ? "CONTACT_IMPORT_FAILED"
+            : result.duplicates > 0 || result.invalid > 0
+                ? "CONTACT_IMPORT_PARTIAL"
+                : "CONTACT_IMPORT_SUCCEEDED";
+        await createWorkspaceNotification({
+            userId: req.user!.userId,
+            organizationId,
+            type,
+            dedupeKey: `contacts.import.${importId}`,
+            resourceType: "contacts",
+            body: result.created === 0
+                ? `No contacts were imported. ${result.duplicates} duplicate and ${result.invalid} invalid rows were skipped.`
+                : `${result.created} contacts imported; ${result.duplicates} duplicates and ${result.invalid} invalid rows were skipped.`,
+        });
         audit(req, organizationId, "contacts.imported", "contact", undefined, {
             createdCount: result.created,
             duplicateCount: result.duplicates,
@@ -312,6 +342,14 @@ export const MailMarketingController = {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const input = campaignInputSchema.parse(req.body);
         const result = await MarketingService.createCampaign(organizationId, req.user!.userId, input);
+        await createWorkspaceNotification({
+            userId: req.user!.userId,
+            organizationId,
+            type: "CAMPAIGN_CREATED",
+            dedupeKey: `campaign.created.${result.id}`,
+            resourceType: "campaign",
+            resourceId: result.id,
+        });
         audit(req, organizationId, "campaign.created", "campaign", result.id);
         respond(res, result, "Campaign created successfully.", status.CREATED);
     }),
@@ -357,10 +395,21 @@ export const MailMarketingController = {
         const campaignId = getPathId(req.params.campaignId, "Campaign ID");
         retryFailedCampaignSchema.parse(req.body ?? {});
         const result = await CampaignDetailsService.retryFailed(organizationId, campaignId);
+        if (result.retried > 0) {
+            await createWorkspaceNotification({
+                userId: result.createdById,
+                organizationId,
+                type: "CAMPAIGN_QUEUED",
+                dedupeKey: `campaign.retry-queued.${campaignId}`,
+                resourceType: "campaign",
+                resourceId: campaignId,
+                body: `${result.retried} failed recipients were queued for retry.`,
+            });
+        }
         audit(req, organizationId, "campaign.retry_failed", "campaign", campaignId);
         respond(
             res,
-            result,
+            { retried: result.retried },
             "Failed campaign recipients queued for retry.",
             status.ACCEPTED,
         );
@@ -377,6 +426,14 @@ export const MailMarketingController = {
         const campaignId = getPathId(req.params.campaignId, "Campaign ID");
         const input = campaignQueueSchema.parse(req.body ?? {});
         const result = await MarketingService.queueCampaign(organizationId, campaignId, input.scheduledAt);
+        await createWorkspaceNotification({
+            userId: req.user!.userId,
+            organizationId,
+            type: "CAMPAIGN_QUEUED",
+            dedupeKey: `campaign.queued.${campaignId}`,
+            resourceType: "campaign",
+            resourceId: campaignId,
+        });
         audit(req, organizationId, "campaign.queued", "campaign", campaignId);
         respond(res, result, "Campaign added to the durable delivery outbox.", status.ACCEPTED);
     }),

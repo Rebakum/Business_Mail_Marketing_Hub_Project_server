@@ -2718,8 +2718,13 @@ export type MembershipScalarFieldEnum = (typeof MembershipScalarFieldEnum)[keyof
 export const NotificationScalarFieldEnum = {
   id: 'id',
   userId: 'userId',
+  organizationId: 'organizationId',
+  type: 'type',
   title: 'title',
   body: 'body',
+  resourceType: 'resourceType',
+  resourceId: 'resourceId',
+  dedupeKey: 'dedupeKey',
   isRead: 'isRead',
   createdAt: 'createdAt'
 } as const

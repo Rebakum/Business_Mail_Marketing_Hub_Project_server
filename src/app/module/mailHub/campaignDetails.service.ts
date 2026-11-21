@@ -333,10 +333,10 @@ export interface CampaignRetryRecipient {
 }
 
 export interface CampaignRetryTransaction {
-    findCampaign(organizationId: string, campaignId: string): Promise<{ id: string; status: string } | null>;
+    findCampaign(organizationId: string, campaignId: string): Promise<{ id: string; status: string; createdById: string } | null>;
     findRetryableRecipients(organizationId: string, campaignId: string, maxAttempts: number): Promise<CampaignRetryRecipient[]>;
     claimRecipient(organizationId: string, campaignId: string, recipient: CampaignRetryRecipient, maxAttempts: number): Promise<boolean>;
-    resetOutbox(organizationId: string, campaignId: string, recipientId: string, attemptCount: number): Promise<void>;
+    resetOutbox(organizationId: string, campaignId: string, recipientId: string, nextAttempt: number): Promise<void>;
     resumeCampaign(organizationId: string, campaignId: string): Promise<boolean>;
 }
 
@@ -349,7 +349,7 @@ export interface CampaignRetryDatabase {
 }
 
 export function createRetryFailedCampaignService(database: CampaignRetryDatabase) {
-    return async (organizationId: string, campaignId: string): Promise<{ retried: number }> => {
+    return async (organizationId: string, campaignId: string): Promise<{ retried: number; createdById: string }> => {
         try {
             return await database.transaction(organizationId, campaignId, async (transaction) => {
                 const campaign = await transaction.findCampaign(organizationId, campaignId);
@@ -357,10 +357,6 @@ export function createRetryFailedCampaignService(database: CampaignRetryDatabase
                 if (campaign.status === "CANCELED") {
                     throw appError(status.CONFLICT, "Canceled campaigns cannot be retried.");
                 }
-                if (!await transaction.resumeCampaign(organizationId, campaignId)) {
-                    throw appError(status.CONFLICT, "Canceled campaigns cannot be retried.");
-                }
-
                 const candidates = await transaction.findRetryableRecipients(
                     organizationId,
                     campaignId,
@@ -375,11 +371,19 @@ export function createRetryFailedCampaignService(database: CampaignRetryDatabase
                         MAX_CAMPAIGN_RECIPIENT_ATTEMPTS,
                     );
                     if (!claimed) continue;
-                    await transaction.resetOutbox(organizationId, campaignId, recipient.id, recipient.attemptCount);
+                    await transaction.resetOutbox(
+                        organizationId,
+                        campaignId,
+                        recipient.id,
+                        recipient.attemptCount + 1,
+                    );
                     retried += 1;
                 }
                 if (retried === 0) throw appError(status.CONFLICT, "No failed recipients are eligible for retry.");
-                return { retried };
+                if (!await transaction.resumeCampaign(organizationId, campaignId)) {
+                    throw appError(status.CONFLICT, "Canceled campaigns cannot be retried.");
+                }
+                return { retried, createdById: campaign.createdById };
             });
         } catch (error) {
             if (error instanceof AppError) throw error;
@@ -396,7 +400,7 @@ const retryFailedCampaign = createRetryFailedCampaignService({
         return operation({
         findCampaign: (organizationId, campaignId) => transaction.campaign.findFirst({
             where: { id: campaignId, organizationId },
-            select: { id: true, status: true },
+            select: { id: true, status: true, createdById: true },
         }),
         findRetryableRecipients: (organizationId, campaignId, maxAttempts) => transaction.campaignRecipient.findMany({
             where: {
@@ -433,11 +437,11 @@ const retryFailedCampaign = createRetryFailedCampaignService({
             });
             return changed.count === 1;
         },
-        resetOutbox: async (organizationId, campaignId, recipientId, attemptCount) => {
+        resetOutbox: async (organizationId, campaignId, recipientId, nextAttempt) => {
             const updated = await transaction.campaignOutbox.updateMany({
                 where: { recipientId, campaignId, campaign: { organizationId } },
                 data: {
-                    idempotencyKey: `recipient-${recipientId}-retry-${attemptCount}`,
+                    idempotencyKey: `recipient-${recipientId}-retry-${nextAttempt}`,
                     status: "PENDING",
                     availableAt: new Date(),
                     publishedAt: null,

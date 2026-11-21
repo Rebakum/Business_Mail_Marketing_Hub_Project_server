@@ -131,11 +131,12 @@ interface FakeRecipient {
 
 function fakeRetryDatabase() {
     const campaigns = [
-        { id: campaignA, organizationId: orgA, status: "FAILED" },
-        { id: campaignB, organizationId: orgB, status: "FAILED" },
+        { id: campaignA, organizationId: orgA, status: "FAILED", createdById: "00000000-0000-4000-8000-000000000010" },
+        { id: campaignB, organizationId: orgB, status: "FAILED", createdById: "00000000-0000-4000-8000-000000000011" },
     ];
     const recipients: FakeRecipient[] = [
         { id: "retry-ok", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 5, active: true, consent: true, suppressed: false },
+        { id: "sent-recipient", organizationId: orgA, campaignId: campaignA, status: "SENT", attemptCount: 1, active: true, consent: true, suppressed: false },
         { id: "bounced", organizationId: orgA, campaignId: campaignA, status: "BOUNCED", attemptCount: 1, active: true, consent: true, suppressed: false },
         { id: "no-consent", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 1, active: true, consent: false, suppressed: false },
         { id: "suppressed", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 1, active: true, consent: true, suppressed: true },
@@ -172,14 +173,14 @@ function fakeRetryDatabase() {
             recipient.status = "QUEUED";
             return true;
         },
-        async resetOutbox(organizationId, campaignId, recipientId, attemptCount) {
+        async resetOutbox(organizationId, campaignId, recipientId, nextAttempt) {
             const recipient = recipients.find((item) =>
                 item.organizationId === organizationId &&
                 item.campaignId === campaignId &&
                 item.id === recipientId);
             const outbox = outboxes.get(recipientId);
             if (!recipient || !outbox) throw new Error("Missing outbox");
-            outbox.idempotencyKey = `recipient-${recipientId}-retry-${attemptCount}`;
+            outbox.idempotencyKey = `recipient-${recipientId}-retry-${nextAttempt}`;
             outbox.status = "PENDING";
         },
         async resumeCampaign(organizationId, campaignId) {
@@ -200,9 +201,13 @@ function fakeRetryDatabase() {
 test("retry only requeues failed, consented, unsuppressed recipients and is idempotent", async () => {
     const state = fakeRetryDatabase();
     const retry = createRetryFailedCampaignService(state.database);
-    assert.deepEqual(await retry(orgA, campaignA), { retried: 1 });
+    assert.deepEqual(await retry(orgA, campaignA), {
+        retried: 1,
+        createdById: "00000000-0000-4000-8000-000000000010",
+    });
     assert.equal(state.recipients.find(({ id }) => id === "retry-ok")?.status, "QUEUED");
-    assert.equal(state.outboxes.get("retry-ok")?.idempotencyKey, "recipient-retry-ok-retry-5");
+    assert.equal(state.recipients.find(({ id }) => id === "sent-recipient")?.status, "SENT");
+    assert.equal(state.outboxes.get("retry-ok")?.idempotencyKey, "recipient-retry-ok-retry-6");
     assert.equal(state.outboxes.get("retry-ok")?.status, "PENDING");
     assert.equal(state.recipients.find(({ id }) => id === "bounced")?.status, "BOUNCED");
     assert.equal(state.recipients.find(({ id }) => id === "no-consent")?.status, "FAILED");

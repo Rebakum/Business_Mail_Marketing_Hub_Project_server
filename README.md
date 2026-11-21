@@ -34,8 +34,6 @@ The Mail Hub uses the existing server database and authenticated Super Admin ses
 | `CAMPAIGN_WORKER_MODE` | Optional; defaults to `embedded` | `embedded` runs the worker inside the API process, `separate` runs only the standalone worker service, and `off` disables campaign processing. The separate worker process refuses to start unless this is `separate`. |
 | `MAILHUB_CAMPAIGN_WORKER_CONCURRENCY` | Optional; runtime default `4` | Positive integer, maximum 20. |
 | `MAILHUB_CAMPAIGN_RATE_PER_MINUTE` | Optional; runtime default `60` | Positive integer, maximum 600. |
-| `MAIL_WORKER_ALLOWED_RECIPIENTS` | Optional; development default is the three approved addresses in `.env.example` | Development allows only these exact addresses; attempts to widen the development list or configure recipient domains fail closed. Production ignores this restriction. |
-| `MAIL_WORKER_ALLOWED_RECIPIENT_DOMAINS` | Optional outside development | Exact domain allowlist for non-production worker environments; domains are not accepted in development. |
 | `MAILHUB_UNSUBSCRIBE_TOKEN_KEY` | Optional at startup; required for campaign unsubscribe token operations | AES-256-GCM key encoded as 64 hexadecimal characters. Preserve it across restarts. |
 | `MAILHUB_PUBLIC_URL` | Optional at startup; required by the campaign worker | Frontend origin for unsubscribe-page links; production worker requires HTTPS. |
 | `MAILHUB_PUBLIC_API_URL` | Optional at startup; required by the campaign worker | API origin for one-click unsubscribe links; production worker requires HTTPS. |
@@ -115,7 +113,7 @@ Campaign delivery starts with the API by default through `CAMPAIGN_WORKER_MODE=e
 
 With `CAMPAIGN_WORKER_MODE=embedded` (the default), `npm run dev` or `npm run start` starts the API and worker together; Redis outages are retried with capped exponential backoff. On shutdown the API stops accepting requests and closes the worker gracefully. In separate mode, set `CAMPAIGN_WORKER_MODE=separate` in both services, run the API normally, and start the worker with `npm run start:campaign-worker`. The API does not also create a worker in this mode. Before enabling either mode against a database with existing campaign data, review pending outbox work because the worker may deliver queued campaigns.
 
-In development, the configured campaign recipient list defaults to `zajibatuba@gmail.com`, `rebakpi@gmail.com`, and `sultanakpi1122@gmail.com`. Development SMTP sends from Mail Hub are also restricted to those exact addresses. Domain allowlists or additional recipients are rejected. Production does not use this allowlist. Other non-production worker environments require an exact-address or domain allowlist.
+In development, campaign and direct SMTP sends are restricted only by mailbox/provider configuration, consent, suppression, unsubscribe state, and sending caps. There is no application-level recipient allowlist. Production uses the same consent and sending safeguards.
 
 The worker rechecks consent and suppression immediately before sending, uses deterministic outbox job IDs, and retries transient failures. BullMQ locks and atomic outbox/recipient claims prevent concurrent duplicate processing; SMTP cannot provide strict exactly-once delivery after a crash between provider acceptance and the database update, so that narrow failure window remains at-least-once. Queueing a campaign is an explicit user action. Per-process API limits are 120 requests/minute for authenticated Mail Hub calls and 30 requests/minute for public unsubscribe requests; deploy a shared rate-limit store if horizontally scaling the API.
 
@@ -147,11 +145,11 @@ npx prisma generate --schema prisma\schema
 
 Run the API in its own terminal with `npm run dev` from `server` (the `predev` script also runs the Super Admin seed script, so provide its seed values when needed). Start the client in another terminal with `Set-Location .\client; $env:NEXT_PUBLIC_API_URL = "http://localhost:5000"; npm run dev`.
 
-The worker requires Redis, an unsubscribe key, and public frontend/API origins. In local development, `npm run dev` starts the embedded worker automatically; `MAILHUB_ALLOW_LOCAL_DEV=true` and the fixed recipient allowlist are configured in `.env.example`. Production requires HTTPS origins and rejects the local-development flag.
+The worker requires Redis, an unsubscribe key, and public frontend/API origins. In local development, `npm run dev` starts the embedded worker automatically; `MAILHUB_ALLOW_LOCAL_DEV=true` is configured in `.env.example`. Production requires HTTPS origins and rejects the local-development flag.
 
 ### Local campaign delivery
 
-`npm run dev` starts the worker in embedded mode. Ensure `MAILHUB_ALLOW_LOCAL_DEV=true`, Redis, the unsubscribe key, and `MAILHUB_PUBLIC_URL`/`MAILHUB_PUBLIC_API_URL` localhost origins are configured. The three-address development allowlist is enforced even if environment settings attempt to broaden it. This setting does not relax mailbox IMAP/SMTP host validation, encryption requirements, or authorization. **Never enable `MAILHUB_ALLOW_LOCAL_DEV` in production; server and worker startup reject it.**
+`npm run dev` starts the worker in embedded mode. Ensure `MAILHUB_ALLOW_LOCAL_DEV=true`, Redis, the unsubscribe key, and `MAILHUB_PUBLIC_URL`/`MAILHUB_PUBLIC_API_URL` localhost origins are configured. There is no recipient allowlist in development or production. This setting does not relax mailbox IMAP/SMTP host validation, encryption requirements, consent/suppression checks, or authorization. **Never enable `MAILHUB_ALLOW_LOCAL_DEV` in production; server and worker startup reject it.**
 
 ### Organization Mail Hub settings
 

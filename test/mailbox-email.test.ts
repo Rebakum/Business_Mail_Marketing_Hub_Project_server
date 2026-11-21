@@ -247,27 +247,13 @@ function createFixture(options: {
     return { service, calls };
 }
 
-test("development SMTP sends are restricted to the three approved addresses", async () => {
+test("development SMTP sends do not use a hardcoded recipient allowlist", async () => {
     const fixture = createFixture({ nodeEnv: "development" });
-    await assert.rejects(
-        () => fixture.service.send(organizationId, mailboxId, {
-            mode: "new",
-            to: ["outside@example.invalid"],
-            subject: "Not sent",
-            text: "Not sent",
-        }),
-        (error: unknown) =>
-            error instanceof AppError &&
-            error.statusCode === 403 &&
-            error.message.includes("approved test recipient addresses"),
-    );
-    assert.equal(fixture.calls.messages.length, 0);
-
     await fixture.service.send(organizationId, mailboxId, {
         mode: "new",
-        to: ["zajibatuba@gmail.com"],
-        subject: "Approved test recipient",
-        text: "Allowed in development.",
+        to: ["outside@example.invalid"],
+        subject: "Mock development recipient",
+        text: "Allowed in the development mock environment.",
     });
     assert.equal(fixture.calls.messages.length, 1);
 });

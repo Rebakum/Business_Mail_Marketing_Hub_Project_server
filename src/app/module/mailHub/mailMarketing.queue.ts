@@ -8,8 +8,6 @@ import { MailboxEmailService } from "./mailbox.email.service";
 import {
     assertCampaignWorkerAllowed,
     campaignSendDisposition,
-    getCampaignRecipientAllowlist,
-    isCampaignRecipientAllowed,
     isCampaignWorkerJobAllowed,
     validateCampaignPublicOrigin,
 } from "./campaignWorkerPolicy";
@@ -24,6 +22,7 @@ import {
     renderCampaignEmail,
 } from "./mailMarketing.service";
 import { processCampaignOutbox } from "./campaignWorkerProcessing";
+import { createWorkspaceNotification } from "./notification.service";
 import { resolveCampaignSendLimits } from "./mailHubSendLimits";
 import { isValidCampaignEmail } from "./campaignSnapshot";
 import {
@@ -124,6 +123,7 @@ async function publishOutbox(queue: Queue<CampaignJob>): Promise<void> {
             id: true,
             type: true,
             recipientId: true,
+            idempotencyKey: true,
             campaign: { select: { organizationId: true } },
         },
     });
@@ -146,6 +146,7 @@ async function publishOutbox(queue: Queue<CampaignJob>): Promise<void> {
                     id: entry.id,
                     type: entry.type,
                     recipientId: entry.recipientId,
+                    idempotencyKey: entry.idempotencyKey,
                 }),
                 attempts: 5,
                 backoff: { type: "exponential", delay: 30_000 },
@@ -217,7 +218,8 @@ async function recoverMissingCampaignQueueJobs(queue: Queue<CampaignJob>): Promi
                     type: true,
                     status: true,
                     recipientId: true,
-                    recipient: { select: { status: true, startedAt: true } },
+                    idempotencyKey: true,
+                    recipient: { select: { status: true, startedAt: true, attemptCount: true } },
                 },
             });
             return outboxes.map((outbox) => ({
@@ -225,6 +227,8 @@ async function recoverMissingCampaignQueueJobs(queue: Queue<CampaignJob>): Promi
                 type: outbox.type,
                 status: outbox.status,
                 recipientId: outbox.recipientId,
+                idempotencyKey: outbox.idempotencyKey,
+                recipientAttemptCount: outbox.recipient?.attemptCount,
                 recipientStatus: outbox.recipient?.status ?? null,
                 recipientStartedAt: outbox.recipient?.startedAt ?? null,
             }));
@@ -274,18 +278,42 @@ async function finishCampaignIfIdle(campaignId: string, organizationId: string):
         },
     });
     if (activeCount > 0) return;
-    const [recipientCount, failedCount] = await prisma.$transaction([
+    const [campaign, recipientCount, failedCount] = await prisma.$transaction([
+        prisma.campaign.findFirst({
+            where: { id: campaignId, organizationId },
+            select: { createdById: true },
+        }),
         prisma.campaignRecipient.count({ where: { campaignId, campaign: { organizationId } } }),
         prisma.campaignRecipient.count({
             where: { campaignId, campaign: { organizationId }, status: { in: ["FAILED", "BOUNCED"] } },
         }),
     ]);
-    await prisma.campaign.updateMany({
+    if (!campaign) return;
+    const finalStatus = recipientCount > 0 && failedCount === recipientCount
+        ? "FAILED"
+        : "COMPLETED";
+    const completedAt = new Date();
+    const completed = await prisma.campaign.updateMany({
         where: { id: campaignId, organizationId, status: "RUNNING" },
         data: {
-            status: recipientCount > 0 && failedCount === recipientCount ? "FAILED" : "COMPLETED",
-            completedAt: new Date(),
+            status: finalStatus,
+            completedAt,
         },
+    });
+    if (completed.count !== 1) return;
+    const notificationType = finalStatus === "FAILED"
+        ? "CAMPAIGN_FAILED"
+        : failedCount > 0
+            ? "CAMPAIGN_PARTIALLY_COMPLETED"
+            : "CAMPAIGN_COMPLETED";
+    await createWorkspaceNotification({
+        userId: campaign.createdById,
+        organizationId,
+        type: notificationType,
+        dedupeKey: `campaign.finished.${campaignId}`,
+        resourceType: "campaign",
+        resourceId: campaignId,
+        body: `${recipientCount - failedCount} deliveries completed; ${failedCount} failed.`,
     });
 }
 
@@ -302,6 +330,7 @@ async function dispatchCampaign(
         select: {
             id: true,
             organizationId: true,
+            createdById: true,
             status: true,
             scheduledAt: true,
         },
@@ -309,10 +338,21 @@ async function dispatchCampaign(
     if (!campaign || !["QUEUED", "SCHEDULED", "RUNNING"].includes(campaign.status)) return;
     if (campaign.scheduledAt && campaign.scheduledAt.getTime() > Date.now()) return;
 
-    await prisma.campaign.updateMany({
+    const startedAt = new Date();
+    const started = await prisma.campaign.updateMany({
         where: { id: campaignId, organizationId, status: { in: ["QUEUED", "SCHEDULED"] } },
-        data: { status: "RUNNING", startedAt: new Date() },
+        data: { status: "RUNNING", startedAt },
     });
+    if (started.count === 1) {
+        await createWorkspaceNotification({
+            userId: campaign.createdById,
+            organizationId,
+            type: "CAMPAIGN_STARTED",
+            dedupeKey: `campaign.started.${campaignId}`,
+            resourceType: "campaign",
+            resourceId: campaignId,
+        });
+    }
     const runningCampaign = await prisma.campaign.findFirst({
         where: { id: campaignId, organizationId },
         select: { status: true },
@@ -423,13 +463,6 @@ async function sendRecipient(
     const contact = recipient.contact;
     if (scope && !scope.recipientEmails.has(contact.email.trim().toLowerCase())) {
         throw new Error("Recipient email is outside the isolated worker scope.");
-    }
-    if (!isCampaignRecipientAllowed(contact.email, envVars)) {
-        console.warn("Campaign recipient blocked by worker allowlist.", {
-            campaignId: campaign.id,
-            recipientId,
-        });
-        return;
     }
     const sendDisposition = campaignSendDisposition(campaign.status);
     if (sendDisposition === "wait") {
@@ -615,10 +648,7 @@ async function sendRecipient(
                 });
                 return { state: "skipped" as const };
             }
-            if (
-                !isCampaignRecipientAllowed(deliveryContact.email, envVars) ||
-                (scope && !scope.recipientEmails.has(deliveryContact.email.trim().toLowerCase()))
-            ) {
+            if (scope && !scope.recipientEmails.has(deliveryContact.email.trim().toLowerCase())) {
                 return { state: "blocked" as const };
             }
             if (!isValidCampaignEmail(deliveryContact.email)) {
@@ -844,10 +874,6 @@ async function sendRecipient(
             await delayCampaignJobUntil(job, submission.until);
         }
         if (submission.state === "blocked") {
-            console.warn("Campaign recipient blocked by worker allowlist.", {
-                campaignId: campaign.id,
-                recipientId,
-            });
             return;
         }
         if (submission.state === "paused") {
@@ -1050,11 +1076,8 @@ export async function runIsolatedCampaigns(
 
     const campaignIds = [...options.campaignIds];
     const recipientEmails = new Set(options.allowedRecipientEmails.map((email) => email.trim().toLowerCase()));
-    if (
-        recipientEmails.size !== options.allowedRecipientEmails.length ||
-        [...recipientEmails].some((email) => !isCampaignRecipientAllowed(email, envVars))
-    ) {
-        throw new AppError(status.SERVICE_UNAVAILABLE, "The isolated recipient scope is outside the worker allowlist.");
+    if (recipientEmails.size !== options.allowedRecipientEmails.length) {
+        throw new AppError(status.BAD_REQUEST, "The isolated recipient scope contains duplicate addresses.");
     }
 
     const now = new Date();
@@ -1090,15 +1113,14 @@ export async function runIsolatedCampaigns(
             throw new AppError(status.CONFLICT, "An isolated campaign is not due yet.");
         }
         const outsideRecipient = campaign.recipients.some(({ contact }) =>
-            !recipientEmails.has(contact.email.trim().toLowerCase()) ||
-            !isCampaignRecipientAllowed(contact.email, envVars),
+            !recipientEmails.has(contact.email.trim().toLowerCase()),
         );
         if (outsideRecipient) {
             console.error("Isolated campaign preflight blocked.", {
                 campaignId: campaign.id,
-                reason: "recipient_outside_allowlist",
+                reason: "recipient_outside_isolated_scope",
             });
-            throw new AppError(status.CONFLICT, "An isolated campaign contains a recipient outside its allowlist.");
+            throw new AppError(status.CONFLICT, "An isolated campaign contains a recipient outside its isolated scope.");
         }
         for (const recipient of campaign.recipients) {
             if (recipient.status === "PROCESSING") {
@@ -1276,10 +1298,9 @@ export async function runIsolatedCampaigns(
             },
         });
         if (activeRecipients.some(({ contact }) =>
-            !recipientEmails.has(contact.email.trim().toLowerCase()) ||
-            !isCampaignRecipientAllowed(contact.email, envVars),
+            !recipientEmails.has(contact.email.trim().toLowerCase()),
         )) {
-            throw new AppError(status.CONFLICT, "An isolated campaign recipient changed outside the approved allowlist.");
+            throw new AppError(status.CONFLICT, "An isolated campaign recipient changed outside the approved scope.");
         }
         if (activeRecipients.length > 0) {
             await prisma.campaignOutbox.createMany({
@@ -1355,14 +1376,10 @@ export async function startCampaignWorker(
     close: () => Promise<void>;
 }> {
     assertCampaignWorkerAllowed(envVars, processMode);
-    const recipientAllowlist = envVars.NODE_ENV === "production"
-        ? "unrestricted-production"
-        : [...getCampaignRecipientAllowlist(envVars).recipients];
     console.info("Campaign worker starting.", {
         mode: envVars.CAMPAIGN_WORKER_MODE,
         processMode,
         queueName: QUEUE_NAME,
-        recipientAllowlist,
     });
     const emailProvider = createCampaignEmailProvider(envVars, {
         send: (...args) => MailboxEmailService.send(...args),

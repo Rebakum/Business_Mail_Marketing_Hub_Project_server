@@ -8,7 +8,7 @@ export interface PersonalWorkspace {
 
 export interface PersonalWorkspaceTransaction {
     lockUser(userId: string): Promise<void>;
-    findActiveMembership(userId: string): Promise<{ organization: PersonalWorkspace } | null>;
+    findActiveOwnerMembership(userId: string): Promise<{ organization: PersonalWorkspace } | null>;
     createOrganization(input: { name: string; slug: string }): Promise<PersonalWorkspace>;
     createOwnerMembership(userId: string, organizationId: string): Promise<void>;
 }
@@ -84,7 +84,7 @@ export function createPersonalWorkspaceSlug(name: string): string {
 export function createEnsurePersonalWorkspace(database: PersonalWorkspaceDatabase) {
     return (userId: string, name: string) => database.transaction(async (transaction) => {
         await transaction.lockUser(userId);
-        const existingMembership = await transaction.findActiveMembership(userId);
+        const existingMembership = await transaction.findActiveOwnerMembership(userId);
         if (existingMembership) return existingMembership.organization;
 
         const organization = await transaction.createOrganization({

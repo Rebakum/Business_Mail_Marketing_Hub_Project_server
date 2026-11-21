@@ -412,7 +412,6 @@ test("campaign worker requires local-development opt-in and rejects production l
         NODE_ENV: "development",
         CAMPAIGN_WORKER_MODE: "embedded",
         MAILHUB_ALLOW_LOCAL_DEV: true,
-        MAIL_WORKER_ALLOWED_RECIPIENTS: "zajibatuba@gmail.com",
     }, "embedded"));
     assert.equal(validateCampaignPublicOrigin("http://localhost:3000", "URL", {
         NODE_ENV: "development",

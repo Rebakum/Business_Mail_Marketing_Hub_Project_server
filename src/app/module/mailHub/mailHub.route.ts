@@ -7,6 +7,7 @@ import { campaignTestRateLimit } from "@/app/middleware/campaignTestRateLimiter"
 import { MailboxController } from "./mailbox.controller";
 import { MailMarketingController } from "./mailMarketing.controller";
 import { MailHubOperationsController } from "./mailHubOperations.controller";
+import { NotificationController } from "./notification.controller";
 
 const router = Router();
 const mailHubRateLimit = createAuthRateLimiter({
@@ -41,6 +42,12 @@ router.use(authenticate, requireMailHubAccess, mailHubRateLimit);
 router.get("/admin/campaign-queue", requireSuperAdmin, MailHubOperationsController.getCampaignQueue);
 router.post("/admin/campaign-queue/pause", requireSuperAdmin, MailHubOperationsController.pauseCampaignQueue);
 router.post("/admin/campaign-queue/resume", requireSuperAdmin, MailHubOperationsController.resumeCampaignQueue);
+router.get("/notifications", NotificationController.list);
+router.get("/notifications/unread-count", NotificationController.unreadCount);
+router.patch("/notifications/read-all", NotificationController.markAllRead);
+router.patch("/notifications/:notificationId/read", NotificationController.markRead);
+router.delete("/notifications/:notificationId", NotificationController.remove);
+router.delete("/notifications", NotificationController.clear);
 router.param("organizationId", requireMailHubOrganization);
 
 router.get("/organizations", MailboxController.listOrganizations);

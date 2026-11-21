@@ -34,8 +34,6 @@ test("valid required and Mail Hub configuration is parsed into typed values", ()
         CAMPAIGN_WORKER_MODE: "separate",
         MAILHUB_CAMPAIGN_WORKER_CONCURRENCY: "4",
         MAILHUB_CAMPAIGN_RATE_PER_MINUTE: "60",
-        MAIL_WORKER_ALLOWED_RECIPIENT_DOMAINS: "example.invalid",
-        MAIL_WORKER_ALLOWED_RECIPIENTS: "test@example.invalid",
         MAILHUB_UNSUBSCRIBE_TOKEN_KEY: "c".repeat(64),
         MAILHUB_PUBLIC_URL: "https://app.example.invalid",
         MAILHUB_PUBLIC_API_URL: "https://api.example.invalid",
@@ -54,14 +52,11 @@ test("valid required and Mail Hub configuration is parsed into typed values", ()
     assert.equal(config.MAILHUB_DEFAULT_DAILY_SEND_LIMIT, 100);
     assert.equal(config.MAILHUB_DEFAULT_RATE_PER_MINUTE, 5);
     assert.equal(config.MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT, 25);
-    assert.equal(config.MAIL_WORKER_ALLOWED_RECIPIENT_DOMAINS, "example.invalid");
-    assert.equal(config.MAIL_WORKER_ALLOWED_RECIPIENTS, "test@example.invalid");
 });
 
-test("campaign worker defaults to embedded and development recipient allowlist is fixed", () => {
+test("campaign worker defaults to embedded without recipient allowlist", () => {
     const production = loadEnvVariables(validEnvironment());
     assert.equal(production.CAMPAIGN_WORKER_MODE, "embedded");
-    assert.equal(production.MAIL_WORKER_ALLOWED_RECIPIENTS, undefined);
 
     const development = loadEnvVariables({
         ...validEnvironment(),
@@ -72,10 +67,6 @@ test("campaign worker defaults to embedded and development recipient allowlist i
         CORS_ALLOWED_ORIGINS: "http://localhost:3000",
     });
     assert.equal(development.CAMPAIGN_WORKER_MODE, "embedded");
-    assert.equal(
-        development.MAIL_WORKER_ALLOWED_RECIPIENTS,
-        "zajibatuba@gmail.com,rebakpi@gmail.com,sultanakpi1122@gmail.com",
-    );
 });
 
 test("campaign email provider configuration accepts only explicit staging mock settings", () => {

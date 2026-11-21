@@ -60,6 +60,7 @@ export const requireMailHubOrganization = createRequireMailHubOrganization(async
             userId,
             organizationId,
             removedAt: null,
+            role: "OWNER",
             organization: { isDeleted: false },
         },
         select: { id: true },

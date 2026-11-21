@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { randomUUID } from "node:crypto";
 import status from "http-status";
 import { AppError } from "@/app/errorHelpers/AppError";
 import { catchAsync } from "@/app/shared/catchAsync";
@@ -26,12 +27,53 @@ import {
     releaseDirectMailboxSendReservation,
     reserveDirectMailboxSend,
 } from "./mailHubUsage.service";
+import { createWorkspaceNotification } from "./notification.service";
 
 function getPathId(value: string | string[] | undefined, fieldName: string): string {
     if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
         throw new AppError(status.BAD_REQUEST, `${fieldName} is invalid.`);
     }
     return value;
+}
+
+async function notifyMailboxVerification(
+    req: Request,
+    organizationId: string,
+    mailboxId: string,
+    protocol: "IMAP" | "SMTP",
+    succeeded: boolean,
+): Promise<void> {
+    const requestId = req.requestId ?? randomUUID();
+    const base = `mailbox.${mailboxId}.${protocol.toLowerCase()}.${requestId}`;
+    await createWorkspaceNotification({
+        userId: req.user!.userId,
+        organizationId,
+        type: succeeded
+            ? protocol === "IMAP" ? "IMAP_VERIFIED" : "SMTP_VERIFIED"
+            : protocol === "IMAP" ? "IMAP_VERIFICATION_FAILED" : "SMTP_VERIFICATION_FAILED",
+        dedupeKey: `${base}.verification`,
+        resourceType: "mailbox",
+        resourceId: mailboxId,
+    });
+    if (succeeded) {
+        await createWorkspaceNotification({
+            userId: req.user!.userId,
+            organizationId,
+            type: "MAILBOX_CONNECTED",
+            dedupeKey: `${base}.connected`,
+            resourceType: "mailbox",
+            resourceId: mailboxId,
+        });
+    } else {
+        await createWorkspaceNotification({
+            userId: req.user!.userId,
+            organizationId,
+            type: "MAILBOX_CONNECTION_ERROR",
+            dedupeKey: `${base}.connection-error`,
+            resourceType: "mailbox",
+            resourceId: mailboxId,
+        });
+    }
 }
 
 export const MailboxController = {
@@ -145,6 +187,7 @@ export const MailboxController = {
         try {
             result = await MailboxImapService.testConnection(organizationId, mailboxId);
         } catch (error) {
+            await notifyMailboxVerification(req, organizationId, mailboxId, "IMAP", false);
             recordAudit({
                 organizationId,
                 actorUserId: req.user?.userId,
@@ -155,6 +198,7 @@ export const MailboxController = {
             });
             throw error;
         }
+        await notifyMailboxVerification(req, organizationId, mailboxId, "IMAP", true);
         recordAudit({
             organizationId,
             actorUserId: req.user?.userId,
@@ -408,6 +452,7 @@ export const MailboxController = {
         try {
             result = await MailboxEmailService.verifyConnection(organizationId, mailboxId);
         } catch (error) {
+            await notifyMailboxVerification(req, organizationId, mailboxId, "SMTP", false);
             recordAudit({
                 organizationId,
                 actorUserId: req.user?.userId,
@@ -418,6 +463,7 @@ export const MailboxController = {
             });
             throw error;
         }
+        await notifyMailboxVerification(req, organizationId, mailboxId, "SMTP", true);
         recordAudit({
             organizationId,
             actorUserId: req.user?.userId,
@@ -447,6 +493,13 @@ export const MailboxController = {
         try {
             result = await MailboxEmailService.send(organizationId, mailboxId, input);
         } catch (error) {
+            await createWorkspaceNotification({
+                userId: user.userId,
+                organizationId,
+                type: "EMAIL_SEND_FAILED",
+                dedupeKey: `mailbox.email.failed.${mailboxId}.${req.requestId ?? randomUUID()}`,
+                resourceType: "sent",
+            });
             if (reservation) {
                 try {
                     await releaseDirectMailboxSendReservation(
@@ -466,6 +519,16 @@ export const MailboxController = {
             }
             throw error;
         }
+        await createWorkspaceNotification({
+            userId: user.userId,
+            organizationId,
+            type: result.acceptedCount > 0 ? "EMAIL_SENT" : "EMAIL_SEND_FAILED",
+            dedupeKey: `mailbox.email.${mailboxId}.${req.requestId ?? randomUUID()}`,
+            resourceType: "sent",
+            body: result.acceptedCount > 0 && result.rejectedCount > 0
+                ? "Your message was accepted for some recipients; others were rejected."
+                : undefined,
+        });
 
         if (reservation && result.acceptedCount > 0) {
             try {

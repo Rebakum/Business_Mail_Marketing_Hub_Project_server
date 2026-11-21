@@ -16,7 +16,7 @@ function createWorkspaceStore() {
         async transaction(operation) {
             return operation({
                 async lockUser() {},
-                async findActiveMembership(userId) {
+                async findActiveOwnerMembership(userId) {
                     const organization = memberships.get(userId);
                     return organization ? { organization } : null;
                 },

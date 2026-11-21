@@ -20,6 +20,8 @@ export interface CampaignDispatchRecoveryOutbox {
     type: string;
     status: string;
     recipientId: string | null;
+    idempotencyKey?: string;
+    recipientAttemptCount?: number;
     recipientStatus: string | null;
     recipientStartedAt: Date | null;
 }
@@ -43,10 +45,25 @@ export interface CampaignDispatchRecoveryQueue {
     getJob(jobId: string): Promise<CampaignDispatchRecoveryJob | null | undefined>;
 }
 
-export function campaignQueueJobId(outbox: Pick<CampaignDispatchRecoveryOutbox, "id" | "type" | "recipientId">): string {
-    return outbox.type === "SEND_RECIPIENT" && outbox.recipientId
-        ? `recipient-${outbox.recipientId}`
-        : `dispatch-${outbox.id}`;
+export function campaignQueueJobId(
+    outbox: Pick<CampaignDispatchRecoveryOutbox, "id" | "type" | "recipientId" | "idempotencyKey">,
+): string {
+    if (outbox.type !== "SEND_RECIPIENT" || !outbox.recipientId) {
+        return `dispatch-${outbox.id}`;
+    }
+    const retryMatch = outbox.idempotencyKey?.match(/retry-(\d+)$/);
+    return retryMatch
+        ? `recipient-${outbox.recipientId}-retry-${retryMatch[1]}`
+        : `recipient-${outbox.recipientId}`;
+}
+
+export function campaignQueueCandidateJobIds(
+    outbox: Pick<CampaignDispatchRecoveryOutbox, "id" | "type" | "recipientId" | "idempotencyKey">,
+): string[] {
+    const current = campaignQueueJobId(outbox);
+    if (outbox.type !== "SEND_RECIPIENT" || !outbox.recipientId) return [current];
+    const legacy = `recipient-${outbox.recipientId}`;
+    return current === legacy ? [legacy] : [current, legacy];
 }
 
 export function isCampaignDispatchDue(
@@ -88,12 +105,18 @@ export async function recoverMissingCampaignJobs(
         for (const outbox of outboxes) {
             if (!isRecoverableOutbox(outbox, now)) continue;
 
-            const job = await queue.getJob(campaignQueueJobId(outbox));
-            if (job) {
+            let liveJob = false;
+            for (const jobId of campaignQueueCandidateJobIds(outbox)) {
+                const job = await queue.getJob(jobId);
+                if (!job) continue;
                 const state = await job.getState();
-                if (LIVE_QUEUE_JOB_STATES.has(state)) continue;
+                if (LIVE_QUEUE_JOB_STATES.has(state)) {
+                    liveJob = true;
+                    break;
+                }
                 await job.remove();
             }
+            if (liveJob) continue;
 
             if (await store.requeueOutbox(outbox.id, now)) recoveredCount += 1;
         }

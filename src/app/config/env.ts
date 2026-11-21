@@ -32,8 +32,6 @@ export interface EnvConfig {
     CAMPAIGN_WORKER_MODE: CampaignWorkerMode;
     MAILHUB_CAMPAIGN_WORKER_CONCURRENCY?: number;
     MAILHUB_CAMPAIGN_RATE_PER_MINUTE?: number;
-    MAIL_WORKER_ALLOWED_RECIPIENT_DOMAINS?: string;
-    MAIL_WORKER_ALLOWED_RECIPIENTS?: string;
     MAILHUB_CAMPAIGN_EMAIL_PROVIDER: "smtp" | "mock";
     MAILHUB_CAMPAIGN_MOCK_PROVIDER_ENABLED?: boolean;
     MAILHUB_DEPLOYMENT_ENV?: "staging" | "production";
@@ -376,11 +374,6 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         CAMPAIGN_WORKER_MODE: campaignWorkerMode,
         MAILHUB_CAMPAIGN_WORKER_CONCURRENCY: workerConcurrency,
         MAILHUB_CAMPAIGN_RATE_PER_MINUTE: campaignRate,
-        MAIL_WORKER_ALLOWED_RECIPIENT_DOMAINS: optionalValue(environment, "MAIL_WORKER_ALLOWED_RECIPIENT_DOMAINS"),
-        MAIL_WORKER_ALLOWED_RECIPIENTS: optionalValue(environment, "MAIL_WORKER_ALLOWED_RECIPIENTS") ??
-            (nodeEnvironment === "development"
-                ? "zajibatuba@gmail.com,rebakpi@gmail.com,sultanakpi1122@gmail.com"
-                : undefined),
         MAILHUB_CAMPAIGN_EMAIL_PROVIDER: campaignEmailProvider === "mock" ? "mock" : "smtp",
         MAILHUB_CAMPAIGN_MOCK_PROVIDER_ENABLED: optionalBoolean(
             environment,

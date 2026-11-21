@@ -577,12 +577,20 @@ export async function importContacts(organizationId: string, csv: string) {
     await requireOrganization(organizationId);
     const parsed = parseContactsCsv(csv);
     const importedAt = new Date();
-    const created = await databaseOperation(() => prisma.$transaction(async (transaction) => {
+    const result = await databaseOperation(() => prisma.$transaction(async (transaction) => {
+        const existing = await transaction.contact.findMany({
+            where: {
+                organizationId,
+                email: { in: parsed.contacts.map((contact) => contact.email) },
+            },
+            select: { id: true, email: true, status: true },
+        });
+        const existingByEmail = new Map(existing.map((contact) => [contact.email, contact]));
         const suppressedAddresses = new Map((await transaction.suppression.findMany({
             where: { organizationId, email: { in: parsed.contacts.map((contact) => contact.email) } },
             select: { email: true, reason: true },
         })).map((suppression) => [suppression.email, suppression.reason]));
-        return transaction.contact.createMany({
+        const created = await transaction.contact.createMany({
             data: parsed.contacts.map((contact) => ({
                 organizationId,
                 email: contact.email,
@@ -602,10 +610,44 @@ export async function importContacts(organizationId: string, csv: string) {
             })),
             skipDuplicates: true,
         });
+        return {
+            created,
+            existingByEmail,
+            suppressedAddresses,
+        };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+    const alreadyExisting = [...result.existingByEmail.values()];
+    const skippedUnsubscribed = alreadyExisting
+        .filter((contact) => contact.status === "UNSUBSCRIBED")
+        .map((contact) => contact.email);
+    const skippedSuppressed = [
+        ...new Set([
+            ...[...result.suppressedAddresses.keys()],
+            ...alreadyExisting.filter((contact) => contact.status === "SUPPRESSED").map((contact) => contact.email),
+        ]),
+    ];
+    const createdIds = await databaseOperation(() => prisma.contact.findMany({
+        where: {
+            organizationId,
+            email: { in: parsed.contacts.map((contact) => contact.email) },
+        },
+        select: { id: true, email: true },
+    })).then((contacts) => contacts
+        .filter((contact) =>
+            !result.existingByEmail.has(contact.email) &&
+            !result.suppressedAddresses.has(contact.email),
+        )
+        .map((contact) => ({ id: contact.id, email: contact.email })));
     return {
-        created: created.count,
-        duplicates: parsed.duplicates + parsed.contacts.length - created.count,
+        created: result.created.count,
+        createdIds,
+        existingIds: alreadyExisting
+            .filter((contact) => contact.status === "ACTIVE")
+            .map((contact) => ({ id: contact.id, email: contact.email })),
+        alreadyExisting: alreadyExisting.map((contact) => contact.email),
+        skippedUnsubscribed,
+        skippedSuppressed,
+        duplicates: parsed.duplicates + parsed.contacts.length - result.created.count,
         invalid: parsed.invalidRows.length,
         invalidRows: parsed.invalidRows.slice(0, 100),
     };

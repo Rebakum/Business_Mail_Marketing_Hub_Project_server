@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    campaignQueueCandidateJobIds,
     campaignQueueJobId,
     isCampaignDispatchDue,
     recoverMissingCampaignJobs,
@@ -165,4 +166,68 @@ test("recovery ignores future scheduled campaigns", async () => {
     assert.equal(recovered, 0);
     assert.equal(queueLookups, 0);
     assert.deepEqual(requeued, []);
+});
+
+test("retry job ids are stable per attempt and differ across explicit retries", () => {
+    const recipient = {
+        id: "outbox-1",
+        type: "SEND_RECIPIENT",
+        recipientId: "recipient-1",
+    };
+    assert.equal(
+        campaignQueueJobId({ ...recipient, idempotencyKey: "recipient-recipient-1-retry-2" }),
+        "recipient-recipient-1-retry-2",
+    );
+    assert.equal(
+        campaignQueueJobId({ ...recipient, idempotencyKey: "recipient-recipient-1-retry-2" }),
+        "recipient-recipient-1-retry-2",
+    );
+    assert.equal(
+        campaignQueueJobId({ ...recipient, idempotencyKey: "recipient-recipient-1-retry-3" }),
+        "recipient-recipient-1-retry-3",
+    );
+});
+
+test("recovery candidate ids include the stable retry id and legacy recipient id", () => {
+    assert.deepEqual(campaignQueueCandidateJobIds({
+        id: "outbox-1",
+        type: "SEND_RECIPIENT",
+        recipientId: "recipient-1",
+        idempotencyKey: "recipient-recipient-1-retry-2",
+    }), [
+        "recipient-recipient-1-retry-2",
+        "recipient-recipient-1",
+    ]);
+    assert.deepEqual(campaignQueueCandidateJobIds({
+        id: "outbox-1",
+        type: "SEND_RECIPIENT",
+        recipientId: "recipient-1",
+    }), ["recipient-recipient-1"]);
+});
+
+test("a retained completed job does not block a new retry id", async () => {
+    const recipientOutbox: CampaignDispatchRecoveryOutbox = {
+        id: "recipient-outbox",
+        type: "SEND_RECIPIENT",
+        status: "PUBLISHED",
+        recipientId: "recipient-1",
+        idempotencyKey: "recipient-recipient-1-retry-2",
+        recipientStatus: "QUEUED",
+        recipientStartedAt: null,
+    };
+    const { store, requeued } = createStore([queuedCampaign], [recipientOutbox]);
+    let oldJobChecks = 0;
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob(jobId) {
+            if (jobId === "recipient-recipient-1-retry-2") {
+                return null;
+            }
+            if (jobId === "recipient-recipient-1") oldJobChecks += 1;
+            return { async getState() { return "completed"; }, async remove() {} };
+        },
+    }, now);
+
+    assert.equal(recovered, 2);
+    assert.equal(oldJobChecks >= 1, true);
+    assert.equal(requeued.length >= 1, true);
 });

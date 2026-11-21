@@ -39,10 +39,11 @@ const ensurePersonalWorkspace = createEnsurePersonalWorkspace({
                 SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0)) IS NULL AS "locked"
             `;
         },
-        findActiveMembership: (userId) => transaction.membership.findFirst({
+        findActiveOwnerMembership: (userId) => transaction.membership.findFirst({
             where: {
                 userId,
                 removedAt: null,
+                role: "OWNER",
                 organization: { isDeleted: false },
             },
             select: { organization: { select: { id: true, name: true, slug: true } } },
