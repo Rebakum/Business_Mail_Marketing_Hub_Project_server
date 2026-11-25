@@ -7,6 +7,7 @@ import {
     createMockCampaignEmailProvider,
     type CampaignEmailProvider,
 } from "../src/app/module/mailHub/campaignEmailProvider";
+import { classifyMailDeliveryError } from "../src/app/module/mailHub/mailDeliveryError";
 
 test("mock provider returns synthetic accepted and rejected responses without real delivery", async () => {
     const provider = createMockCampaignEmailProvider();
@@ -33,6 +34,32 @@ test("mock provider fails closed for non-synthetic recipient domains", async () 
         })),
         /accepts only synthetic \.invalid recipients/,
     );
+});
+
+test("mock provider deterministically simulates campaign delivery outcomes", async () => {
+    const provider = createMockCampaignEmailProvider();
+    const send = (to: string) => provider.send("org-1", "mailbox-1", sendEmailSchema.parse({
+        to: [to],
+        subject: "synthetic test",
+        text: "not delivered",
+    }));
+
+    const success = await send("success@example.invalid");
+    assert.equal(success.acceptedCount, 1);
+    assert.equal(success.rejectedCount, 0);
+
+    await assert.rejects(
+        () => send("temporary@mock-temporary.invalid"),
+        (error: unknown) => classifyMailDeliveryError(error).errorCode === "TRANSIENT",
+    );
+    await assert.rejects(
+        () => send("throttled@mock-rate-limit.invalid"),
+        (error: unknown) => classifyMailDeliveryError(error).errorCode === "RATE_LIMIT",
+    );
+
+    const permanentFailure = await send("rejected@mock-fail.invalid");
+    assert.equal(permanentFailure.acceptedCount, 0);
+    assert.deepEqual(permanentFailure.rejectedRecipients, ["rejected@mock-fail.invalid"]);
 });
 
 test("mock provider selection requires explicit staging-only enablement", () => {

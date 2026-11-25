@@ -415,6 +415,21 @@ export const MailMarketingController = {
         );
     }),
 
+    retryCampaignRecipient: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const campaignId = getPathId(req.params.campaignId, "Campaign ID");
+        const recipientId = getPathId(req.params.recipientId, "Recipient ID");
+        retryFailedCampaignSchema.parse(req.body ?? {});
+        const result = await CampaignDetailsService.retryRecipient(organizationId, campaignId, recipientId);
+        audit(req, organizationId, "campaign.recipient.retry", "campaign-recipient", recipientId);
+        respond(
+            res,
+            { retried: result.retried },
+            "Campaign recipient queued for retry.",
+            status.ACCEPTED,
+        );
+    }),
+
     previewCampaign: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const campaignId = getPathId(req.params.campaignId, "Campaign ID");

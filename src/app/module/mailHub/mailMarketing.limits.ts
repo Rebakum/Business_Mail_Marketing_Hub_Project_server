@@ -2,7 +2,10 @@ import { DelayedError, type Job } from "bullmq";
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const MINUTE_IN_MILLISECONDS = 60 * 1000;
-export const MAX_CAMPAIGN_RECIPIENT_ATTEMPTS = 10;
+export const MAX_CAMPAIGN_RECIPIENT_ATTEMPTS = 4;
+export const CAMPAIGN_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000] as const;
+export const CAMPAIGN_RATE_LIMIT_RETRY_DELAY_MS = 30 * 60_000;
+export const CAMPAIGN_MAILBOX_AUTH_BREAKER_THRESHOLD = 5;
 
 export interface CampaignSendLimits {
     dailySendLimit: number | null;

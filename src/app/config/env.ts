@@ -41,6 +41,9 @@ export interface EnvConfig {
     MAILHUB_DEFAULT_DAILY_SEND_LIMIT: number;
     MAILHUB_DEFAULT_RATE_PER_MINUTE: number;
     MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT: number;
+    MAILHUB_CAMPAIGN_RETRY_DELAYS_MS?: readonly number[];
+    MAILHUB_CAMPAIGN_RATE_LIMIT_RETRY_DELAY_MS?: number;
+    MAILHUB_CAMPAIGN_MAILBOX_AUTH_BREAKER_THRESHOLD?: number;
     AUTH_SMTP_HOST?: string;
     AUTH_SMTP_PORT?: number;
     AUTH_SMTP_SECURE?: boolean;
@@ -111,6 +114,19 @@ function positiveInteger(
         throw new Error(`Environment variable ${name} must be a positive integer within its supported range.`);
     }
     return parsed;
+}
+
+function optionalRetryDelays(environment: Environment): readonly number[] | undefined {
+    const value = optionalValue(environment, "MAILHUB_CAMPAIGN_RETRY_DELAYS_MS");
+    if (!value) return undefined;
+    const parsed = value.split(",").map((entry) => Number(entry.trim()));
+    if (
+        parsed.length !== 3 ||
+        parsed.some((entry) => !Number.isSafeInteger(entry) || entry < 1_000 || entry > 86_400_000)
+    ) {
+        throw new Error("Environment variable MAILHUB_CAMPAIGN_RETRY_DELAYS_MS must contain three positive millisecond values.");
+    }
+    return parsed as readonly number[];
 }
 
 function validateUrl(
@@ -328,6 +344,17 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
     const defaultDailySendLimit = positiveInteger(environment, "MAILHUB_DEFAULT_DAILY_SEND_LIMIT", { maximum: 1_000_000 }) ?? 100;
     const defaultRatePerMinute = positiveInteger(environment, "MAILHUB_DEFAULT_RATE_PER_MINUTE", { maximum: 600 }) ?? 5;
     const defaultDirectSendDailyLimit = positiveInteger(environment, "MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT", { maximum: 1_000_000 }) ?? 25;
+    const campaignRetryDelays = optionalRetryDelays(environment);
+    const campaignRateLimitRetryDelay = positiveInteger(
+        environment,
+        "MAILHUB_CAMPAIGN_RATE_LIMIT_RETRY_DELAY_MS",
+        { minimum: 1_000, maximum: 86_400_000 },
+    );
+    const campaignMailboxAuthBreakerThreshold = positiveInteger(
+        environment,
+        "MAILHUB_CAMPAIGN_MAILBOX_AUTH_BREAKER_THRESHOLD",
+        { minimum: 2, maximum: 100 },
+    );
     const authSmtpHost = optionalValue(environment, "AUTH_SMTP_HOST");
     const authSmtpPort = positiveInteger(environment, "AUTH_SMTP_PORT", { maximum: 65_535 });
     const authSmtpSecure = optionalBoolean(environment, "AUTH_SMTP_SECURE");
@@ -386,6 +413,9 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         MAILHUB_DEFAULT_DAILY_SEND_LIMIT: defaultDailySendLimit,
         MAILHUB_DEFAULT_RATE_PER_MINUTE: defaultRatePerMinute,
         MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT: defaultDirectSendDailyLimit,
+        MAILHUB_CAMPAIGN_RETRY_DELAYS_MS: campaignRetryDelays,
+        MAILHUB_CAMPAIGN_RATE_LIMIT_RETRY_DELAY_MS: campaignRateLimitRetryDelay,
+        MAILHUB_CAMPAIGN_MAILBOX_AUTH_BREAKER_THRESHOLD: campaignMailboxAuthBreakerThreshold,
         AUTH_SMTP_HOST: authSmtpHost,
         AUTH_SMTP_PORT: authSmtpPort,
         AUTH_SMTP_SECURE: authSmtpSecure,

@@ -28,6 +28,8 @@ export interface CampaignEmailProviderConfig {
 }
 
 const MOCK_FAILURE_DOMAIN = "@mock-fail.invalid";
+const MOCK_TEMPORARY_FAILURE_DOMAIN = "@mock-temporary.invalid";
+const MOCK_RATE_LIMIT_DOMAIN = "@mock-rate-limit.invalid";
 
 export function assertCampaignEmailProviderAllowed(config: CampaignEmailProviderConfig): void {
     const provider = config.MAILHUB_CAMPAIGN_EMAIL_PROVIDER ?? "smtp";
@@ -54,6 +56,19 @@ export function createMockCampaignEmailProvider(): CampaignEmailProvider {
                     status.SERVICE_UNAVAILABLE,
                     "Mock campaign provider accepts only synthetic .invalid recipients.",
                 );
+            }
+
+            const normalizedRecipients = recipients.map((email) => email.trim().toLowerCase());
+            if (normalizedRecipients.some((email) => email.endsWith(MOCK_TEMPORARY_FAILURE_DOMAIN))) {
+                throw Object.assign(new Error("Simulated temporary SMTP connection timeout."), {
+                    code: "ETIMEDOUT",
+                });
+            }
+            if (normalizedRecipients.some((email) => email.endsWith(MOCK_RATE_LIMIT_DOMAIN))) {
+                throw Object.assign(new Error("452 Simulated rate limit: too many messages."), {
+                    responseCode: 452,
+                    response: "452 Simulated rate limit: too many messages.",
+                });
             }
 
             const rejectedRecipients = recipients.filter((email) =>

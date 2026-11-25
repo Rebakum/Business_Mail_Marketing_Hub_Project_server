@@ -74,6 +74,13 @@ export function isCampaignDispatchDue(
         (!campaign.scheduledAt || campaign.scheduledAt.getTime() <= now.getTime());
 }
 
+function isCampaignRecoveryEligible(
+    campaign: Pick<CampaignDispatchRecoveryCampaign, "status" | "scheduledAt">,
+    now: Date,
+): boolean {
+    return campaign.status === "RUNNING" || isCampaignDispatchDue(campaign, now);
+}
+
 function isRecoverableOutbox(outbox: CampaignDispatchRecoveryOutbox, now: Date): boolean {
     if (outbox.status === "PROCESSING") return false;
     if (outbox.type === "DISPATCH_CAMPAIGN") return true;
@@ -95,14 +102,16 @@ export async function recoverMissingCampaignJobs(
     let recoveredCount = 0;
 
     for (const campaign of campaigns) {
-        if (!isCampaignDispatchDue(campaign, now)) continue;
+        if (!isCampaignRecoveryEligible(campaign, now)) continue;
+        const dispatchDue = isCampaignDispatchDue(campaign, now);
 
         let outboxes = await store.findOutboxes(campaign.id, now);
-        if (!outboxes.some(({ type }) => type === "DISPATCH_CAMPAIGN")) {
+        if (dispatchDue && !outboxes.some(({ type }) => type === "DISPATCH_CAMPAIGN")) {
             outboxes = [...outboxes, await store.createDispatchOutbox(campaign, now)];
         }
 
         for (const outbox of outboxes) {
+            if (!dispatchDue && outbox.type === "DISPATCH_CAMPAIGN") continue;
             if (!isRecoverableOutbox(outbox, now)) continue;
 
             let liveJob = false;

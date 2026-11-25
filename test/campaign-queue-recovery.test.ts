@@ -17,6 +17,10 @@ const queuedCampaign: CampaignDispatchRecoveryCampaign = {
     status: "QUEUED",
     scheduledAt: null,
 };
+const runningCampaign: CampaignDispatchRecoveryCampaign = {
+    ...queuedCampaign,
+    status: "RUNNING",
+};
 
 function dispatchOutbox(id = "outbox-1"): CampaignDispatchRecoveryOutbox {
     return {
@@ -123,6 +127,66 @@ test("recovery leaves live jobs alone and preserves recipient idempotency", asyn
     assert.equal(campaignQueueJobId(recipientOutbox), "recipient-recipient-1");
     assert.equal(campaignQueueJobId({ ...recipientOutbox, id: "replacement-outbox" }), "recipient-recipient-1");
     assert.doesNotMatch(campaignQueueJobId(dispatchOutbox()), /:/);
+});
+
+test("recovery republishes a pending retry for a RUNNING campaign without redispatching it", async () => {
+    const retryOutbox: CampaignDispatchRecoveryOutbox = {
+        id: "retry-outbox",
+        type: "SEND_RECIPIENT",
+        status: "PUBLISHED",
+        recipientId: "recipient-retry",
+        idempotencyKey: "recipient-recipient-retry-retry-2",
+        recipientStatus: "RETRYING",
+        recipientStartedAt: null,
+    };
+    const { store, requeued, created } = createStore(
+        [runningCampaign],
+        [dispatchOutbox("running-dispatch"), retryOutbox],
+    );
+    const lookedUp: string[] = [];
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob(jobId) {
+            lookedUp.push(jobId);
+            return null;
+        },
+    }, now);
+
+    assert.equal(recovered, 1);
+    assert.deepEqual(lookedUp, [
+        "recipient-recipient-retry-retry-2",
+        "recipient-recipient-retry",
+    ]);
+    assert.deepEqual(requeued.map(({ id }) => id), ["retry-outbox"]);
+    assert.deepEqual(created, []);
+});
+
+test("recovery requeues stale PROCESSING recipients but leaves recent claims alone", async () => {
+    const staleOutbox: CampaignDispatchRecoveryOutbox = {
+        id: "stale-recipient-outbox",
+        type: "SEND_RECIPIENT",
+        status: "PUBLISHED",
+        recipientId: "stale-recipient",
+        recipientStatus: "PROCESSING",
+        recipientStartedAt: new Date(now.getTime() - 6 * 60_000),
+    };
+    const { store, requeued } = createStore([runningCampaign], [staleOutbox]);
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob() {
+            return null;
+        },
+    }, now);
+
+    assert.equal(recovered, 1);
+    assert.deepEqual(requeued.map(({ id }) => id), ["stale-recipient-outbox"]);
+
+    const recent = { ...staleOutbox, recipientStartedAt: new Date(now.getTime() - 1_000) };
+    const recentState = createStore([runningCampaign], [recent]);
+    assert.equal(await recoverMissingCampaignJobs(recentState.store, {
+        async getJob() {
+            return null;
+        },
+    }, now), 0);
+    assert.deepEqual(recentState.requeued, []);
 });
 
 test("recovery never requeues a recipient already sent", async () => {

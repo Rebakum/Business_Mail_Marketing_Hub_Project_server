@@ -84,6 +84,7 @@ router.post("/organizations/:organizationId/campaigns/:campaignId/preview", Mail
 router.get("/organizations/:organizationId/campaigns/:campaignId/recipients", MailMarketingController.listCampaignRecipients);
 router.get("/organizations/:organizationId/campaigns/:campaignId/summary", MailMarketingController.getCampaignSummary);
 router.post("/organizations/:organizationId/campaigns/:campaignId/retry-failed", MailMarketingController.retryFailedCampaign);
+router.post("/organizations/:organizationId/campaigns/:campaignId/recipients/:recipientId/retry", MailMarketingController.retryCampaignRecipient);
 router.post("/organizations/:organizationId/campaigns/:campaignId/queue", MailMarketingController.queueCampaign);
 router.post(
     "/organizations/:organizationId/campaigns/:campaignId/test",

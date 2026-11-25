@@ -1,4 +1,4 @@
-import { DelayedError, Queue, Worker, type Job } from "bullmq";
+import { DelayedError, Queue, UnrecoverableError, Worker, type Job } from "bullmq";
 import { randomUUID } from "node:crypto";
 import status from "http-status";
 import { AppError } from "@/app/errorHelpers/AppError";
@@ -12,10 +12,14 @@ import {
     validateCampaignPublicOrigin,
 } from "./campaignWorkerPolicy";
 import {
+    CAMPAIGN_MAILBOX_AUTH_BREAKER_THRESHOLD,
+    CAMPAIGN_RATE_LIMIT_RETRY_DELAY_MS,
+    CAMPAIGN_RETRY_DELAYS_MS,
     delayCampaignJobUntil,
     getCampaignThrottleUntil,
     MAX_CAMPAIGN_RECIPIENT_ATTEMPTS,
 } from "./mailMarketing.limits";
+import { campaignRetryDelayMs, classifyMailDeliveryError } from "./mailDeliveryError";
 import {
     createUnsubscribeToken,
     decryptUnsubscribeToken,
@@ -148,8 +152,11 @@ async function publishOutbox(queue: Queue<CampaignJob>): Promise<void> {
                     recipientId: entry.recipientId,
                     idempotencyKey: entry.idempotencyKey,
                 }),
-                attempts: 5,
-                backoff: { type: "exponential", delay: 30_000 },
+                attempts: MAX_CAMPAIGN_RECIPIENT_ATTEMPTS,
+                backoff: {
+                    type: "fixed",
+                    delay: envVars.MAILHUB_CAMPAIGN_RETRY_DELAYS_MS?.[0] ?? CAMPAIGN_RETRY_DELAYS_MS[0],
+                },
                 removeOnComplete: { age: 7 * 24 * 60 * 60 },
                 removeOnFail: { age: 30 * 24 * 60 * 60 },
             });
@@ -180,8 +187,9 @@ async function recoverMissingCampaignQueueJobs(queue: Queue<CampaignJob>): Promi
     return recoverMissingCampaignJobs({
         findDueCampaigns: (currentTime) => prisma.campaign.findMany({
             where: {
-                status: { in: ["QUEUED", "SCHEDULED"] },
+                status: { in: ["QUEUED", "SCHEDULED", "RUNNING"] },
                 OR: [
+                    { status: "RUNNING" },
                     { scheduledAt: null },
                     { scheduledAt: { lte: currentTime } },
                 ],
@@ -686,6 +694,10 @@ async function sendRecipient(
                 where: {
                     id: recipientId,
                     campaign: { organizationId: job.data.organizationId },
+                    attemptCount: {
+                        equals: recipient.attemptCount,
+                        lt: MAX_CAMPAIGN_RECIPIENT_ATTEMPTS,
+                    },
                     OR: [
                         { status: { in: ["PENDING", "QUEUED", "RETRYING"] } },
                         { status: "PROCESSING", startedAt: { lt: staleProcessingBefore } },
@@ -817,12 +829,20 @@ async function sendRecipient(
                 marketingUnsubscribeUrl: oneClickUnsubscribeUrl,
             }, { saveToSent: false });
             if (result.rejectedRecipients.length > 0 || !result.acceptedRecipients.length) {
+                const rejected = Object.assign(new Error("SMTP recipient rejected."), {
+                    responseCode: "550",
+                    response: "550 Recipient address rejected.",
+                });
+                const classified = classifyMailDeliveryError(rejected);
                 await transaction.campaignRecipient.updateMany({
                     where: {
                         id: recipientId,
                         campaign: { organizationId: job.data.organizationId },
                     },
-                    data: { status: "FAILED", lastErrorCode: "SMTP_REJECTED" },
+                    data: {
+                        status: "FAILED",
+                        lastErrorCode: classified.errorCode,
+                    },
                 });
                 await transaction.campaignDeliveryAttempt.create({
                     data: {
@@ -830,8 +850,9 @@ async function sendRecipient(
                         recipientId,
                         attemptNumber: attempt,
                         status: "FAILED",
-                        errorCode: "SMTP_REJECTED",
-                        providerMessage: "SMTP rejected one or more recipients.",
+                        errorCode: classified.errorCode,
+                        providerResponseCode: classified.providerResponseCode,
+                        providerMessage: classified.providerMessage,
                     },
                 });
                 return { state: "failed" as const };
@@ -885,11 +906,23 @@ async function sendRecipient(
         }
     } catch (error) {
         if (error instanceof DelayedError) throw error;
-        const attempts = typeof job.opts.attempts === "number" ? job.opts.attempts : 1;
-        const exhausted = job.attemptsMade + 1 >= attempts;
-        const errorCode = error instanceof AppError && error.statusCode === status.SERVICE_UNAVAILABLE
-            ? "DELIVERY_CONFIGURATION"
-            : exhausted ? "DELIVERY_FAILED" : "DELIVERY_RETRY";
+        const classified = classifyMailDeliveryError(
+            error instanceof AppError && error.statusCode === status.SERVICE_UNAVAILABLE
+                ? Object.assign(new Error("Mail server configuration unavailable."), {
+                    code: "CONFIG",
+                    responseCode: null,
+                })
+                : error,
+        );
+        const retryDelay = campaignRetryDelayMs(
+            classified.errorCode,
+            attempt,
+            MAX_CAMPAIGN_RECIPIENT_ATTEMPTS,
+            envVars.MAILHUB_CAMPAIGN_RETRY_DELAYS_MS ?? CAMPAIGN_RETRY_DELAYS_MS,
+            envVars.MAILHUB_CAMPAIGN_RATE_LIMIT_RETRY_DELAY_MS ?? CAMPAIGN_RATE_LIMIT_RETRY_DELAY_MS,
+        );
+        const failed = retryDelay === null;
+        const errorCode = classified.errorCode;
         await prisma.campaignRecipient.updateMany({
             where: {
                 id: recipientId,
@@ -898,7 +931,7 @@ async function sendRecipient(
                 status: { in: [...ACTIVE_RECIPIENT_STATUSES] },
             },
             data: {
-                status: exhausted ? "FAILED" : "RETRYING",
+                status: failed ? "FAILED" : "RETRYING",
                 lastErrorCode: errorCode,
                 attemptCount: { increment: 1 },
             },
@@ -908,15 +941,53 @@ async function sendRecipient(
                 campaignId: campaign.id,
                 recipientId,
                 attemptNumber: attempt,
-                status: exhausted ? "FAILED" : "RETRYING",
+                status: failed ? "FAILED" : "RETRYING",
                 errorCode,
-                providerMessage: errorCode === "DELIVERY_CONFIGURATION"
-                    ? "Mailbox delivery configuration is unavailable."
-                    : "Delivery attempt failed.",
+                providerResponseCode: classified.providerResponseCode,
+                providerMessage: classified.providerMessage,
             },
         });
-        if (exhausted) await finishCampaignIfIdle(campaign.id, campaign.organizationId);
-        throw new Error(exhausted ? "Campaign delivery failed." : `Campaign delivery attempt ${attempt} failed.`);
+        if (classified.errorCode === "MAILBOX_AUTH" || classified.errorCode === "TRANSIENT") {
+            const breakerThreshold = envVars.MAILHUB_CAMPAIGN_MAILBOX_AUTH_BREAKER_THRESHOLD
+                ?? CAMPAIGN_MAILBOX_AUTH_BREAKER_THRESHOLD;
+            const recent = await prisma.campaignDeliveryAttempt.findMany({
+                where: { campaignId: campaign.id },
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                take: breakerThreshold,
+                select: { errorCode: true },
+            });
+            if (
+                recent.length === breakerThreshold &&
+                recent.every((entry) =>
+                    entry.errorCode === "MAILBOX_AUTH" || entry.errorCode === "TRANSIENT")
+            ) {
+                await prisma.campaign.updateMany({
+                    where: { id: campaign.id, organizationId: campaign.organizationId, status: { not: "CANCELED" } },
+                    data: { status: "PAUSED", completedAt: null },
+                });
+            }
+        }
+        if (retryDelay === null) {
+            await finishCampaignIfIdle(campaign.id, campaign.organizationId);
+            throw new UnrecoverableError(
+                classified.errorCode === "PERMANENT_RECIPIENT"
+                    ? "Recipient address was permanently rejected."
+                    : classified.errorCode === "MAILBOX_AUTH"
+                        ? "Mailbox authentication failed."
+                        : "Campaign delivery failed.",
+            );
+        }
+        const retryAt = new Date(Date.now() + retryDelay);
+        await prisma.campaignOutbox.updateMany({
+            where: {
+                id: job.data.outboxId,
+                campaignId: campaign.id,
+                campaign: { organizationId: job.data.organizationId },
+            },
+            data: { availableAt: retryAt, lastErrorCode: "DELIVERY_RETRY" },
+        });
+        await job.moveToDelayed(retryAt.getTime(), job.token);
+        throw new DelayedError();
     }
 }
 

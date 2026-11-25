@@ -5,6 +5,7 @@ import { signCursor } from "../src/app/lib/signedCursor";
 import {
     createRetryFailedCampaignService,
     createCampaignRecipientPage,
+    isManualRetryEligible,
     mapCampaignRecipientStatus,
     parseCampaignRecipientCursor,
     toPublicCampaignRecipient,
@@ -12,6 +13,7 @@ import {
     type CampaignRetryTransaction,
 } from "../src/app/module/mailHub/campaignDetails.service";
 import { campaignRecipientsQuerySchema } from "../src/app/module/mailHub/mailMarketing.validation";
+import { MAX_CAMPAIGN_RECIPIENT_ATTEMPTS } from "../src/app/module/mailHub/mailMarketing.limits";
 
 const orgA = "00000000-0000-4000-8000-000000000001";
 const orgB = "00000000-0000-4000-8000-000000000002";
@@ -100,9 +102,11 @@ test("public recipient projection includes no tokens, credentials, or raw provid
     assert.deepEqual(Object.keys(result).sort(), [
         "attemptCount",
         "deliveryAttempts",
+        "eligibleForManualRetry",
         "email",
         "id",
         "lastErrorCode",
+        "nextRetryAt",
         "providerMessageId",
         "sentAt",
         "status",
@@ -116,6 +120,35 @@ test("public recipient projection includes no tokens, credentials, or raw provid
         providerMessage: "Delivery attempt failed.",
         createdAt: "2026-11-14T00:00:00.000Z",
     }]);
+    assert.equal(result.nextRetryAt, null);
+    assert.equal(result.eligibleForManualRetry, false);
+});
+
+test("manual retry eligibility includes only failed retryable recipients under the attempt limit", () => {
+    const eligible: Parameters<typeof isManualRetryEligible>[0] = {
+        campaignStatus: "RUNNING",
+        recipientStatus: "FAILED",
+        attemptCount: 3,
+        lastErrorCode: "TRANSIENT",
+        contactStatus: "ACTIVE",
+        marketingConsentAt: new Date(),
+        suppressed: false,
+    };
+    assert.equal(isManualRetryEligible(eligible), true);
+    const ineligibleCases: Array<Partial<typeof eligible>> = [
+        { recipientStatus: "SENT" },
+        { recipientStatus: "RETRYING" },
+        { recipientStatus: "BOUNCED" },
+        { lastErrorCode: "PERMANENT_RECIPIENT" },
+        { attemptCount: MAX_CAMPAIGN_RECIPIENT_ATTEMPTS },
+        { contactStatus: "UNSUBSCRIBED" },
+        { marketingConsentAt: null },
+        { suppressed: true },
+        { campaignStatus: "CANCELED" },
+    ];
+    for (const change of ineligibleCases) {
+        assert.equal(isManualRetryEligible({ ...eligible, ...change }), false);
+    }
 });
 
 interface FakeRecipient {
@@ -127,6 +160,7 @@ interface FakeRecipient {
     active: boolean;
     consent: boolean;
     suppressed: boolean;
+    lastErrorCode: string | null;
 }
 
 function fakeRetryDatabase() {
@@ -135,13 +169,14 @@ function fakeRetryDatabase() {
         { id: campaignB, organizationId: orgB, status: "FAILED", createdById: "00000000-0000-4000-8000-000000000011" },
     ];
     const recipients: FakeRecipient[] = [
-        { id: "retry-ok", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 5, active: true, consent: true, suppressed: false },
-        { id: "sent-recipient", organizationId: orgA, campaignId: campaignA, status: "SENT", attemptCount: 1, active: true, consent: true, suppressed: false },
-        { id: "bounced", organizationId: orgA, campaignId: campaignA, status: "BOUNCED", attemptCount: 1, active: true, consent: true, suppressed: false },
-        { id: "no-consent", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 1, active: true, consent: false, suppressed: false },
-        { id: "suppressed", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 1, active: true, consent: true, suppressed: true },
-        { id: "max-attempts", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 10, active: true, consent: true, suppressed: false },
-        { id: "other-org", organizationId: orgB, campaignId: campaignB, status: "FAILED", attemptCount: 1, active: true, consent: true, suppressed: false },
+        { id: "retry-ok", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 3, active: true, consent: true, suppressed: false, lastErrorCode: "TRANSIENT" },
+        { id: "sent-recipient", organizationId: orgA, campaignId: campaignA, status: "SENT", attemptCount: 1, active: true, consent: true, suppressed: false, lastErrorCode: null },
+        { id: "bounced", organizationId: orgA, campaignId: campaignA, status: "BOUNCED", attemptCount: 1, active: true, consent: true, suppressed: false, lastErrorCode: "PERMANENT_RECIPIENT" },
+        { id: "no-consent", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 1, active: true, consent: false, suppressed: false, lastErrorCode: "TRANSIENT" },
+        { id: "suppressed", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 1, active: true, consent: true, suppressed: true, lastErrorCode: "RATE_LIMIT" },
+        { id: "max-attempts", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 4, active: true, consent: true, suppressed: false, lastErrorCode: "TRANSIENT" },
+        { id: "permanent", organizationId: orgA, campaignId: campaignA, status: "FAILED", attemptCount: 1, active: true, consent: true, suppressed: false, lastErrorCode: "PERMANENT_RECIPIENT" },
+        { id: "other-org", organizationId: orgB, campaignId: campaignB, status: "FAILED", attemptCount: 1, active: true, consent: true, suppressed: false, lastErrorCode: "TRANSIENT" },
     ];
     const outboxes = new Map<string, { idempotencyKey: string; status: string }>(
         recipients.map(({ id }) => [id, { idempotencyKey: `recipient-${id}`, status: "PUBLISHED" }]),
@@ -150,14 +185,16 @@ function fakeRetryDatabase() {
         async findCampaign(organizationId, campaignId) {
             return campaigns.find((campaign) => campaign.organizationId === organizationId && campaign.id === campaignId) ?? null;
         },
-        async findRetryableRecipients(organizationId, campaignId, maxAttempts) {
+        async findRetryableRecipients(organizationId, campaignId, maxAttempts, recipientId) {
             return recipients
                 .filter((recipient) =>
                     recipient.organizationId === organizationId &&
                     recipient.campaignId === campaignId &&
+                    (!recipientId || recipient.id === recipientId) &&
                     recipient.status === "FAILED" &&
                     recipient.attemptCount < maxAttempts &&
-                    recipient.active && recipient.consent && !recipient.suppressed)
+                    recipient.active && recipient.consent && !recipient.suppressed &&
+                    (recipient.lastErrorCode === "TRANSIENT" || recipient.lastErrorCode === "RATE_LIMIT"))
                 .map(({ id, attemptCount }) => ({ id, attemptCount }));
         },
         async claimRecipient(organizationId, campaignId, candidate, maxAttempts) {
@@ -168,7 +205,8 @@ function fakeRetryDatabase() {
                 item.status === "FAILED" &&
                 item.attemptCount === candidate.attemptCount &&
                 item.attemptCount < maxAttempts &&
-                item.active && item.consent && !item.suppressed);
+                item.active && item.consent && !item.suppressed &&
+                (item.lastErrorCode === "TRANSIENT" || item.lastErrorCode === "RATE_LIMIT"));
             if (!recipient) return false;
             recipient.status = "QUEUED";
             return true;
@@ -207,7 +245,7 @@ test("retry only requeues failed, consented, unsuppressed recipients and is idem
     });
     assert.equal(state.recipients.find(({ id }) => id === "retry-ok")?.status, "QUEUED");
     assert.equal(state.recipients.find(({ id }) => id === "sent-recipient")?.status, "SENT");
-    assert.equal(state.outboxes.get("retry-ok")?.idempotencyKey, "recipient-retry-ok-retry-6");
+    assert.equal(state.outboxes.get("retry-ok")?.idempotencyKey, "recipient-retry-ok-retry-4");
     assert.equal(state.outboxes.get("retry-ok")?.status, "PENDING");
     assert.equal(state.recipients.find(({ id }) => id === "bounced")?.status, "BOUNCED");
     assert.equal(state.recipients.find(({ id }) => id === "no-consent")?.status, "FAILED");
@@ -227,4 +265,15 @@ test("retry rejects canceled campaigns and does not retry bounced recipients", a
         if (recipient.campaignId === campaignA) recipient.status = "BOUNCED";
     });
     await assert.rejects(createRetryFailedCampaignService(fresh.database)(orgA, campaignA), /No failed recipients are eligible for retry/);
+});
+
+test("individual retry queues only the requested eligible recipient once", async () => {
+    const state = fakeRetryDatabase();
+    const retry = createRetryFailedCampaignService(state.database);
+
+    assert.equal((await retry(orgA, campaignA, "retry-ok")).retried, 1);
+    assert.equal(state.recipients.find(({ id }) => id === "retry-ok")?.status, "QUEUED");
+    await assert.rejects(retry(orgA, campaignA, "retry-ok"), /No failed recipients are eligible for retry/);
+    await assert.rejects(retry(orgA, campaignA, "permanent"), /No failed recipients are eligible for retry/);
+    await assert.rejects(retry(orgA, campaignA, "sent-recipient"), /No failed recipients are eligible for retry/);
 });

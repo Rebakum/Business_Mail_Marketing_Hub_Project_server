@@ -25,6 +25,24 @@ export function mapCampaignRecipientStatus(
     return "skipped";
 }
 
+export function isManualRetryEligible(input: {
+    campaignStatus: string;
+    recipientStatus: string;
+    attemptCount: number;
+    lastErrorCode: string | null;
+    contactStatus: string;
+    marketingConsentAt: Date | null;
+    suppressed: boolean;
+}): boolean {
+    return input.campaignStatus !== "CANCELED" &&
+        input.recipientStatus === "FAILED" &&
+        (input.lastErrorCode === "TRANSIENT" || input.lastErrorCode === "RATE_LIMIT") &&
+        input.attemptCount < MAX_CAMPAIGN_RECIPIENT_ATTEMPTS &&
+        input.contactStatus === "ACTIVE" &&
+        input.marketingConsentAt !== null &&
+        !input.suppressed;
+}
+
 export interface CampaignRecipientRecord {
     id: string;
     status: string;
@@ -32,6 +50,8 @@ export interface CampaignRecipientRecord {
     lastErrorCode: string | null;
     sentAt: Date | null;
     providerMessageId: string | null;
+    nextRetryAt?: Date | null;
+    eligibleForManualRetry?: boolean;
     contact: { email: string };
     deliveryAttempts?: Array<{
         attemptNumber: number;
@@ -52,6 +72,8 @@ export function toPublicCampaignRecipient(recipient: CampaignRecipientRecord) {
         lastErrorCode: recipient.lastErrorCode,
         sentAt: recipient.sentAt?.toISOString() ?? null,
         providerMessageId: recipient.providerMessageId,
+        nextRetryAt: recipient.nextRetryAt?.toISOString() ?? null,
+        eligibleForManualRetry: recipient.eligibleForManualRetry ?? false,
         deliveryAttempts: recipient.deliveryAttempts?.map((attempt) => ({
             ...attempt,
             createdAt: attempt.createdAt.toISOString(),
@@ -132,7 +154,7 @@ export async function listCampaignRecipients(
     try {
         const campaign = await prisma.campaign.findFirst({
             where: { id: campaignId, organizationId },
-            select: { id: true },
+            select: { id: true, status: true },
         });
         if (!campaign) throw appError(status.NOT_FOUND, "Campaign not found.");
 
@@ -166,7 +188,18 @@ export async function listCampaignRecipients(
                 lastErrorCode: true,
                 sentAt: true,
                 providerMessageId: true,
-                contact: { select: { email: true } },
+                outbox: { select: { availableAt: true, status: true } },
+                contact: {
+                    select: {
+                        email: true,
+                        status: true,
+                        marketingConsentAt: true,
+                        suppressions: {
+                            where: { organizationId },
+                            select: { id: true },
+                        },
+                    },
+                },
                 deliveryAttempts: {
                     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
                     take: 20,
@@ -193,7 +226,21 @@ export async function listCampaignRecipients(
             cursorKey(),
         );
         return {
-            items: page.items.map(toPublicCampaignRecipient),
+            items: page.items.map((recipient) => toPublicCampaignRecipient({
+                ...recipient,
+                nextRetryAt: recipient.status === "RETRYING" && recipient.outbox?.status === "PUBLISHED"
+                    ? recipient.outbox.availableAt
+                    : null,
+                eligibleForManualRetry: isManualRetryEligible({
+                    campaignStatus: campaign.status,
+                    recipientStatus: recipient.status,
+                    attemptCount: recipient.attemptCount,
+                    lastErrorCode: recipient.lastErrorCode,
+                    contactStatus: recipient.contact.status,
+                    marketingConsentAt: recipient.contact.marketingConsentAt,
+                    suppressed: recipient.contact.suppressions.length > 0,
+                }),
+            })),
             nextCursor: page.nextCursor,
         };
     } catch (error) {
@@ -230,7 +277,7 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
         });
         if (!campaign) throw appError(status.NOT_FOUND, "Campaign not found.");
 
-        const [recipientCount, grouped, settings, customerMembership, dailyLimitDelay] = await Promise.all([
+        const [recipientCount, grouped, settings, customerMembership, dailyLimitDelay, retryDelay, eligibleManualRetry] = await Promise.all([
             prisma.campaignRecipient.count({ where: { campaignId, campaign: { organizationId } } }),
             prisma.campaignRecipient.groupBy({
                 by: ["status"],
@@ -260,6 +307,32 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
                 orderBy: { availableAt: "desc" },
                 select: { availableAt: true },
             }),
+            prisma.campaignOutbox.findFirst({
+                where: {
+                    campaignId,
+                    campaign: { organizationId },
+                    status: "PUBLISHED",
+                    lastErrorCode: "DELIVERY_RETRY",
+                    availableAt: { gt: new Date() },
+                },
+                orderBy: { availableAt: "asc" },
+                select: { availableAt: true },
+            }),
+            prisma.campaignRecipient.count({
+                where: {
+                    campaignId,
+                    campaign: { organizationId },
+                    status: "FAILED",
+                    lastErrorCode: { in: ["TRANSIENT", "RATE_LIMIT"] },
+                    attemptCount: { lt: MAX_CAMPAIGN_RECIPIENT_ATTEMPTS },
+                    contact: {
+                        organizationId,
+                        status: "ACTIVE",
+                        marketingConsentAt: { not: null },
+                        suppressions: { none: { organizationId } },
+                    },
+                },
+            }),
         ]);
         let skipped = campaign.skippedCount ?? 0;
         let eligible = recipientCount;
@@ -288,6 +361,7 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
         }
 
         const queued = countStatus(grouped, QUEUED_STATUSES);
+        const retrying = countStatus(grouped, ["RETRYING"]);
         const submitted = countStatus(grouped, SUBMITTED_STATUSES);
         const failed = countStatus(grouped, FAILED_STATUSES);
         const skippedRows = countStatus(grouped, ["UNSUBSCRIBED"]);
@@ -312,11 +386,15 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
             ratePerMinute: sendLimits.ratePerMinute,
             dailySendLimit: sendLimits.dailySendLimit,
             dailyLimitDelayUntil: dailyLimitDelay?.availableAt.toISOString() ?? null,
+            nextRetryAt: retryDelay?.availableAt.toISOString() ?? null,
             counts: {
+                total: recipientCount,
                 eligible,
                 queued,
+                retrying,
                 submitted,
                 failed,
+                eligibleManualRetry,
                 skipped: skipped + skippedRows,
                 canceled,
             },
@@ -334,7 +412,7 @@ export interface CampaignRetryRecipient {
 
 export interface CampaignRetryTransaction {
     findCampaign(organizationId: string, campaignId: string): Promise<{ id: string; status: string; createdById: string } | null>;
-    findRetryableRecipients(organizationId: string, campaignId: string, maxAttempts: number): Promise<CampaignRetryRecipient[]>;
+    findRetryableRecipients(organizationId: string, campaignId: string, maxAttempts: number, recipientId?: string): Promise<CampaignRetryRecipient[]>;
     claimRecipient(organizationId: string, campaignId: string, recipient: CampaignRetryRecipient, maxAttempts: number): Promise<boolean>;
     resetOutbox(organizationId: string, campaignId: string, recipientId: string, nextAttempt: number): Promise<void>;
     resumeCampaign(organizationId: string, campaignId: string): Promise<boolean>;
@@ -349,7 +427,7 @@ export interface CampaignRetryDatabase {
 }
 
 export function createRetryFailedCampaignService(database: CampaignRetryDatabase) {
-    return async (organizationId: string, campaignId: string): Promise<{ retried: number; createdById: string }> => {
+    return async (organizationId: string, campaignId: string, recipientId?: string): Promise<{ retried: number; createdById: string }> => {
         try {
             return await database.transaction(organizationId, campaignId, async (transaction) => {
                 const campaign = await transaction.findCampaign(organizationId, campaignId);
@@ -361,6 +439,7 @@ export function createRetryFailedCampaignService(database: CampaignRetryDatabase
                     organizationId,
                     campaignId,
                     MAX_CAMPAIGN_RECIPIENT_ATTEMPTS,
+                    recipientId,
                 );
                 let retried = 0;
                 for (const recipient of candidates) {
@@ -402,11 +481,13 @@ const retryFailedCampaign = createRetryFailedCampaignService({
             where: { id: campaignId, organizationId },
             select: { id: true, status: true, createdById: true },
         }),
-        findRetryableRecipients: (organizationId, campaignId, maxAttempts) => transaction.campaignRecipient.findMany({
+        findRetryableRecipients: (organizationId, campaignId, maxAttempts, recipientId) => transaction.campaignRecipient.findMany({
             where: {
                 campaignId,
                 campaign: { organizationId },
+                ...(recipientId ? { id: recipientId } : {}),
                 status: "FAILED",
+                lastErrorCode: { in: ["TRANSIENT", "RATE_LIMIT"] },
                 attemptCount: { lt: maxAttempts },
                 contact: {
                     organizationId,
@@ -425,6 +506,7 @@ const retryFailedCampaign = createRetryFailedCampaignService({
                     campaignId,
                     campaign: { organizationId },
                     status: "FAILED",
+                    lastErrorCode: { in: ["TRANSIENT", "RATE_LIMIT"] },
                     attemptCount: { equals: recipient.attemptCount, lt: maxAttempts },
                     contact: {
                         organizationId,
@@ -466,4 +548,6 @@ export const CampaignDetailsService = {
     listRecipients: listCampaignRecipients,
     getSummary: getCampaignSummary,
     retryFailed: retryFailedCampaign,
+    retryRecipient: (organizationId: string, campaignId: string, recipientId: string) =>
+        retryFailedCampaign(organizationId, campaignId, recipientId),
 };
