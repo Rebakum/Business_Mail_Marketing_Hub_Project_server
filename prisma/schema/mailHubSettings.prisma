@@ -3,6 +3,7 @@ model MailHubSettings {
     dailySendLimit   Int?
     ratePerMinute    Int?
     defaultMailboxId String?
+    verificationMode VerificationMode @default(WARN)
     createdAt        DateTime @default(now())
     updatedAt        DateTime @updatedAt
 

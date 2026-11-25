@@ -407,6 +407,8 @@ export const ModelName = {
   CampaignOutbox: 'CampaignOutbox',
   CampaignRecipient: 'CampaignRecipient',
   Contact: 'Contact',
+  ContactEmailVerification: 'ContactEmailVerification',
+  ContactEmailVerificationPolicy: 'ContactEmailVerificationPolicy',
   ContactList: 'ContactList',
   ContactListMember: 'ContactListMember',
   CampaignListSelection: 'CampaignListSelection',
@@ -438,7 +440,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "auditLog" | "user" | "session" | "account" | "verification" | "campaign" | "campaignDeliveryAttempt" | "campaignOutbox" | "campaignRecipient" | "contact" | "contactList" | "contactListMember" | "campaignListSelection" | "emailTemplate" | "invitation" | "mailHubSettings" | "mailbox" | "mailboxDraft" | "mailboxDraftAttachment" | "membership" | "notification" | "organization" | "plan" | "subscription" | "suppression" | "unsubscribeToken"
+    modelProps: "auditLog" | "user" | "session" | "account" | "verification" | "campaign" | "campaignDeliveryAttempt" | "campaignOutbox" | "campaignRecipient" | "contact" | "contactEmailVerification" | "contactEmailVerificationPolicy" | "contactList" | "contactListMember" | "campaignListSelection" | "emailTemplate" | "invitation" | "mailHubSettings" | "mailbox" | "mailboxDraft" | "mailboxDraftAttachment" | "membership" | "notification" | "organization" | "plan" | "subscription" | "suppression" | "unsubscribeToken"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1179,6 +1181,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.ContactCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.ContactCountAggregateOutputType> | number
+        }
+      }
+    }
+    ContactEmailVerification: {
+      payload: Prisma.$ContactEmailVerificationPayload<ExtArgs>
+      fields: Prisma.ContactEmailVerificationFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ContactEmailVerificationFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ContactEmailVerificationFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPayload>
+        }
+        findFirst: {
+          args: Prisma.ContactEmailVerificationFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ContactEmailVerificationFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPayload>
+        }
+        findMany: {
+          args: Prisma.ContactEmailVerificationFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPayload>[]
+        }
+        create: {
+          args: Prisma.ContactEmailVerificationCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPayload>
+        }
+        createMany: {
+          args: Prisma.ContactEmailVerificationCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ContactEmailVerificationCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPayload>[]
+        }
+        delete: {
+          args: Prisma.ContactEmailVerificationDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPayload>
+        }
+        update: {
+          args: Prisma.ContactEmailVerificationUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPayload>
+        }
+        deleteMany: {
+          args: Prisma.ContactEmailVerificationDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ContactEmailVerificationUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ContactEmailVerificationUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPayload>[]
+        }
+        upsert: {
+          args: Prisma.ContactEmailVerificationUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPayload>
+        }
+        aggregate: {
+          args: Prisma.ContactEmailVerificationAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateContactEmailVerification>
+        }
+        groupBy: {
+          args: Prisma.ContactEmailVerificationGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ContactEmailVerificationGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ContactEmailVerificationCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ContactEmailVerificationCountAggregateOutputType> | number
+        }
+      }
+    }
+    ContactEmailVerificationPolicy: {
+      payload: Prisma.$ContactEmailVerificationPolicyPayload<ExtArgs>
+      fields: Prisma.ContactEmailVerificationPolicyFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ContactEmailVerificationPolicyFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPolicyPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ContactEmailVerificationPolicyFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPolicyPayload>
+        }
+        findFirst: {
+          args: Prisma.ContactEmailVerificationPolicyFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPolicyPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ContactEmailVerificationPolicyFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPolicyPayload>
+        }
+        findMany: {
+          args: Prisma.ContactEmailVerificationPolicyFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPolicyPayload>[]
+        }
+        create: {
+          args: Prisma.ContactEmailVerificationPolicyCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPolicyPayload>
+        }
+        createMany: {
+          args: Prisma.ContactEmailVerificationPolicyCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ContactEmailVerificationPolicyCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPolicyPayload>[]
+        }
+        delete: {
+          args: Prisma.ContactEmailVerificationPolicyDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPolicyPayload>
+        }
+        update: {
+          args: Prisma.ContactEmailVerificationPolicyUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPolicyPayload>
+        }
+        deleteMany: {
+          args: Prisma.ContactEmailVerificationPolicyDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ContactEmailVerificationPolicyUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ContactEmailVerificationPolicyUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPolicyPayload>[]
+        }
+        upsert: {
+          args: Prisma.ContactEmailVerificationPolicyUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ContactEmailVerificationPolicyPayload>
+        }
+        aggregate: {
+          args: Prisma.ContactEmailVerificationPolicyAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateContactEmailVerificationPolicy>
+        }
+        groupBy: {
+          args: Prisma.ContactEmailVerificationPolicyGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ContactEmailVerificationPolicyGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ContactEmailVerificationPolicyCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ContactEmailVerificationPolicyCountAggregateOutputType> | number
         }
       }
     }
@@ -2570,10 +2720,32 @@ export const ContactScalarFieldEnum = {
   status: 'status',
   marketingConsentAt: 'marketingConsentAt',
   consentSource: 'consentSource',
+  emailVerifiedAt: 'emailVerifiedAt',
   createdAt: 'createdAt'
 } as const
 
 export type ContactScalarFieldEnum = (typeof ContactScalarFieldEnum)[keyof typeof ContactScalarFieldEnum]
+
+
+export const ContactEmailVerificationScalarFieldEnum = {
+  id: 'id',
+  contactId: 'contactId',
+  tokenHash: 'tokenHash',
+  createdAt: 'createdAt',
+  expiresAt: 'expiresAt',
+  usedAt: 'usedAt',
+  revokedAt: 'revokedAt'
+} as const
+
+export type ContactEmailVerificationScalarFieldEnum = (typeof ContactEmailVerificationScalarFieldEnum)[keyof typeof ContactEmailVerificationScalarFieldEnum]
+
+
+export const ContactEmailVerificationPolicyScalarFieldEnum = {
+  id: 'id',
+  requiredFrom: 'requiredFrom'
+} as const
+
+export type ContactEmailVerificationPolicyScalarFieldEnum = (typeof ContactEmailVerificationPolicyScalarFieldEnum)[keyof typeof ContactEmailVerificationPolicyScalarFieldEnum]
 
 
 export const ContactListScalarFieldEnum = {
@@ -2642,6 +2814,7 @@ export const MailHubSettingsScalarFieldEnum = {
   dailySendLimit: 'dailySendLimit',
   ratePerMinute: 'ratePerMinute',
   defaultMailboxId: 'defaultMailboxId',
+  verificationMode: 'verificationMode',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -3060,6 +3233,20 @@ export type ListEnumInvitationStatusFieldRefInput<$PrismaModel> = FieldRefInputT
 
 
 /**
+ * Reference to a field of type 'VerificationMode'
+ */
+export type EnumVerificationModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'VerificationMode'>
+    
+
+
+/**
+ * Reference to a field of type 'VerificationMode[]'
+ */
+export type ListEnumVerificationModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'VerificationMode[]'>
+    
+
+
+/**
  * Reference to a field of type 'Bytes'
  */
 export type BytesFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Bytes'>
@@ -3317,6 +3504,8 @@ export type GlobalOmitConfig = {
   campaignOutbox?: Prisma.CampaignOutboxOmit
   campaignRecipient?: Prisma.CampaignRecipientOmit
   contact?: Prisma.ContactOmit
+  contactEmailVerification?: Prisma.ContactEmailVerificationOmit
+  contactEmailVerificationPolicy?: Prisma.ContactEmailVerificationPolicyOmit
   contactList?: Prisma.ContactListOmit
   contactListMember?: Prisma.ContactListMemberOmit
   campaignListSelection?: Prisma.CampaignListSelectionOmit

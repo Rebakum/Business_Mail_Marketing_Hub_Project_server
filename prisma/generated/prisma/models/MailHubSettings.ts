@@ -41,6 +41,7 @@ export type MailHubSettingsMinAggregateOutputType = {
   dailySendLimit: number | null
   ratePerMinute: number | null
   defaultMailboxId: string | null
+  verificationMode: $Enums.VerificationMode | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -50,6 +51,7 @@ export type MailHubSettingsMaxAggregateOutputType = {
   dailySendLimit: number | null
   ratePerMinute: number | null
   defaultMailboxId: string | null
+  verificationMode: $Enums.VerificationMode | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -59,6 +61,7 @@ export type MailHubSettingsCountAggregateOutputType = {
   dailySendLimit: number
   ratePerMinute: number
   defaultMailboxId: number
+  verificationMode: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -80,6 +83,7 @@ export type MailHubSettingsMinAggregateInputType = {
   dailySendLimit?: true
   ratePerMinute?: true
   defaultMailboxId?: true
+  verificationMode?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -89,6 +93,7 @@ export type MailHubSettingsMaxAggregateInputType = {
   dailySendLimit?: true
   ratePerMinute?: true
   defaultMailboxId?: true
+  verificationMode?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -98,6 +103,7 @@ export type MailHubSettingsCountAggregateInputType = {
   dailySendLimit?: true
   ratePerMinute?: true
   defaultMailboxId?: true
+  verificationMode?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -194,6 +200,7 @@ export type MailHubSettingsGroupByOutputType = {
   dailySendLimit: number | null
   ratePerMinute: number | null
   defaultMailboxId: string | null
+  verificationMode: $Enums.VerificationMode
   createdAt: Date
   updatedAt: Date
   _count: MailHubSettingsCountAggregateOutputType | null
@@ -226,6 +233,7 @@ export type MailHubSettingsWhereInput = {
   dailySendLimit?: Prisma.IntNullableFilter<"MailHubSettings"> | number | null
   ratePerMinute?: Prisma.IntNullableFilter<"MailHubSettings"> | number | null
   defaultMailboxId?: Prisma.StringNullableFilter<"MailHubSettings"> | string | null
+  verificationMode?: Prisma.EnumVerificationModeFilter<"MailHubSettings"> | $Enums.VerificationMode
   createdAt?: Prisma.DateTimeFilter<"MailHubSettings"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"MailHubSettings"> | Date | string
   organization?: Prisma.XOR<Prisma.OrganizationScalarRelationFilter, Prisma.OrganizationWhereInput>
@@ -236,6 +244,7 @@ export type MailHubSettingsOrderByWithRelationInput = {
   dailySendLimit?: Prisma.SortOrderInput | Prisma.SortOrder
   ratePerMinute?: Prisma.SortOrderInput | Prisma.SortOrder
   defaultMailboxId?: Prisma.SortOrderInput | Prisma.SortOrder
+  verificationMode?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   organization?: Prisma.OrganizationOrderByWithRelationInput
@@ -249,6 +258,7 @@ export type MailHubSettingsWhereUniqueInput = Prisma.AtLeast<{
   dailySendLimit?: Prisma.IntNullableFilter<"MailHubSettings"> | number | null
   ratePerMinute?: Prisma.IntNullableFilter<"MailHubSettings"> | number | null
   defaultMailboxId?: Prisma.StringNullableFilter<"MailHubSettings"> | string | null
+  verificationMode?: Prisma.EnumVerificationModeFilter<"MailHubSettings"> | $Enums.VerificationMode
   createdAt?: Prisma.DateTimeFilter<"MailHubSettings"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"MailHubSettings"> | Date | string
   organization?: Prisma.XOR<Prisma.OrganizationScalarRelationFilter, Prisma.OrganizationWhereInput>
@@ -259,6 +269,7 @@ export type MailHubSettingsOrderByWithAggregationInput = {
   dailySendLimit?: Prisma.SortOrderInput | Prisma.SortOrder
   ratePerMinute?: Prisma.SortOrderInput | Prisma.SortOrder
   defaultMailboxId?: Prisma.SortOrderInput | Prisma.SortOrder
+  verificationMode?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.MailHubSettingsCountOrderByAggregateInput
@@ -276,6 +287,7 @@ export type MailHubSettingsScalarWhereWithAggregatesInput = {
   dailySendLimit?: Prisma.IntNullableWithAggregatesFilter<"MailHubSettings"> | number | null
   ratePerMinute?: Prisma.IntNullableWithAggregatesFilter<"MailHubSettings"> | number | null
   defaultMailboxId?: Prisma.StringNullableWithAggregatesFilter<"MailHubSettings"> | string | null
+  verificationMode?: Prisma.EnumVerificationModeWithAggregatesFilter<"MailHubSettings"> | $Enums.VerificationMode
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"MailHubSettings"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"MailHubSettings"> | Date | string
 }
@@ -284,6 +296,7 @@ export type MailHubSettingsCreateInput = {
   dailySendLimit?: number | null
   ratePerMinute?: number | null
   defaultMailboxId?: string | null
+  verificationMode?: $Enums.VerificationMode
   createdAt?: Date | string
   updatedAt?: Date | string
   organization: Prisma.OrganizationCreateNestedOneWithoutMailHubSettingsInput
@@ -294,6 +307,7 @@ export type MailHubSettingsUncheckedCreateInput = {
   dailySendLimit?: number | null
   ratePerMinute?: number | null
   defaultMailboxId?: string | null
+  verificationMode?: $Enums.VerificationMode
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -302,6 +316,7 @@ export type MailHubSettingsUpdateInput = {
   dailySendLimit?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   ratePerMinute?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   defaultMailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  verificationMode?: Prisma.EnumVerificationModeFieldUpdateOperationsInput | $Enums.VerificationMode
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   organization?: Prisma.OrganizationUpdateOneRequiredWithoutMailHubSettingsNestedInput
@@ -312,6 +327,7 @@ export type MailHubSettingsUncheckedUpdateInput = {
   dailySendLimit?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   ratePerMinute?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   defaultMailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  verificationMode?: Prisma.EnumVerificationModeFieldUpdateOperationsInput | $Enums.VerificationMode
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -321,6 +337,7 @@ export type MailHubSettingsCreateManyInput = {
   dailySendLimit?: number | null
   ratePerMinute?: number | null
   defaultMailboxId?: string | null
+  verificationMode?: $Enums.VerificationMode
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -329,6 +346,7 @@ export type MailHubSettingsUpdateManyMutationInput = {
   dailySendLimit?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   ratePerMinute?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   defaultMailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  verificationMode?: Prisma.EnumVerificationModeFieldUpdateOperationsInput | $Enums.VerificationMode
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -338,6 +356,7 @@ export type MailHubSettingsUncheckedUpdateManyInput = {
   dailySendLimit?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   ratePerMinute?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   defaultMailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  verificationMode?: Prisma.EnumVerificationModeFieldUpdateOperationsInput | $Enums.VerificationMode
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -347,6 +366,7 @@ export type MailHubSettingsCountOrderByAggregateInput = {
   dailySendLimit?: Prisma.SortOrder
   ratePerMinute?: Prisma.SortOrder
   defaultMailboxId?: Prisma.SortOrder
+  verificationMode?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -361,6 +381,7 @@ export type MailHubSettingsMaxOrderByAggregateInput = {
   dailySendLimit?: Prisma.SortOrder
   ratePerMinute?: Prisma.SortOrder
   defaultMailboxId?: Prisma.SortOrder
+  verificationMode?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -370,6 +391,7 @@ export type MailHubSettingsMinOrderByAggregateInput = {
   dailySendLimit?: Prisma.SortOrder
   ratePerMinute?: Prisma.SortOrder
   defaultMailboxId?: Prisma.SortOrder
+  verificationMode?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -382,6 +404,10 @@ export type MailHubSettingsSumOrderByAggregateInput = {
 export type MailHubSettingsNullableScalarRelationFilter = {
   is?: Prisma.MailHubSettingsWhereInput | null
   isNot?: Prisma.MailHubSettingsWhereInput | null
+}
+
+export type EnumVerificationModeFieldUpdateOperationsInput = {
+  set?: $Enums.VerificationMode
 }
 
 export type MailHubSettingsCreateNestedOneWithoutOrganizationInput = {
@@ -420,6 +446,7 @@ export type MailHubSettingsCreateWithoutOrganizationInput = {
   dailySendLimit?: number | null
   ratePerMinute?: number | null
   defaultMailboxId?: string | null
+  verificationMode?: $Enums.VerificationMode
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -428,6 +455,7 @@ export type MailHubSettingsUncheckedCreateWithoutOrganizationInput = {
   dailySendLimit?: number | null
   ratePerMinute?: number | null
   defaultMailboxId?: string | null
+  verificationMode?: $Enums.VerificationMode
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -452,6 +480,7 @@ export type MailHubSettingsUpdateWithoutOrganizationInput = {
   dailySendLimit?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   ratePerMinute?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   defaultMailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  verificationMode?: Prisma.EnumVerificationModeFieldUpdateOperationsInput | $Enums.VerificationMode
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -460,6 +489,7 @@ export type MailHubSettingsUncheckedUpdateWithoutOrganizationInput = {
   dailySendLimit?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   ratePerMinute?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   defaultMailboxId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  verificationMode?: Prisma.EnumVerificationModeFieldUpdateOperationsInput | $Enums.VerificationMode
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -471,6 +501,7 @@ export type MailHubSettingsSelect<ExtArgs extends runtime.Types.Extensions.Inter
   dailySendLimit?: boolean
   ratePerMinute?: boolean
   defaultMailboxId?: boolean
+  verificationMode?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
@@ -481,6 +512,7 @@ export type MailHubSettingsSelectCreateManyAndReturn<ExtArgs extends runtime.Typ
   dailySendLimit?: boolean
   ratePerMinute?: boolean
   defaultMailboxId?: boolean
+  verificationMode?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
@@ -491,6 +523,7 @@ export type MailHubSettingsSelectUpdateManyAndReturn<ExtArgs extends runtime.Typ
   dailySendLimit?: boolean
   ratePerMinute?: boolean
   defaultMailboxId?: boolean
+  verificationMode?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
@@ -501,11 +534,12 @@ export type MailHubSettingsSelectScalar = {
   dailySendLimit?: boolean
   ratePerMinute?: boolean
   defaultMailboxId?: boolean
+  verificationMode?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type MailHubSettingsOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"organizationId" | "dailySendLimit" | "ratePerMinute" | "defaultMailboxId" | "createdAt" | "updatedAt", ExtArgs["result"]["mailHubSettings"]>
+export type MailHubSettingsOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"organizationId" | "dailySendLimit" | "ratePerMinute" | "defaultMailboxId" | "verificationMode" | "createdAt" | "updatedAt", ExtArgs["result"]["mailHubSettings"]>
 export type MailHubSettingsInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
 }
@@ -526,6 +560,7 @@ export type $MailHubSettingsPayload<ExtArgs extends runtime.Types.Extensions.Int
     dailySendLimit: number | null
     ratePerMinute: number | null
     defaultMailboxId: string | null
+    verificationMode: $Enums.VerificationMode
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["mailHubSettings"]>
@@ -956,6 +991,7 @@ export interface MailHubSettingsFieldRefs {
   readonly dailySendLimit: Prisma.FieldRef<"MailHubSettings", 'Int'>
   readonly ratePerMinute: Prisma.FieldRef<"MailHubSettings", 'Int'>
   readonly defaultMailboxId: Prisma.FieldRef<"MailHubSettings", 'String'>
+  readonly verificationMode: Prisma.FieldRef<"MailHubSettings", 'VerificationMode'>
   readonly createdAt: Prisma.FieldRef<"MailHubSettings", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"MailHubSettings", 'DateTime'>
 }

@@ -37,6 +37,7 @@ export type ContactMinAggregateOutputType = {
   status: $Enums.ContactStatus | null
   marketingConsentAt: Date | null
   consentSource: string | null
+  emailVerifiedAt: Date | null
   createdAt: Date | null
 }
 
@@ -53,6 +54,7 @@ export type ContactMaxAggregateOutputType = {
   status: $Enums.ContactStatus | null
   marketingConsentAt: Date | null
   consentSource: string | null
+  emailVerifiedAt: Date | null
   createdAt: Date | null
 }
 
@@ -69,6 +71,7 @@ export type ContactCountAggregateOutputType = {
   status: number
   marketingConsentAt: number
   consentSource: number
+  emailVerifiedAt: number
   createdAt: number
   _all: number
 }
@@ -87,6 +90,7 @@ export type ContactMinAggregateInputType = {
   status?: true
   marketingConsentAt?: true
   consentSource?: true
+  emailVerifiedAt?: true
   createdAt?: true
 }
 
@@ -103,6 +107,7 @@ export type ContactMaxAggregateInputType = {
   status?: true
   marketingConsentAt?: true
   consentSource?: true
+  emailVerifiedAt?: true
   createdAt?: true
 }
 
@@ -119,6 +124,7 @@ export type ContactCountAggregateInputType = {
   status?: true
   marketingConsentAt?: true
   consentSource?: true
+  emailVerifiedAt?: true
   createdAt?: true
   _all?: true
 }
@@ -208,6 +214,7 @@ export type ContactGroupByOutputType = {
   status: $Enums.ContactStatus
   marketingConsentAt: Date | null
   consentSource: string | null
+  emailVerifiedAt: Date | null
   createdAt: Date
   _count: ContactCountAggregateOutputType | null
   _min: ContactMinAggregateOutputType | null
@@ -245,11 +252,13 @@ export type ContactWhereInput = {
   status?: Prisma.EnumContactStatusFilter<"Contact"> | $Enums.ContactStatus
   marketingConsentAt?: Prisma.DateTimeNullableFilter<"Contact"> | Date | string | null
   consentSource?: Prisma.StringNullableFilter<"Contact"> | string | null
+  emailVerifiedAt?: Prisma.DateTimeNullableFilter<"Contact"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"Contact"> | Date | string
   campaignLinks?: Prisma.CampaignRecipientListRelationFilter
   listMemberships?: Prisma.ContactListMemberListRelationFilter
   suppressions?: Prisma.SuppressionListRelationFilter
   unsubscribeTokens?: Prisma.UnsubscribeTokenListRelationFilter
+  emailVerifications?: Prisma.ContactEmailVerificationListRelationFilter
 }
 
 export type ContactOrderByWithRelationInput = {
@@ -265,11 +274,13 @@ export type ContactOrderByWithRelationInput = {
   status?: Prisma.SortOrder
   marketingConsentAt?: Prisma.SortOrderInput | Prisma.SortOrder
   consentSource?: Prisma.SortOrderInput | Prisma.SortOrder
+  emailVerifiedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   campaignLinks?: Prisma.CampaignRecipientOrderByRelationAggregateInput
   listMemberships?: Prisma.ContactListMemberOrderByRelationAggregateInput
   suppressions?: Prisma.SuppressionOrderByRelationAggregateInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenOrderByRelationAggregateInput
+  emailVerifications?: Prisma.ContactEmailVerificationOrderByRelationAggregateInput
 }
 
 export type ContactWhereUniqueInput = Prisma.AtLeast<{
@@ -289,11 +300,13 @@ export type ContactWhereUniqueInput = Prisma.AtLeast<{
   status?: Prisma.EnumContactStatusFilter<"Contact"> | $Enums.ContactStatus
   marketingConsentAt?: Prisma.DateTimeNullableFilter<"Contact"> | Date | string | null
   consentSource?: Prisma.StringNullableFilter<"Contact"> | string | null
+  emailVerifiedAt?: Prisma.DateTimeNullableFilter<"Contact"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"Contact"> | Date | string
   campaignLinks?: Prisma.CampaignRecipientListRelationFilter
   listMemberships?: Prisma.ContactListMemberListRelationFilter
   suppressions?: Prisma.SuppressionListRelationFilter
   unsubscribeTokens?: Prisma.UnsubscribeTokenListRelationFilter
+  emailVerifications?: Prisma.ContactEmailVerificationListRelationFilter
 }, "id" | "organizationId_email">
 
 export type ContactOrderByWithAggregationInput = {
@@ -309,6 +322,7 @@ export type ContactOrderByWithAggregationInput = {
   status?: Prisma.SortOrder
   marketingConsentAt?: Prisma.SortOrderInput | Prisma.SortOrder
   consentSource?: Prisma.SortOrderInput | Prisma.SortOrder
+  emailVerifiedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.ContactCountOrderByAggregateInput
   _max?: Prisma.ContactMaxOrderByAggregateInput
@@ -331,6 +345,7 @@ export type ContactScalarWhereWithAggregatesInput = {
   status?: Prisma.EnumContactStatusWithAggregatesFilter<"Contact"> | $Enums.ContactStatus
   marketingConsentAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Contact"> | Date | string | null
   consentSource?: Prisma.StringNullableWithAggregatesFilter<"Contact"> | string | null
+  emailVerifiedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Contact"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Contact"> | Date | string
 }
 
@@ -347,11 +362,13 @@ export type ContactCreateInput = {
   status?: $Enums.ContactStatus
   marketingConsentAt?: Date | string | null
   consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
   createdAt?: Date | string
   campaignLinks?: Prisma.CampaignRecipientCreateNestedManyWithoutContactInput
   listMemberships?: Prisma.ContactListMemberCreateNestedManyWithoutContactInput
   suppressions?: Prisma.SuppressionCreateNestedManyWithoutContactInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutContactInput
+  emailVerifications?: Prisma.ContactEmailVerificationCreateNestedManyWithoutContactInput
 }
 
 export type ContactUncheckedCreateInput = {
@@ -367,11 +384,13 @@ export type ContactUncheckedCreateInput = {
   status?: $Enums.ContactStatus
   marketingConsentAt?: Date | string | null
   consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
   createdAt?: Date | string
   campaignLinks?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutContactInput
   listMemberships?: Prisma.ContactListMemberUncheckedCreateNestedManyWithoutContactInput
   suppressions?: Prisma.SuppressionUncheckedCreateNestedManyWithoutContactInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutContactInput
+  emailVerifications?: Prisma.ContactEmailVerificationUncheckedCreateNestedManyWithoutContactInput
 }
 
 export type ContactUpdateInput = {
@@ -387,11 +406,13 @@ export type ContactUpdateInput = {
   status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
   marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   campaignLinks?: Prisma.CampaignRecipientUpdateManyWithoutContactNestedInput
   listMemberships?: Prisma.ContactListMemberUpdateManyWithoutContactNestedInput
   suppressions?: Prisma.SuppressionUpdateManyWithoutContactNestedInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutContactNestedInput
+  emailVerifications?: Prisma.ContactEmailVerificationUpdateManyWithoutContactNestedInput
 }
 
 export type ContactUncheckedUpdateInput = {
@@ -407,11 +428,13 @@ export type ContactUncheckedUpdateInput = {
   status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
   marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   campaignLinks?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutContactNestedInput
   listMemberships?: Prisma.ContactListMemberUncheckedUpdateManyWithoutContactNestedInput
   suppressions?: Prisma.SuppressionUncheckedUpdateManyWithoutContactNestedInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutContactNestedInput
+  emailVerifications?: Prisma.ContactEmailVerificationUncheckedUpdateManyWithoutContactNestedInput
 }
 
 export type ContactCreateManyInput = {
@@ -427,6 +450,7 @@ export type ContactCreateManyInput = {
   status?: $Enums.ContactStatus
   marketingConsentAt?: Date | string | null
   consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -443,6 +467,7 @@ export type ContactUpdateManyMutationInput = {
   status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
   marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -459,6 +484,7 @@ export type ContactUncheckedUpdateManyInput = {
   status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
   marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -485,6 +511,7 @@ export type ContactCountOrderByAggregateInput = {
   status?: Prisma.SortOrder
   marketingConsentAt?: Prisma.SortOrder
   consentSource?: Prisma.SortOrder
+  emailVerifiedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -501,6 +528,7 @@ export type ContactMaxOrderByAggregateInput = {
   status?: Prisma.SortOrder
   marketingConsentAt?: Prisma.SortOrder
   consentSource?: Prisma.SortOrder
+  emailVerifiedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -517,6 +545,7 @@ export type ContactMinOrderByAggregateInput = {
   status?: Prisma.SortOrder
   marketingConsentAt?: Prisma.SortOrder
   consentSource?: Prisma.SortOrder
+  emailVerifiedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -541,6 +570,20 @@ export type ContactUpdateOneRequiredWithoutCampaignLinksNestedInput = {
 
 export type EnumContactStatusFieldUpdateOperationsInput = {
   set?: $Enums.ContactStatus
+}
+
+export type ContactCreateNestedOneWithoutEmailVerificationsInput = {
+  create?: Prisma.XOR<Prisma.ContactCreateWithoutEmailVerificationsInput, Prisma.ContactUncheckedCreateWithoutEmailVerificationsInput>
+  connectOrCreate?: Prisma.ContactCreateOrConnectWithoutEmailVerificationsInput
+  connect?: Prisma.ContactWhereUniqueInput
+}
+
+export type ContactUpdateOneRequiredWithoutEmailVerificationsNestedInput = {
+  create?: Prisma.XOR<Prisma.ContactCreateWithoutEmailVerificationsInput, Prisma.ContactUncheckedCreateWithoutEmailVerificationsInput>
+  connectOrCreate?: Prisma.ContactCreateOrConnectWithoutEmailVerificationsInput
+  upsert?: Prisma.ContactUpsertWithoutEmailVerificationsInput
+  connect?: Prisma.ContactWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ContactUpdateToOneWithWhereWithoutEmailVerificationsInput, Prisma.ContactUpdateWithoutEmailVerificationsInput>, Prisma.ContactUncheckedUpdateWithoutEmailVerificationsInput>
 }
 
 export type ContactCreateNestedOneWithoutListMembershipsInput = {
@@ -600,10 +643,12 @@ export type ContactCreateWithoutCampaignLinksInput = {
   status?: $Enums.ContactStatus
   marketingConsentAt?: Date | string | null
   consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
   createdAt?: Date | string
   listMemberships?: Prisma.ContactListMemberCreateNestedManyWithoutContactInput
   suppressions?: Prisma.SuppressionCreateNestedManyWithoutContactInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutContactInput
+  emailVerifications?: Prisma.ContactEmailVerificationCreateNestedManyWithoutContactInput
 }
 
 export type ContactUncheckedCreateWithoutCampaignLinksInput = {
@@ -619,10 +664,12 @@ export type ContactUncheckedCreateWithoutCampaignLinksInput = {
   status?: $Enums.ContactStatus
   marketingConsentAt?: Date | string | null
   consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
   createdAt?: Date | string
   listMemberships?: Prisma.ContactListMemberUncheckedCreateNestedManyWithoutContactInput
   suppressions?: Prisma.SuppressionUncheckedCreateNestedManyWithoutContactInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutContactInput
+  emailVerifications?: Prisma.ContactEmailVerificationUncheckedCreateNestedManyWithoutContactInput
 }
 
 export type ContactCreateOrConnectWithoutCampaignLinksInput = {
@@ -654,10 +701,12 @@ export type ContactUpdateWithoutCampaignLinksInput = {
   status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
   marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   listMemberships?: Prisma.ContactListMemberUpdateManyWithoutContactNestedInput
   suppressions?: Prisma.SuppressionUpdateManyWithoutContactNestedInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutContactNestedInput
+  emailVerifications?: Prisma.ContactEmailVerificationUpdateManyWithoutContactNestedInput
 }
 
 export type ContactUncheckedUpdateWithoutCampaignLinksInput = {
@@ -673,7 +722,109 @@ export type ContactUncheckedUpdateWithoutCampaignLinksInput = {
   status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
   marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  listMemberships?: Prisma.ContactListMemberUncheckedUpdateManyWithoutContactNestedInput
+  suppressions?: Prisma.SuppressionUncheckedUpdateManyWithoutContactNestedInput
+  unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutContactNestedInput
+  emailVerifications?: Prisma.ContactEmailVerificationUncheckedUpdateManyWithoutContactNestedInput
+}
+
+export type ContactCreateWithoutEmailVerificationsInput = {
+  id?: string
+  organizationId: string
+  email: string
+  name?: string | null
+  firstName?: string | null
+  lastName?: string | null
+  company?: string | null
+  jobTitle?: string | null
+  source?: string | null
+  status?: $Enums.ContactStatus
+  marketingConsentAt?: Date | string | null
+  consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
+  createdAt?: Date | string
+  campaignLinks?: Prisma.CampaignRecipientCreateNestedManyWithoutContactInput
+  listMemberships?: Prisma.ContactListMemberCreateNestedManyWithoutContactInput
+  suppressions?: Prisma.SuppressionCreateNestedManyWithoutContactInput
+  unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutContactInput
+}
+
+export type ContactUncheckedCreateWithoutEmailVerificationsInput = {
+  id?: string
+  organizationId: string
+  email: string
+  name?: string | null
+  firstName?: string | null
+  lastName?: string | null
+  company?: string | null
+  jobTitle?: string | null
+  source?: string | null
+  status?: $Enums.ContactStatus
+  marketingConsentAt?: Date | string | null
+  consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
+  createdAt?: Date | string
+  campaignLinks?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutContactInput
+  listMemberships?: Prisma.ContactListMemberUncheckedCreateNestedManyWithoutContactInput
+  suppressions?: Prisma.SuppressionUncheckedCreateNestedManyWithoutContactInput
+  unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutContactInput
+}
+
+export type ContactCreateOrConnectWithoutEmailVerificationsInput = {
+  where: Prisma.ContactWhereUniqueInput
+  create: Prisma.XOR<Prisma.ContactCreateWithoutEmailVerificationsInput, Prisma.ContactUncheckedCreateWithoutEmailVerificationsInput>
+}
+
+export type ContactUpsertWithoutEmailVerificationsInput = {
+  update: Prisma.XOR<Prisma.ContactUpdateWithoutEmailVerificationsInput, Prisma.ContactUncheckedUpdateWithoutEmailVerificationsInput>
+  create: Prisma.XOR<Prisma.ContactCreateWithoutEmailVerificationsInput, Prisma.ContactUncheckedCreateWithoutEmailVerificationsInput>
+  where?: Prisma.ContactWhereInput
+}
+
+export type ContactUpdateToOneWithWhereWithoutEmailVerificationsInput = {
+  where?: Prisma.ContactWhereInput
+  data: Prisma.XOR<Prisma.ContactUpdateWithoutEmailVerificationsInput, Prisma.ContactUncheckedUpdateWithoutEmailVerificationsInput>
+}
+
+export type ContactUpdateWithoutEmailVerificationsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
+  marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  campaignLinks?: Prisma.CampaignRecipientUpdateManyWithoutContactNestedInput
+  listMemberships?: Prisma.ContactListMemberUpdateManyWithoutContactNestedInput
+  suppressions?: Prisma.SuppressionUpdateManyWithoutContactNestedInput
+  unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutContactNestedInput
+}
+
+export type ContactUncheckedUpdateWithoutEmailVerificationsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  organizationId?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  firstName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  company?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  jobTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  source?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
+  marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  campaignLinks?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutContactNestedInput
   listMemberships?: Prisma.ContactListMemberUncheckedUpdateManyWithoutContactNestedInput
   suppressions?: Prisma.SuppressionUncheckedUpdateManyWithoutContactNestedInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutContactNestedInput
@@ -692,10 +843,12 @@ export type ContactCreateWithoutListMembershipsInput = {
   status?: $Enums.ContactStatus
   marketingConsentAt?: Date | string | null
   consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
   createdAt?: Date | string
   campaignLinks?: Prisma.CampaignRecipientCreateNestedManyWithoutContactInput
   suppressions?: Prisma.SuppressionCreateNestedManyWithoutContactInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutContactInput
+  emailVerifications?: Prisma.ContactEmailVerificationCreateNestedManyWithoutContactInput
 }
 
 export type ContactUncheckedCreateWithoutListMembershipsInput = {
@@ -711,10 +864,12 @@ export type ContactUncheckedCreateWithoutListMembershipsInput = {
   status?: $Enums.ContactStatus
   marketingConsentAt?: Date | string | null
   consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
   createdAt?: Date | string
   campaignLinks?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutContactInput
   suppressions?: Prisma.SuppressionUncheckedCreateNestedManyWithoutContactInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutContactInput
+  emailVerifications?: Prisma.ContactEmailVerificationUncheckedCreateNestedManyWithoutContactInput
 }
 
 export type ContactCreateOrConnectWithoutListMembershipsInput = {
@@ -746,10 +901,12 @@ export type ContactUpdateWithoutListMembershipsInput = {
   status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
   marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   campaignLinks?: Prisma.CampaignRecipientUpdateManyWithoutContactNestedInput
   suppressions?: Prisma.SuppressionUpdateManyWithoutContactNestedInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutContactNestedInput
+  emailVerifications?: Prisma.ContactEmailVerificationUpdateManyWithoutContactNestedInput
 }
 
 export type ContactUncheckedUpdateWithoutListMembershipsInput = {
@@ -765,10 +922,12 @@ export type ContactUncheckedUpdateWithoutListMembershipsInput = {
   status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
   marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   campaignLinks?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutContactNestedInput
   suppressions?: Prisma.SuppressionUncheckedUpdateManyWithoutContactNestedInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutContactNestedInput
+  emailVerifications?: Prisma.ContactEmailVerificationUncheckedUpdateManyWithoutContactNestedInput
 }
 
 export type ContactCreateWithoutSuppressionsInput = {
@@ -784,10 +943,12 @@ export type ContactCreateWithoutSuppressionsInput = {
   status?: $Enums.ContactStatus
   marketingConsentAt?: Date | string | null
   consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
   createdAt?: Date | string
   campaignLinks?: Prisma.CampaignRecipientCreateNestedManyWithoutContactInput
   listMemberships?: Prisma.ContactListMemberCreateNestedManyWithoutContactInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenCreateNestedManyWithoutContactInput
+  emailVerifications?: Prisma.ContactEmailVerificationCreateNestedManyWithoutContactInput
 }
 
 export type ContactUncheckedCreateWithoutSuppressionsInput = {
@@ -803,10 +964,12 @@ export type ContactUncheckedCreateWithoutSuppressionsInput = {
   status?: $Enums.ContactStatus
   marketingConsentAt?: Date | string | null
   consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
   createdAt?: Date | string
   campaignLinks?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutContactInput
   listMemberships?: Prisma.ContactListMemberUncheckedCreateNestedManyWithoutContactInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedCreateNestedManyWithoutContactInput
+  emailVerifications?: Prisma.ContactEmailVerificationUncheckedCreateNestedManyWithoutContactInput
 }
 
 export type ContactCreateOrConnectWithoutSuppressionsInput = {
@@ -838,10 +1001,12 @@ export type ContactUpdateWithoutSuppressionsInput = {
   status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
   marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   campaignLinks?: Prisma.CampaignRecipientUpdateManyWithoutContactNestedInput
   listMemberships?: Prisma.ContactListMemberUpdateManyWithoutContactNestedInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUpdateManyWithoutContactNestedInput
+  emailVerifications?: Prisma.ContactEmailVerificationUpdateManyWithoutContactNestedInput
 }
 
 export type ContactUncheckedUpdateWithoutSuppressionsInput = {
@@ -857,10 +1022,12 @@ export type ContactUncheckedUpdateWithoutSuppressionsInput = {
   status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
   marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   campaignLinks?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutContactNestedInput
   listMemberships?: Prisma.ContactListMemberUncheckedUpdateManyWithoutContactNestedInput
   unsubscribeTokens?: Prisma.UnsubscribeTokenUncheckedUpdateManyWithoutContactNestedInput
+  emailVerifications?: Prisma.ContactEmailVerificationUncheckedUpdateManyWithoutContactNestedInput
 }
 
 export type ContactCreateWithoutUnsubscribeTokensInput = {
@@ -876,10 +1043,12 @@ export type ContactCreateWithoutUnsubscribeTokensInput = {
   status?: $Enums.ContactStatus
   marketingConsentAt?: Date | string | null
   consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
   createdAt?: Date | string
   campaignLinks?: Prisma.CampaignRecipientCreateNestedManyWithoutContactInput
   listMemberships?: Prisma.ContactListMemberCreateNestedManyWithoutContactInput
   suppressions?: Prisma.SuppressionCreateNestedManyWithoutContactInput
+  emailVerifications?: Prisma.ContactEmailVerificationCreateNestedManyWithoutContactInput
 }
 
 export type ContactUncheckedCreateWithoutUnsubscribeTokensInput = {
@@ -895,10 +1064,12 @@ export type ContactUncheckedCreateWithoutUnsubscribeTokensInput = {
   status?: $Enums.ContactStatus
   marketingConsentAt?: Date | string | null
   consentSource?: string | null
+  emailVerifiedAt?: Date | string | null
   createdAt?: Date | string
   campaignLinks?: Prisma.CampaignRecipientUncheckedCreateNestedManyWithoutContactInput
   listMemberships?: Prisma.ContactListMemberUncheckedCreateNestedManyWithoutContactInput
   suppressions?: Prisma.SuppressionUncheckedCreateNestedManyWithoutContactInput
+  emailVerifications?: Prisma.ContactEmailVerificationUncheckedCreateNestedManyWithoutContactInput
 }
 
 export type ContactCreateOrConnectWithoutUnsubscribeTokensInput = {
@@ -930,10 +1101,12 @@ export type ContactUpdateWithoutUnsubscribeTokensInput = {
   status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
   marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   campaignLinks?: Prisma.CampaignRecipientUpdateManyWithoutContactNestedInput
   listMemberships?: Prisma.ContactListMemberUpdateManyWithoutContactNestedInput
   suppressions?: Prisma.SuppressionUpdateManyWithoutContactNestedInput
+  emailVerifications?: Prisma.ContactEmailVerificationUpdateManyWithoutContactNestedInput
 }
 
 export type ContactUncheckedUpdateWithoutUnsubscribeTokensInput = {
@@ -949,10 +1122,12 @@ export type ContactUncheckedUpdateWithoutUnsubscribeTokensInput = {
   status?: Prisma.EnumContactStatusFieldUpdateOperationsInput | $Enums.ContactStatus
   marketingConsentAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   consentSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   campaignLinks?: Prisma.CampaignRecipientUncheckedUpdateManyWithoutContactNestedInput
   listMemberships?: Prisma.ContactListMemberUncheckedUpdateManyWithoutContactNestedInput
   suppressions?: Prisma.SuppressionUncheckedUpdateManyWithoutContactNestedInput
+  emailVerifications?: Prisma.ContactEmailVerificationUncheckedUpdateManyWithoutContactNestedInput
 }
 
 
@@ -965,6 +1140,7 @@ export type ContactCountOutputType = {
   listMemberships: number
   suppressions: number
   unsubscribeTokens: number
+  emailVerifications: number
 }
 
 export type ContactCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -972,6 +1148,7 @@ export type ContactCountOutputTypeSelect<ExtArgs extends runtime.Types.Extension
   listMemberships?: boolean | ContactCountOutputTypeCountListMembershipsArgs
   suppressions?: boolean | ContactCountOutputTypeCountSuppressionsArgs
   unsubscribeTokens?: boolean | ContactCountOutputTypeCountUnsubscribeTokensArgs
+  emailVerifications?: boolean | ContactCountOutputTypeCountEmailVerificationsArgs
 }
 
 /**
@@ -1012,6 +1189,13 @@ export type ContactCountOutputTypeCountUnsubscribeTokensArgs<ExtArgs extends run
   where?: Prisma.UnsubscribeTokenWhereInput
 }
 
+/**
+ * ContactCountOutputType without action
+ */
+export type ContactCountOutputTypeCountEmailVerificationsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.ContactEmailVerificationWhereInput
+}
+
 
 export type ContactSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -1026,11 +1210,13 @@ export type ContactSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   status?: boolean
   marketingConsentAt?: boolean
   consentSource?: boolean
+  emailVerifiedAt?: boolean
   createdAt?: boolean
   campaignLinks?: boolean | Prisma.Contact$campaignLinksArgs<ExtArgs>
   listMemberships?: boolean | Prisma.Contact$listMembershipsArgs<ExtArgs>
   suppressions?: boolean | Prisma.Contact$suppressionsArgs<ExtArgs>
   unsubscribeTokens?: boolean | Prisma.Contact$unsubscribeTokensArgs<ExtArgs>
+  emailVerifications?: boolean | Prisma.Contact$emailVerificationsArgs<ExtArgs>
   _count?: boolean | Prisma.ContactCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["contact"]>
 
@@ -1047,6 +1233,7 @@ export type ContactSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   status?: boolean
   marketingConsentAt?: boolean
   consentSource?: boolean
+  emailVerifiedAt?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["contact"]>
 
@@ -1063,6 +1250,7 @@ export type ContactSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   status?: boolean
   marketingConsentAt?: boolean
   consentSource?: boolean
+  emailVerifiedAt?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["contact"]>
 
@@ -1079,15 +1267,17 @@ export type ContactSelectScalar = {
   status?: boolean
   marketingConsentAt?: boolean
   consentSource?: boolean
+  emailVerifiedAt?: boolean
   createdAt?: boolean
 }
 
-export type ContactOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "email" | "name" | "firstName" | "lastName" | "company" | "jobTitle" | "source" | "status" | "marketingConsentAt" | "consentSource" | "createdAt", ExtArgs["result"]["contact"]>
+export type ContactOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "email" | "name" | "firstName" | "lastName" | "company" | "jobTitle" | "source" | "status" | "marketingConsentAt" | "consentSource" | "emailVerifiedAt" | "createdAt", ExtArgs["result"]["contact"]>
 export type ContactInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   campaignLinks?: boolean | Prisma.Contact$campaignLinksArgs<ExtArgs>
   listMemberships?: boolean | Prisma.Contact$listMembershipsArgs<ExtArgs>
   suppressions?: boolean | Prisma.Contact$suppressionsArgs<ExtArgs>
   unsubscribeTokens?: boolean | Prisma.Contact$unsubscribeTokensArgs<ExtArgs>
+  emailVerifications?: boolean | Prisma.Contact$emailVerificationsArgs<ExtArgs>
   _count?: boolean | Prisma.ContactCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type ContactIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -1100,6 +1290,7 @@ export type $ContactPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     listMemberships: Prisma.$ContactListMemberPayload<ExtArgs>[]
     suppressions: Prisma.$SuppressionPayload<ExtArgs>[]
     unsubscribeTokens: Prisma.$UnsubscribeTokenPayload<ExtArgs>[]
+    emailVerifications: Prisma.$ContactEmailVerificationPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1114,6 +1305,7 @@ export type $ContactPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     status: $Enums.ContactStatus
     marketingConsentAt: Date | null
     consentSource: string | null
+    emailVerifiedAt: Date | null
     createdAt: Date
   }, ExtArgs["result"]["contact"]>
   composites: {}
@@ -1513,6 +1705,7 @@ export interface Prisma__ContactClient<T, Null = never, ExtArgs extends runtime.
   listMemberships<T extends Prisma.Contact$listMembershipsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Contact$listMembershipsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ContactListMemberPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   suppressions<T extends Prisma.Contact$suppressionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Contact$suppressionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SuppressionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   unsubscribeTokens<T extends Prisma.Contact$unsubscribeTokensArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Contact$unsubscribeTokensArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$UnsubscribeTokenPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  emailVerifications<T extends Prisma.Contact$emailVerificationsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Contact$emailVerificationsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ContactEmailVerificationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1554,6 +1747,7 @@ export interface ContactFieldRefs {
   readonly status: Prisma.FieldRef<"Contact", 'ContactStatus'>
   readonly marketingConsentAt: Prisma.FieldRef<"Contact", 'DateTime'>
   readonly consentSource: Prisma.FieldRef<"Contact", 'String'>
+  readonly emailVerifiedAt: Prisma.FieldRef<"Contact", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"Contact", 'DateTime'>
 }
     
@@ -2041,6 +2235,30 @@ export type Contact$unsubscribeTokensArgs<ExtArgs extends runtime.Types.Extensio
   take?: number
   skip?: number
   distinct?: Prisma.UnsubscribeTokenScalarFieldEnum | Prisma.UnsubscribeTokenScalarFieldEnum[]
+}
+
+/**
+ * Contact.emailVerifications
+ */
+export type Contact$emailVerificationsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ContactEmailVerification
+   */
+  select?: Prisma.ContactEmailVerificationSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ContactEmailVerification
+   */
+  omit?: Prisma.ContactEmailVerificationOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ContactEmailVerificationInclude<ExtArgs> | null
+  where?: Prisma.ContactEmailVerificationWhereInput
+  orderBy?: Prisma.ContactEmailVerificationOrderByWithRelationInput | Prisma.ContactEmailVerificationOrderByWithRelationInput[]
+  cursor?: Prisma.ContactEmailVerificationWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.ContactEmailVerificationScalarFieldEnum | Prisma.ContactEmailVerificationScalarFieldEnum[]
 }
 
 /**

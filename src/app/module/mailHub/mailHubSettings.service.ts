@@ -1,9 +1,10 @@
 import status from "http-status";
 import { AppError } from "@/app/errorHelpers/AppError";
 import { prisma } from "@/app/lib/prisma";
-import type { MailHubSettingsInput } from "./mailHubSettings.validation";
+import type { MailHubSettingsInput, VerificationMode } from "./mailHubSettings.validation";
 
-export interface MailHubSettingsRecord extends MailHubSettingsInput {
+export interface MailHubSettingsRecord extends Omit<MailHubSettingsInput, "verificationMode"> {
+    verificationMode: VerificationMode;
     organizationId: string;
     createdAt: Date | null;
     updatedAt: Date | null;
@@ -50,6 +51,7 @@ export function createMailHubSettingsService(repository: MailHubSettingsReposito
                 dailySendLimit: null,
                 ratePerMinute: null,
                 defaultMailboxId: null,
+                verificationMode: "WARN" as const,
                 createdAt: null,
                 updatedAt: null,
             };

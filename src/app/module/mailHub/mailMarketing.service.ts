@@ -10,10 +10,13 @@ import { AppError } from "@/app/errorHelpers/AppError";
 import { validateMailboxConnectionConfig } from "@/app/lib/mailboxConfig";
 import { prisma } from "@/app/lib/prisma";
 import { recordAudit } from "./auditLog";
+import { MailboxEmailService } from "./mailbox.email.service";
+import { validateCampaignPublicOrigin } from "./campaignWorkerPolicy";
 import {
     CAMPAIGN_SNAPSHOT_BATCH_SIZE,
     createCampaignSnapshot,
-    isEligibleCampaignContact,
+    emptyRecipientEligibilityBreakdown,
+    evaluateRecipientEligibility,
     isValidCampaignEmail,
     type CampaignSnapshotTransaction,
 } from "./campaignSnapshot";
@@ -49,8 +52,13 @@ const CONTACT_FIELDS = {
     status: true,
     marketingConsentAt: true,
     consentSource: true,
+    emailVerifiedAt: true,
     createdAt: true,
 } as const;
+
+const CONTACT_EMAIL_VERIFICATION_LIFETIME_MS = 24 * 60 * 60 * 1000;
+const CONTACT_EMAIL_VERIFICATION_REQUEST_LIMIT = 5;
+const CONTACT_EMAIL_VERIFICATION_REQUEST_WINDOW_MS = 60 * 60 * 1000;
 
 function appError(code: number, message: string): AppError {
     return new AppError(code, message);
@@ -383,6 +391,12 @@ export async function updateContact(
             existingStatus: existing.status,
             addressChanged,
         });
+        if (addressChanged) {
+            await transaction.contactEmailVerification.updateMany({
+                where: { contactId, usedAt: null, revokedAt: null },
+                data: { revokedAt: new Date() },
+            });
+        }
         const firstName = input.firstName ?? (input.name === undefined ? existing.firstName : splitContactName(input.name).firstName);
         const lastName = input.lastName ?? (input.name === undefined ? existing.lastName : splitContactName(input.name).lastName);
         const name = input.name ?? (
@@ -401,6 +415,7 @@ export async function updateContact(
                 ...(input.company === undefined ? {} : { company: input.company }),
                 ...(input.jobTitle === undefined ? {} : { jobTitle: input.jobTitle }),
                 ...(suppression ? { status: "SUPPRESSED" as const } : {}),
+                ...(addressChanged ? { emailVerifiedAt: null } : {}),
                 ...consent,
             },
             select: CONTACT_FIELDS,
@@ -1463,11 +1478,18 @@ export async function previewCampaign(organizationId: string, campaignId: string
     const listIds = campaign.selectedLists.map((item) => item.listId);
     const listMembership = { listMemberships: { some: { listId: { in: listIds } } } };
     const snapshot = await databaseOperation(() => prisma.$transaction(async (transaction) => {
+        const settings = await transaction.mailHubSettings.findUnique({
+            where: { organizationId },
+            select: { verificationMode: true },
+        });
+        const verificationMode = settings?.verificationMode ?? "WARN";
         const targetCount = await transaction.contact.count({
             where: { organizationId, ...listMembership, status: { not: "ARCHIVED" } },
         });
         let cursor: string | undefined;
         let eligibleRecipients = 0;
+        let unverifiedRecipients = 0;
+        const reasonBreakdown = emptyRecipientEligibilityBreakdown();
         let sample: {
             email: string;
             name: string | null;
@@ -1484,6 +1506,8 @@ export async function previewCampaign(organizationId: string, campaignId: string
                 select: {
                     id: true,
                     email: true,
+                    source: true,
+                    emailVerifiedAt: true,
                     name: true,
                     firstName: true,
                     lastName: true,
@@ -1497,22 +1521,41 @@ export async function previewCampaign(organizationId: string, campaignId: string
                 },
             });
             for (const contact of contacts) {
-                if (!isEligibleCampaignContact({
+                const eligibility = evaluateRecipientEligibility({
                     id: contact.id,
                     email: contact.email,
+                    source: contact.source,
                     status: contact.status,
                     marketingConsentAt: contact.marketingConsentAt,
+                    emailVerifiedAt: contact.emailVerifiedAt,
                     suppressed: contact.suppressions.length > 0,
-                })) continue;
+                }, verificationMode);
+                if (
+                    !contact.emailVerifiedAt &&
+                    (eligibility.eligible || eligibility.reason === "EMAIL_NOT_VERIFIED")
+                ) {
+                    unverifiedRecipients += 1;
+                }
+                if (!eligibility.eligible) {
+                    reasonBreakdown[eligibility.reason] += 1;
+                    continue;
+                }
                 eligibleRecipients += 1;
                 if (!sample || contact.email.localeCompare(sample.email) < 0) sample = contact;
             }
             if (contacts.length < CAMPAIGN_SNAPSHOT_BATCH_SIZE) break;
             cursor = contacts[contacts.length - 1].id;
         }
-        return { total: targetCount, eligible: eligibleRecipients, sample };
+        return {
+            total: targetCount,
+            eligible: eligibleRecipients,
+            sample,
+            verificationMode,
+            unverifiedRecipients,
+            reasonBreakdown,
+        };
     }, { maxWait: 10_000, timeout: 180_000 }));
-    const { total, eligible, sample } = snapshot;
+    const { total, eligible, sample, verificationMode, unverifiedRecipients, reasonBreakdown } = snapshot;
     const variables = {
         email: sample?.email ?? "",
         firstName: sample?.firstName ?? splitContactName(sample?.name).firstName ?? "",
@@ -1533,6 +1576,9 @@ export async function previewCampaign(organizationId: string, campaignId: string
         previewRecipient: sample?.email ?? null,
         eligibleRecipients: eligible,
         excludedRecipients: total - eligible,
+        verificationMode,
+        unverifiedRecipients,
+        reasonBreakdown,
         lists: listIds,
     };
 }
@@ -1576,6 +1622,12 @@ export async function queueCampaign(organizationId: string, campaignId: string, 
         });
         if (!currentCampaign) throw appError(status.CONFLICT, "Campaign was already queued or changed.");
         const listIds = currentCampaign.selectedLists.map(({ listId }) => listId);
+        const settings = await transaction.mailHubSettings.findUnique({
+            where: { organizationId },
+            select: { verificationMode: true },
+        });
+        const verificationMode = settings?.verificationMode ?? "WARN";
+        const snapshotQueuedAt = new Date();
         await createCampaignSnapshot({
             countTargetContacts: () => transaction.contact.count({
                 where: {
@@ -1597,8 +1649,10 @@ export async function queueCampaign(organizationId: string, campaignId: string, 
                     select: {
                         id: true,
                         email: true,
+                        source: true,
                         status: true,
                         marketingConsentAt: true,
+                        emailVerifiedAt: true,
                         suppressions: {
                             where: { organizationId },
                             select: { id: true },
@@ -1617,7 +1671,7 @@ export async function queueCampaign(organizationId: string, campaignId: string, 
                         campaignId,
                         contactId: id,
                         status: "QUEUED",
-                        queuedAt: new Date(),
+                        queuedAt: snapshotQueuedAt,
                     })),
                     skipDuplicates: true,
                 });
@@ -1649,7 +1703,7 @@ export async function queueCampaign(organizationId: string, campaignId: string, 
                     data: { skippedCount: count },
                 });
             },
-        } satisfies CampaignSnapshotTransaction);
+        } satisfies CampaignSnapshotTransaction, verificationMode);
         const updated = await transaction.campaign.updateMany({
             where: { id: campaignId, organizationId, status: "DRAFT" },
             data: { status: nextStatus, scheduledAt: schedule ?? null },
@@ -1776,6 +1830,200 @@ export async function resumeCampaign(organizationId: string, campaignId: string)
             select: { id: true, name: true, status: true, scheduledAt: true },
         });
     }), "Campaign could not be resumed.");
+}
+
+export function createContactEmailVerificationToken(): { token: string; tokenHash: string } {
+    const token = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
+    return { token, tokenHash };
+}
+
+export function isContactEmailVerificationChallengeActive(
+    challenge: { expiresAt: Date; usedAt: Date | null; revokedAt: Date | null },
+    now = Date.now(),
+): boolean {
+    return challenge.usedAt === null &&
+        challenge.revokedAt === null &&
+        challenge.expiresAt.getTime() > now;
+}
+
+function contactEmailVerificationPageUrl(token: string): string {
+    const origin = validateCampaignPublicOrigin(
+        envVars.MAILHUB_PUBLIC_URL,
+        "Contact email verification page URL",
+        envVars,
+    );
+    const url = new URL("/contact-verification", origin);
+    url.searchParams.set("token", token);
+    return url.toString();
+}
+
+export async function requestContactEmailVerification(
+    organizationId: string,
+    contactId: string,
+): Promise<{ sent: boolean; alreadyVerified: boolean }> {
+    await requireOrganization(organizationId);
+    const settings = await databaseOperation(() => prisma.mailHubSettings.findUnique({
+        where: { organizationId },
+        select: { defaultMailboxId: true },
+    }));
+    const defaultMailboxId = settings?.defaultMailboxId;
+    if (!defaultMailboxId) {
+        throw appError(status.CONFLICT, "Set an organization default mailbox before sending verification emails.");
+    }
+    const mailbox = await databaseOperation(() => prisma.mailbox.findFirst({
+        where: { id: defaultMailboxId, organizationId },
+        select: { id: true },
+    }));
+    if (!mailbox) {
+        throw appError(status.CONFLICT, "The organization default mailbox is unavailable.");
+    }
+    const { token, tokenHash } = createContactEmailVerificationToken();
+    const verificationUrl = contactEmailVerificationPageUrl(token);
+    const now = new Date();
+    const challenge = await databaseOperation(() => prisma.$transaction(async (transaction) => {
+        const contacts = await transaction.$queryRaw<Array<{
+            id: string;
+            email: string;
+            status: string;
+            emailVerifiedAt: Date | null;
+        }>>`
+            SELECT "id", "email", "status", "emailVerifiedAt"
+            FROM "contact"
+            WHERE "id" = ${contactId} AND "organizationId" = ${organizationId}
+            FOR UPDATE
+        `;
+        const contact = contacts[0];
+        if (!contact) throw appError(status.NOT_FOUND, "Contact not found.");
+        if (contact.emailVerifiedAt) return { alreadyVerified: true as const, email: contact.email };
+        if (contact.status !== "ACTIVE") {
+            throw appError(status.CONFLICT, "Only active contacts can receive verification emails.");
+        }
+        if (!isValidCampaignEmail(contact.email)) {
+            throw appError(status.BAD_REQUEST, "The contact email address is invalid.");
+        }
+        const suppression = await transaction.suppression.findUnique({
+            where: {
+                organizationId_email: {
+                    organizationId,
+                    email: contact.email,
+                },
+            },
+            select: { id: true },
+        });
+        if (suppression) {
+            throw appError(status.CONFLICT, "Suppressed contacts cannot receive verification emails.");
+        }
+        const recentRequests = await transaction.contactEmailVerification.count({
+            where: {
+                contactId,
+                createdAt: { gte: new Date(now.getTime() - CONTACT_EMAIL_VERIFICATION_REQUEST_WINDOW_MS) },
+            },
+        });
+        if (recentRequests >= CONTACT_EMAIL_VERIFICATION_REQUEST_LIMIT) {
+            throw appError(status.TOO_MANY_REQUESTS, "Verification email limit reached. Try again later.");
+        }
+        await transaction.contactEmailVerification.updateMany({
+            where: { contactId, usedAt: null, revokedAt: null },
+            data: { revokedAt: now },
+        });
+        await transaction.contactEmailVerification.create({
+            data: {
+                contactId,
+                tokenHash,
+                expiresAt: new Date(now.getTime() + CONTACT_EMAIL_VERIFICATION_LIFETIME_MS),
+            },
+        });
+        return { alreadyVerified: false as const, email: contact.email };
+    }));
+    if (challenge.alreadyVerified) return { sent: false, alreadyVerified: true };
+
+    await MailboxEmailService.send(organizationId, mailbox.id, {
+        mode: "new",
+        to: [challenge.email],
+        cc: [],
+        bcc: [],
+        subject: "Verify your email address",
+        text: `Confirm your email address by opening this link: ${verificationUrl}\n\nThe link expires in 24 hours. If you did not request this, you can ignore this email.`,
+        html: `<p>Confirm your email address using the link below.</p><p><a href="${verificationUrl}">Verify email address</a></p><p>This link expires in 24 hours. If you did not request this, you can ignore this email.</p>`,
+        attachments: [],
+    }, { saveToSent: false });
+    return { sent: true, alreadyVerified: false };
+}
+
+export async function getPublicContactEmailVerificationPreview(
+    token: string,
+): Promise<{ contactId: string; maskedEmail: string; alreadyVerified: boolean }> {
+    const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
+    const record = await databaseOperation(() => prisma.contactEmailVerification.findUnique({
+        where: { tokenHash },
+        select: {
+            contactId: true,
+            expiresAt: true,
+            usedAt: true,
+            revokedAt: true,
+            contact: { select: { email: true, emailVerifiedAt: true } },
+        },
+    }));
+    if (!record) throw appError(status.NOT_FOUND, "Verification link is invalid or expired.");
+    const alreadyVerified = record.contact.emailVerifiedAt !== null;
+    if (!alreadyVerified && !isContactEmailVerificationChallengeActive(record)) {
+        throw appError(status.NOT_FOUND, "Verification link is invalid or expired.");
+    }
+    return {
+        contactId: record.contactId,
+        maskedEmail: maskUnsubscribeEmail(record.contact.email),
+        alreadyVerified,
+    };
+}
+
+export async function confirmContactEmailVerification(
+    contactId: string,
+    token: string,
+): Promise<{ verified: true; alreadyVerified: boolean }> {
+    const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
+    return databaseOperation(() => prisma.$transaction(async (transaction) => {
+        const reference = await transaction.contactEmailVerification.findUnique({
+            where: { tokenHash },
+            select: { id: true, contactId: true },
+        });
+        if (!reference || reference.contactId !== contactId) {
+            throw appError(status.NOT_FOUND, "Verification link is invalid or expired.");
+        }
+        const contacts = await transaction.$queryRaw<Array<{ emailVerifiedAt: Date | null }>>`
+            SELECT "emailVerifiedAt"
+            FROM "contact"
+            WHERE "id" = ${contactId}
+            FOR UPDATE
+        `;
+        const contact = contacts[0];
+        if (!contact) throw appError(status.NOT_FOUND, "Verification link is invalid or expired.");
+        const challenge = await transaction.contactEmailVerification.findUnique({
+            where: { id: reference.id },
+            select: { expiresAt: true, usedAt: true, revokedAt: true },
+        });
+        if (!challenge) throw appError(status.NOT_FOUND, "Verification link is invalid or expired.");
+        if (challenge.usedAt && contact.emailVerifiedAt) {
+            return { verified: true as const, alreadyVerified: true };
+        }
+        if (!isContactEmailVerificationChallengeActive(challenge)) {
+            throw appError(status.NOT_FOUND, "Verification link is invalid or expired.");
+        }
+        const now = new Date();
+        await transaction.contactEmailVerification.update({
+            where: { id: reference.id },
+            data: { usedAt: now },
+        });
+        if (contact.emailVerifiedAt) {
+            return { verified: true as const, alreadyVerified: true };
+        }
+        await transaction.contact.update({
+            where: { id: contactId },
+            data: { emailVerifiedAt: now },
+            select: { id: true },
+        });
+        return { verified: true as const, alreadyVerified: false };
+    }));
 }
 
 export function maskUnsubscribeEmail(email: string): string {

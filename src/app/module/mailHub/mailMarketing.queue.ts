@@ -28,7 +28,10 @@ import {
 import { processCampaignOutbox } from "./campaignWorkerProcessing";
 import { createWorkspaceNotification } from "./notification.service";
 import { resolveCampaignSendLimits } from "./mailHubSendLimits";
-import { isValidCampaignEmail } from "./campaignSnapshot";
+import {
+    evaluateRecipientEligibility,
+    isValidCampaignEmail,
+} from "./campaignSnapshot";
 import {
     createCampaignEmailProvider,
     type CampaignEmailProvider,
@@ -628,14 +631,16 @@ async function sendRecipient(
             const deliveryContacts = await transaction.$queryRaw<Array<{
                 id: string;
                 email: string;
+                source: string | null;
                 name: string | null;
                 firstName: string | null;
                 lastName: string | null;
                 company: string | null;
                 status: string;
                 marketingConsentAt: Date | null;
+                emailVerifiedAt: Date | null;
             }>>`
-                SELECT "id", "email", "name", "firstName", "lastName", "company", "status", "marketingConsentAt"
+                SELECT "id", "email", "source", "name", "firstName", "lastName", "company", "status", "marketingConsentAt", "emailVerifiedAt"
                 FROM "contact"
                 WHERE "id" = ${contact.id} AND "organizationId" = ${campaign.organizationId}
                 FOR UPDATE
@@ -689,6 +694,33 @@ async function sendRecipient(
                     data: { status: "UNSUBSCRIBED", lastErrorCode: "SUPPRESSED" },
                 });
                 return { state: "skipped" as const };
+            }
+            const verificationSettings = await transaction.mailHubSettings.findUnique({
+                where: { organizationId: campaign.organizationId },
+                select: { verificationMode: true },
+            });
+            const eligibility = evaluateRecipientEligibility({
+                id: deliveryContact.id,
+                email: deliveryContact.email,
+                source: deliveryContact.source,
+                status: deliveryContact.status,
+                marketingConsentAt: deliveryContact.marketingConsentAt,
+                emailVerifiedAt: deliveryContact.emailVerifiedAt,
+                suppressed: false,
+            }, verificationSettings?.verificationMode ?? "WARN");
+            if (!eligibility.eligible && eligibility.reason === "EMAIL_NOT_VERIFIED") {
+                await transaction.campaignRecipient.updateMany({
+                    where: {
+                        id: recipientId,
+                        campaign: { organizationId: job.data.organizationId },
+                        status: { in: [...ACTIVE_RECIPIENT_STATUSES] },
+                    },
+                    data: {
+                        status: "FAILED",
+                        lastErrorCode: "CONTACT_EMAIL_UNVERIFIED",
+                    },
+                });
+                return { state: "failed" as const };
             }
             const claimed = await transaction.campaignRecipient.updateMany({
                 where: {

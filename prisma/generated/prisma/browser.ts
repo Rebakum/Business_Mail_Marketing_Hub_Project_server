@@ -68,6 +68,16 @@ export type CampaignRecipient = Prisma.CampaignRecipientModel
  */
 export type Contact = Prisma.ContactModel
 /**
+ * Model ContactEmailVerification
+ * 
+ */
+export type ContactEmailVerification = Prisma.ContactEmailVerificationModel
+/**
+ * Model ContactEmailVerificationPolicy
+ * 
+ */
+export type ContactEmailVerificationPolicy = Prisma.ContactEmailVerificationPolicyModel
+/**
  * Model ContactList
  * 
  */

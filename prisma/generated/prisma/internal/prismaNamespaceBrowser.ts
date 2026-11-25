@@ -61,6 +61,8 @@ export const ModelName = {
   CampaignOutbox: 'CampaignOutbox',
   CampaignRecipient: 'CampaignRecipient',
   Contact: 'Contact',
+  ContactEmailVerification: 'ContactEmailVerification',
+  ContactEmailVerificationPolicy: 'ContactEmailVerificationPolicy',
   ContactList: 'ContactList',
   ContactListMember: 'ContactListMember',
   CampaignListSelection: 'CampaignListSelection',
@@ -260,10 +262,32 @@ export const ContactScalarFieldEnum = {
   status: 'status',
   marketingConsentAt: 'marketingConsentAt',
   consentSource: 'consentSource',
+  emailVerifiedAt: 'emailVerifiedAt',
   createdAt: 'createdAt'
 } as const
 
 export type ContactScalarFieldEnum = (typeof ContactScalarFieldEnum)[keyof typeof ContactScalarFieldEnum]
+
+
+export const ContactEmailVerificationScalarFieldEnum = {
+  id: 'id',
+  contactId: 'contactId',
+  tokenHash: 'tokenHash',
+  createdAt: 'createdAt',
+  expiresAt: 'expiresAt',
+  usedAt: 'usedAt',
+  revokedAt: 'revokedAt'
+} as const
+
+export type ContactEmailVerificationScalarFieldEnum = (typeof ContactEmailVerificationScalarFieldEnum)[keyof typeof ContactEmailVerificationScalarFieldEnum]
+
+
+export const ContactEmailVerificationPolicyScalarFieldEnum = {
+  id: 'id',
+  requiredFrom: 'requiredFrom'
+} as const
+
+export type ContactEmailVerificationPolicyScalarFieldEnum = (typeof ContactEmailVerificationPolicyScalarFieldEnum)[keyof typeof ContactEmailVerificationPolicyScalarFieldEnum]
 
 
 export const ContactListScalarFieldEnum = {
@@ -332,6 +356,7 @@ export const MailHubSettingsScalarFieldEnum = {
   dailySendLimit: 'dailySendLimit',
   ratePerMinute: 'ratePerMinute',
   defaultMailboxId: 'defaultMailboxId',
+  verificationMode: 'verificationMode',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

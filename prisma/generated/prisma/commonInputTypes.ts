@@ -423,6 +423,23 @@ export type EnumInvitationStatusWithAggregatesFilter<$PrismaModel = never> = {
   _max?: Prisma.NestedEnumInvitationStatusFilter<$PrismaModel>
 }
 
+export type EnumVerificationModeFilter<$PrismaModel = never> = {
+  equals?: $Enums.VerificationMode | Prisma.EnumVerificationModeFieldRefInput<$PrismaModel>
+  in?: $Enums.VerificationMode[] | Prisma.ListEnumVerificationModeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.VerificationMode[] | Prisma.ListEnumVerificationModeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumVerificationModeFilter<$PrismaModel> | $Enums.VerificationMode
+}
+
+export type EnumVerificationModeWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.VerificationMode | Prisma.EnumVerificationModeFieldRefInput<$PrismaModel>
+  in?: $Enums.VerificationMode[] | Prisma.ListEnumVerificationModeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.VerificationMode[] | Prisma.ListEnumVerificationModeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumVerificationModeWithAggregatesFilter<$PrismaModel> | $Enums.VerificationMode
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumVerificationModeFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumVerificationModeFilter<$PrismaModel>
+}
+
 export type BytesNullableFilter<$PrismaModel = never> = {
   equals?: runtime.Bytes | Prisma.BytesFieldRefInput<$PrismaModel> | null
   in?: runtime.Bytes[] | Prisma.ListBytesFieldRefInput<$PrismaModel> | null
@@ -935,6 +952,23 @@ export type NestedEnumInvitationStatusWithAggregatesFilter<$PrismaModel = never>
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumInvitationStatusFilter<$PrismaModel>
   _max?: Prisma.NestedEnumInvitationStatusFilter<$PrismaModel>
+}
+
+export type NestedEnumVerificationModeFilter<$PrismaModel = never> = {
+  equals?: $Enums.VerificationMode | Prisma.EnumVerificationModeFieldRefInput<$PrismaModel>
+  in?: $Enums.VerificationMode[] | Prisma.ListEnumVerificationModeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.VerificationMode[] | Prisma.ListEnumVerificationModeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumVerificationModeFilter<$PrismaModel> | $Enums.VerificationMode
+}
+
+export type NestedEnumVerificationModeWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.VerificationMode | Prisma.EnumVerificationModeFieldRefInput<$PrismaModel>
+  in?: $Enums.VerificationMode[] | Prisma.ListEnumVerificationModeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.VerificationMode[] | Prisma.ListEnumVerificationModeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumVerificationModeWithAggregatesFilter<$PrismaModel> | $Enums.VerificationMode
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumVerificationModeFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumVerificationModeFilter<$PrismaModel>
 }
 
 export type NestedBytesNullableFilter<$PrismaModel = never> = {

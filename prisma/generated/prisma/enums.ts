@@ -115,6 +115,15 @@ export const ContactStatus = {
 export type ContactStatus = (typeof ContactStatus)[keyof typeof ContactStatus]
 
 
+export const VerificationMode = {
+  OFF: 'OFF',
+  WARN: 'WARN',
+  ENFORCE: 'ENFORCE'
+} as const
+
+export type VerificationMode = (typeof VerificationMode)[keyof typeof VerificationMode]
+
+
 export const SuppressionReason = {
   UNSUBSCRIBE: 'UNSUBSCRIBE',
   BOUNCE: 'BOUNCE',

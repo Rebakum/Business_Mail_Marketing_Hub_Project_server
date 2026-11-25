@@ -18,6 +18,7 @@ const validInput = {
     dailySendLimit: 500,
     ratePerMinute: 60,
     defaultMailboxId: mailboxId,
+    verificationMode: "WARN" as const,
 };
 
 function createSettingsFixture() {
@@ -31,6 +32,7 @@ function createSettingsFixture() {
         dailySendLimit: number | null;
         ratePerMinute: number | null;
         defaultMailboxId: string | null;
+        verificationMode: "OFF" | "WARN" | "ENFORCE";
         createdAt: Date;
         updatedAt: Date;
     }>();
@@ -50,6 +52,7 @@ function createSettingsFixture() {
             const record = {
                 organizationId: id,
                 ...input,
+                verificationMode: input.verificationMode ?? existing?.verificationMode ?? "WARN",
                 createdAt: existing?.createdAt ?? now,
                 updatedAt: now,
             };
@@ -74,18 +77,25 @@ test("Mail Hub settings validate nullable limits and supported bounds", () => {
         assert.equal(mailHubSettingsInputSchema.safeParse({ ...validInput, ratePerMinute }).success, false);
     }
     assert.equal(mailHubSettingsInputSchema.safeParse({ ...validInput, extra: true }).success, false);
+    assert.equal(mailHubSettingsInputSchema.safeParse({ ...validInput, verificationMode: "INVALID" }).success, false);
 });
 
 test("Mail Hub settings are organization-scoped and reject another organization's mailbox", async () => {
     const { service, records } = createSettingsFixture();
     const absentSettings = await service.get(organizationId);
     assert.deepEqual(
-        [absentSettings.dailySendLimit, absentSettings.ratePerMinute, absentSettings.defaultMailboxId],
-        [null, null, null],
+        [absentSettings.dailySendLimit, absentSettings.ratePerMinute, absentSettings.defaultMailboxId, absentSettings.verificationMode],
+        [null, null, null, "WARN"],
     );
 
     const saved = await service.put(organizationId, mailHubSettingsInputSchema.parse(validInput));
     assert.equal(saved.organizationId, organizationId);
+    assert.equal(saved.verificationMode, "WARN");
+    const enforced = await service.put(organizationId, {
+        ...validInput,
+        verificationMode: "ENFORCE",
+    });
+    assert.equal(enforced.verificationMode, "ENFORCE");
     assert.equal((await service.get(otherOrganizationId)).dailySendLimit, null);
     await assert.rejects(
         () => service.put(otherOrganizationId, mailHubSettingsInputSchema.parse({

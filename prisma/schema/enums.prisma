@@ -74,6 +74,12 @@ enum ContactStatus {
     ARCHIVED
 }
 
+enum VerificationMode {
+    OFF
+    WARN
+    ENFORCE
+}
+
 enum SuppressionReason {
     UNSUBSCRIBE
     BOUNCE
