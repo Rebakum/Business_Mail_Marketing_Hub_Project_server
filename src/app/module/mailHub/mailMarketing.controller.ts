@@ -204,6 +204,16 @@ export const MailMarketingController = {
         respond(res, result, "Contact updated successfully.");
     }),
 
+    requestContactEmailVerification: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const contactId = getPathId(req.params.contactId, "Contact ID");
+        const result = await MarketingService.requestContactEmailVerification(organizationId, contactId);
+        audit(req, organizationId, "contact.email_verification.requested", "contact", contactId);
+        respond(res, result, result.alreadyVerified
+            ? "Contact email is already verified."
+            : "Verification email sent.", result.alreadyVerified ? status.OK : status.ACCEPTED);
+    }),
+
     archiveContact: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const contactId = getPathId(req.params.contactId, "Contact ID");
@@ -505,6 +515,25 @@ export const MailMarketingController = {
             res,
             await MarketingService.getPublicUnsubscribePreview(input.token),
             "Unsubscribe preferences retrieved.",
+        );
+    }),
+
+    getContactEmailVerificationPreview: catchAsync(async (req: Request, res: Response) => {
+        const input = publicUnsubscribeSchema.parse({ token: req.query.token });
+        respond(
+            res,
+            await MarketingService.getPublicContactEmailVerificationPreview(input.token),
+            "Email verification details retrieved.",
+        );
+    }),
+
+    confirmContactEmailVerification: catchAsync(async (req: Request, res: Response) => {
+        const contactId = getPathId(req.params.contactId, "Contact ID");
+        const input = publicUnsubscribeSchema.parse({ token: req.body?.token });
+        respond(
+            res,
+            await MarketingService.confirmContactEmailVerification(contactId, input.token),
+            "Email address verified.",
         );
     }),
 };

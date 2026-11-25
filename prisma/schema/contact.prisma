@@ -11,12 +11,14 @@ model Contact {
     status         ContactStatus @default(ACTIVE)
     marketingConsentAt DateTime?
     consentSource  String?
+    emailVerifiedAt DateTime?
     createdAt      DateTime @default(now())
 
     campaignLinks  CampaignRecipient[]
     listMemberships ContactListMember[]
     suppressions   Suppression[]
     unsubscribeTokens UnsubscribeToken[]
+    emailVerifications ContactEmailVerification[]
 
     @@unique([organizationId, email])
     @@index([organizationId, status])

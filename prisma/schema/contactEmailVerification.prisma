@@ -1,0 +1,21 @@
+model ContactEmailVerification {
+    id        String    @id @default(uuid())
+    contactId String
+    tokenHash String    @unique
+    createdAt DateTime  @default(now())
+    expiresAt DateTime
+    usedAt    DateTime?
+    revokedAt DateTime?
+
+    contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+    @@index([contactId, createdAt])
+    @@map("contact_email_verification")
+}
+
+model ContactEmailVerificationPolicy {
+    id          String   @id
+    requiredFrom DateTime
+
+    @@map("contact_email_verification_policy")
+}

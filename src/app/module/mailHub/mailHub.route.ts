@@ -30,6 +30,33 @@ const unsubscribePreviewRateLimit = createAuthRateLimiter({
     windowMs: 60_000,
     message: "Too many unsubscribe preview requests. Please try again later.",
 });
+const contactVerificationPreviewRateLimit = createAuthRateLimiter({
+    max: 60,
+    windowMs: 60_000,
+    message: "Too many email verification preview requests. Please try again later.",
+});
+const contactVerificationRequestRateLimit = createAuthRateLimiter({
+    max: 20,
+    windowMs: 60 * 60_000,
+    message: "Too many email verification requests. Please try again later.",
+    keySelectors: [
+        (req) => req.ip || req.socket.remoteAddress || "unknown",
+        (req) => typeof req.params.contactId === "string"
+            ? `contact-email-verification:${req.params.contactId}`
+            : null,
+    ],
+});
+const contactVerificationConfirmationRateLimit = createAuthRateLimiter({
+    max: 10,
+    windowMs: 60 * 60_000,
+    message: "Too many email confirmation attempts. Please try again later.",
+    keySelectors: [
+        (req) => req.ip || req.socket.remoteAddress || "unknown",
+        (req) => typeof req.params.contactId === "string"
+            ? `contact-email-verification:${req.params.contactId}`
+            : null,
+    ],
+});
 
 router.use((req, _res, next) => {
     req.mailHubBaseUrl = req.baseUrl;
@@ -38,6 +65,16 @@ router.use((req, _res, next) => {
 
 router.post("/unsubscribe", unsubscribeRateLimit, MailMarketingController.unsubscribe);
 router.get("/unsubscribe", unsubscribePreviewRateLimit, MailMarketingController.getUnsubscribePreview);
+router.get(
+    "/contact-email-verification",
+    contactVerificationPreviewRateLimit,
+    MailMarketingController.getContactEmailVerificationPreview,
+);
+router.post(
+    "/contact-email-verification/:contactId/confirm",
+    contactVerificationConfirmationRateLimit,
+    MailMarketingController.confirmContactEmailVerification,
+);
 router.use(authenticate, requireMailHubAccess, mailHubRateLimit);
 router.get("/admin/campaign-queue", requireSuperAdmin, MailHubOperationsController.getCampaignQueue);
 router.post("/admin/campaign-queue/pause", requireSuperAdmin, MailHubOperationsController.pauseCampaignQueue);
@@ -63,6 +100,11 @@ router.delete("/organizations/:organizationId/suppressions/:suppressionId", Mail
 router.post("/organizations/:organizationId/contacts", MailMarketingController.createContact);
 router.post("/organizations/:organizationId/contacts/import", MailMarketingController.importContacts);
 router.patch("/organizations/:organizationId/contacts/:contactId", MailMarketingController.updateContact);
+router.post(
+    "/organizations/:organizationId/contacts/:contactId/email-verification",
+    contactVerificationRequestRateLimit,
+    MailMarketingController.requestContactEmailVerification,
+);
 router.delete("/organizations/:organizationId/contacts/:contactId", MailMarketingController.archiveContact);
 
 router.get("/organizations/:organizationId/lists", MailMarketingController.listContactLists);
