@@ -37,6 +37,10 @@ import {
     type CampaignEmailProvider,
 } from "./campaignEmailProvider";
 import {
+    campaignTrackingService,
+    prepareCampaignEmailTrackingSafely,
+} from "./campaignTracking.service";
+import {
     CAMPAIGN_QUEUE_NAME,
     campaignQueueRedisHost,
     createCampaignQueueConnection,
@@ -849,13 +853,27 @@ async function sendRecipient(
                 deliveryVariables,
                 unsubscribeUrl,
             );
+            const trackedEmail = await prepareCampaignEmailTrackingSafely(
+                campaignTrackingService,
+                {
+                    organizationId: campaign.organizationId,
+                    campaignId: campaign.id,
+                    recipientId,
+                    html: rendered.html,
+                    unsubscribeUrls: [unsubscribeUrl, oneClickUnsubscribeUrl],
+                    trackingOrigin: publicOrigin(
+                        "MAILHUB_PUBLIC_API_URL",
+                        "Campaign tracking URL",
+                    ),
+                },
+            );
             const result = await emailProvider.send(campaign.organizationId, campaign.mailboxId!, {
                 mode: "new",
                 to: [deliveryContact.email],
                 cc: [],
                 bcc: [],
                 subject: rendered.subject,
-                html: rendered.html,
+                html: trackedEmail.html,
                 text: rendered.text,
                 attachments: [],
                 marketingUnsubscribeUrl: oneClickUnsubscribeUrl,

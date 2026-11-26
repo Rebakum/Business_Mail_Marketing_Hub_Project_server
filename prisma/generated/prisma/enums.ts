@@ -9,6 +9,14 @@
 * 🟢 You can import this file directly.
 */
 
+export const CampaignTrackingEventType = {
+  OPEN: 'OPEN',
+  CLICK: 'CLICK'
+} as const
+
+export type CampaignTrackingEventType = (typeof CampaignTrackingEventType)[keyof typeof CampaignTrackingEventType]
+
+
 export const AccountType = {
   STAFF: 'STAFF',
   CUSTOMER: 'CUSTOMER'

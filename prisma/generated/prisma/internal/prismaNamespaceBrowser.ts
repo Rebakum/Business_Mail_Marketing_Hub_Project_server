@@ -60,6 +60,8 @@ export const ModelName = {
   CampaignDeliveryAttempt: 'CampaignDeliveryAttempt',
   CampaignOutbox: 'CampaignOutbox',
   CampaignRecipient: 'CampaignRecipient',
+  CampaignTrackedLink: 'CampaignTrackedLink',
+  CampaignTrackingEvent: 'CampaignTrackingEvent',
   Contact: 'Contact',
   ContactEmailVerification: 'ContactEmailVerification',
   ContactEmailVerificationPolicy: 'ContactEmailVerificationPolicy',
@@ -238,6 +240,7 @@ export const CampaignRecipientScalarFieldEnum = {
   status: 'status',
   sentAt: 'sentAt',
   openedAt: 'openedAt',
+  trackingTokenHash: 'trackingTokenHash',
   repliedAt: 'repliedAt',
   queuedAt: 'queuedAt',
   startedAt: 'startedAt',
@@ -247,6 +250,34 @@ export const CampaignRecipientScalarFieldEnum = {
 } as const
 
 export type CampaignRecipientScalarFieldEnum = (typeof CampaignRecipientScalarFieldEnum)[keyof typeof CampaignRecipientScalarFieldEnum]
+
+
+export const CampaignTrackedLinkScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  campaignId: 'campaignId',
+  linkRef: 'linkRef',
+  originalUrl: 'originalUrl',
+  urlHash: 'urlHash',
+  createdAt: 'createdAt'
+} as const
+
+export type CampaignTrackedLinkScalarFieldEnum = (typeof CampaignTrackedLinkScalarFieldEnum)[keyof typeof CampaignTrackedLinkScalarFieldEnum]
+
+
+export const CampaignTrackingEventScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  campaignId: 'campaignId',
+  recipientId: 'recipientId',
+  type: 'type',
+  linkRef: 'linkRef',
+  occurredAt: 'occurredAt',
+  isSuspectedBot: 'isSuspectedBot',
+  userAgent: 'userAgent'
+} as const
+
+export type CampaignTrackingEventScalarFieldEnum = (typeof CampaignTrackingEventScalarFieldEnum)[keyof typeof CampaignTrackingEventScalarFieldEnum]
 
 
 export const ContactScalarFieldEnum = {

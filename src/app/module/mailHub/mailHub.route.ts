@@ -4,10 +4,12 @@ import { requireMailHubAccess, requireMailHubOrganization } from "@/app/middlewa
 import { requireSuperAdmin } from "@/app/middleware/requirePlatformRole";
 import { createAuthRateLimiter } from "@/app/middleware/authRateLimiter";
 import { campaignTestRateLimit } from "@/app/middleware/campaignTestRateLimiter";
+import { campaignTrackingRateLimit } from "@/app/middleware/campaignTrackingRateLimiter";
 import { MailboxController } from "./mailbox.controller";
 import { MailMarketingController } from "./mailMarketing.controller";
 import { MailHubOperationsController } from "./mailHubOperations.controller";
 import { NotificationController } from "./notification.controller";
+import { CampaignTrackingController } from "./campaignTracking.controller";
 
 const router = Router();
 const mailHubRateLimit = createAuthRateLimiter({
@@ -65,6 +67,8 @@ router.use((req, _res, next) => {
 
 router.post("/unsubscribe", unsubscribeRateLimit, MailMarketingController.unsubscribe);
 router.get("/unsubscribe", unsubscribePreviewRateLimit, MailMarketingController.getUnsubscribePreview);
+router.get("/t/o/:token", campaignTrackingRateLimit, CampaignTrackingController.open);
+router.get("/t/c/:token/:linkRef", campaignTrackingRateLimit, CampaignTrackingController.click);
 router.get(
     "/contact-email-verification",
     contactVerificationPreviewRateLimit,

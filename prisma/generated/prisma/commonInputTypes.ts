@@ -372,6 +372,23 @@ export type EnumRecipientStatusWithAggregatesFilter<$PrismaModel = never> = {
   _max?: Prisma.NestedEnumRecipientStatusFilter<$PrismaModel>
 }
 
+export type EnumCampaignTrackingEventTypeFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignTrackingEventType | Prisma.EnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignTrackingEventType[] | Prisma.ListEnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignTrackingEventType[] | Prisma.ListEnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignTrackingEventTypeFilter<$PrismaModel> | $Enums.CampaignTrackingEventType
+}
+
+export type EnumCampaignTrackingEventTypeWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignTrackingEventType | Prisma.EnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignTrackingEventType[] | Prisma.ListEnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignTrackingEventType[] | Prisma.ListEnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignTrackingEventTypeWithAggregatesFilter<$PrismaModel> | $Enums.CampaignTrackingEventType
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumCampaignTrackingEventTypeFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumCampaignTrackingEventTypeFilter<$PrismaModel>
+}
+
 export type EnumContactStatusFilter<$PrismaModel = never> = {
   equals?: $Enums.ContactStatus | Prisma.EnumContactStatusFieldRefInput<$PrismaModel>
   in?: $Enums.ContactStatus[] | Prisma.ListEnumContactStatusFieldRefInput<$PrismaModel>
@@ -901,6 +918,23 @@ export type NestedEnumRecipientStatusWithAggregatesFilter<$PrismaModel = never> 
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumRecipientStatusFilter<$PrismaModel>
   _max?: Prisma.NestedEnumRecipientStatusFilter<$PrismaModel>
+}
+
+export type NestedEnumCampaignTrackingEventTypeFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignTrackingEventType | Prisma.EnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignTrackingEventType[] | Prisma.ListEnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignTrackingEventType[] | Prisma.ListEnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignTrackingEventTypeFilter<$PrismaModel> | $Enums.CampaignTrackingEventType
+}
+
+export type NestedEnumCampaignTrackingEventTypeWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignTrackingEventType | Prisma.EnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignTrackingEventType[] | Prisma.ListEnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignTrackingEventType[] | Prisma.ListEnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignTrackingEventTypeWithAggregatesFilter<$PrismaModel> | $Enums.CampaignTrackingEventType
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumCampaignTrackingEventTypeFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumCampaignTrackingEventTypeFilter<$PrismaModel>
 }
 
 export type NestedEnumContactStatusFilter<$PrismaModel = never> = {

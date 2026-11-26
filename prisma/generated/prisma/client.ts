@@ -87,6 +87,16 @@ export type CampaignOutbox = Prisma.CampaignOutboxModel
  */
 export type CampaignRecipient = Prisma.CampaignRecipientModel
 /**
+ * Model CampaignTrackedLink
+ * 
+ */
+export type CampaignTrackedLink = Prisma.CampaignTrackedLinkModel
+/**
+ * Model CampaignTrackingEvent
+ * 
+ */
+export type CampaignTrackingEvent = Prisma.CampaignTrackingEventModel
+/**
  * Model Contact
  * 
  */

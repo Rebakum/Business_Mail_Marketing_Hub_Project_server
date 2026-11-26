@@ -259,6 +259,27 @@ function countStatus(
     );
 }
 
+export interface CampaignTrackingAnalyticsRow {
+    type: "OPEN" | "CLICK";
+    total: bigint;
+    uniqueRecipients: bigint;
+    suspectedBotEvents: bigint;
+}
+
+export function summarizeCampaignTrackingAnalytics(rows: CampaignTrackingAnalyticsRow[]) {
+    const analytics = {
+        opens: { total: 0, unique: 0, suspectedBot: 0 },
+        clicks: { total: 0, unique: 0, suspectedBot: 0 },
+    };
+    for (const row of rows) {
+        const target = row.type === "OPEN" ? analytics.opens : analytics.clicks;
+        target.total = Number(row.total);
+        target.unique = Number(row.uniqueRecipients);
+        target.suspectedBot = Number(row.suspectedBotEvents);
+    }
+    return analytics;
+}
+
 export async function getCampaignSummary(organizationId: string, campaignId: string) {
     try {
         const campaign = await prisma.campaign.findFirst({
@@ -277,7 +298,17 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
         });
         if (!campaign) throw appError(status.NOT_FOUND, "Campaign not found.");
 
-        const [recipientCount, grouped, settings, customerMembership, dailyLimitDelay, retryDelay, eligibleManualRetry] = await Promise.all([
+        const [
+            recipientCount,
+            grouped,
+            settings,
+            customerMembership,
+            dailyLimitDelay,
+            retryDelay,
+            eligibleManualRetry,
+            trackingRows,
+            unsubscribeCount,
+        ] = await Promise.all([
             prisma.campaignRecipient.count({ where: { campaignId, campaign: { organizationId } } }),
             prisma.campaignRecipient.groupBy({
                 by: ["status"],
@@ -330,6 +361,27 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
                         status: "ACTIVE",
                         marketingConsentAt: { not: null },
                         suppressions: { none: { organizationId } },
+                    },
+                },
+            }),
+            prisma.$queryRaw<CampaignTrackingAnalyticsRow[]>`
+                SELECT
+                    "type",
+                    COUNT(*)::bigint AS "total",
+                    COUNT(DISTINCT "recipientId")::bigint AS "uniqueRecipients",
+                    COUNT(*) FILTER (WHERE "isSuspectedBot")::bigint AS "suspectedBotEvents"
+                FROM "campaign_tracking_event"
+                WHERE "organizationId" = ${organizationId}
+                    AND "campaignId" = ${campaignId}
+                GROUP BY "type"
+            `,
+            prisma.unsubscribeToken.count({
+                where: {
+                    organizationId,
+                    usedAt: { not: null },
+                    campaignRecipient: {
+                        campaignId,
+                        campaign: { organizationId },
                     },
                 },
             }),
@@ -397,6 +449,10 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
                 eligibleManualRetry,
                 skipped: skipped + skippedRows,
                 canceled,
+            },
+            tracking: {
+                ...summarizeCampaignTrackingAnalytics(trackingRows),
+                unsubscribes: unsubscribeCount,
             },
         };
     } catch (error) {

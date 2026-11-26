@@ -18,6 +18,8 @@ model Organization {
     mailHubSettings MailHubSettings?
     auditLogs       AuditLog[]
     notifications   Notification[]
+    campaignTrackingLinks  CampaignTrackedLink[]
+    campaignTrackingEvents CampaignTrackingEvent[]
 
     @@map("organization")
 }

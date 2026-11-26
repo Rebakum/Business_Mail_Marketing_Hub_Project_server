@@ -5,6 +5,7 @@ model CampaignRecipient {
     status     RecipientStatus @default(PENDING)
     sentAt     DateTime?
     openedAt   DateTime?
+    trackingTokenHash String? @unique
     repliedAt  DateTime?
     queuedAt   DateTime?
     startedAt  DateTime?
@@ -17,6 +18,7 @@ model CampaignRecipient {
     unsubscribeToken UnsubscribeToken?
     outbox           CampaignOutbox?
     deliveryAttempts CampaignDeliveryAttempt[]
+    trackingEvents   CampaignTrackingEvent[]
 
     @@unique([campaignId, contactId])
     @@index([status, queuedAt])

@@ -406,6 +406,8 @@ export const ModelName = {
   CampaignDeliveryAttempt: 'CampaignDeliveryAttempt',
   CampaignOutbox: 'CampaignOutbox',
   CampaignRecipient: 'CampaignRecipient',
+  CampaignTrackedLink: 'CampaignTrackedLink',
+  CampaignTrackingEvent: 'CampaignTrackingEvent',
   Contact: 'Contact',
   ContactEmailVerification: 'ContactEmailVerification',
   ContactEmailVerificationPolicy: 'ContactEmailVerificationPolicy',
@@ -440,7 +442,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "auditLog" | "user" | "session" | "account" | "verification" | "campaign" | "campaignDeliveryAttempt" | "campaignOutbox" | "campaignRecipient" | "contact" | "contactEmailVerification" | "contactEmailVerificationPolicy" | "contactList" | "contactListMember" | "campaignListSelection" | "emailTemplate" | "invitation" | "mailHubSettings" | "mailbox" | "mailboxDraft" | "mailboxDraftAttachment" | "membership" | "notification" | "organization" | "plan" | "subscription" | "suppression" | "unsubscribeToken"
+    modelProps: "auditLog" | "user" | "session" | "account" | "verification" | "campaign" | "campaignDeliveryAttempt" | "campaignOutbox" | "campaignRecipient" | "campaignTrackedLink" | "campaignTrackingEvent" | "contact" | "contactEmailVerification" | "contactEmailVerificationPolicy" | "contactList" | "contactListMember" | "campaignListSelection" | "emailTemplate" | "invitation" | "mailHubSettings" | "mailbox" | "mailboxDraft" | "mailboxDraftAttachment" | "membership" | "notification" | "organization" | "plan" | "subscription" | "suppression" | "unsubscribeToken"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1107,6 +1109,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.CampaignRecipientCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.CampaignRecipientCountAggregateOutputType> | number
+        }
+      }
+    }
+    CampaignTrackedLink: {
+      payload: Prisma.$CampaignTrackedLinkPayload<ExtArgs>
+      fields: Prisma.CampaignTrackedLinkFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.CampaignTrackedLinkFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackedLinkPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.CampaignTrackedLinkFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackedLinkPayload>
+        }
+        findFirst: {
+          args: Prisma.CampaignTrackedLinkFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackedLinkPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.CampaignTrackedLinkFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackedLinkPayload>
+        }
+        findMany: {
+          args: Prisma.CampaignTrackedLinkFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackedLinkPayload>[]
+        }
+        create: {
+          args: Prisma.CampaignTrackedLinkCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackedLinkPayload>
+        }
+        createMany: {
+          args: Prisma.CampaignTrackedLinkCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.CampaignTrackedLinkCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackedLinkPayload>[]
+        }
+        delete: {
+          args: Prisma.CampaignTrackedLinkDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackedLinkPayload>
+        }
+        update: {
+          args: Prisma.CampaignTrackedLinkUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackedLinkPayload>
+        }
+        deleteMany: {
+          args: Prisma.CampaignTrackedLinkDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.CampaignTrackedLinkUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.CampaignTrackedLinkUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackedLinkPayload>[]
+        }
+        upsert: {
+          args: Prisma.CampaignTrackedLinkUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackedLinkPayload>
+        }
+        aggregate: {
+          args: Prisma.CampaignTrackedLinkAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateCampaignTrackedLink>
+        }
+        groupBy: {
+          args: Prisma.CampaignTrackedLinkGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CampaignTrackedLinkGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.CampaignTrackedLinkCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CampaignTrackedLinkCountAggregateOutputType> | number
+        }
+      }
+    }
+    CampaignTrackingEvent: {
+      payload: Prisma.$CampaignTrackingEventPayload<ExtArgs>
+      fields: Prisma.CampaignTrackingEventFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.CampaignTrackingEventFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackingEventPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.CampaignTrackingEventFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackingEventPayload>
+        }
+        findFirst: {
+          args: Prisma.CampaignTrackingEventFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackingEventPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.CampaignTrackingEventFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackingEventPayload>
+        }
+        findMany: {
+          args: Prisma.CampaignTrackingEventFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackingEventPayload>[]
+        }
+        create: {
+          args: Prisma.CampaignTrackingEventCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackingEventPayload>
+        }
+        createMany: {
+          args: Prisma.CampaignTrackingEventCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.CampaignTrackingEventCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackingEventPayload>[]
+        }
+        delete: {
+          args: Prisma.CampaignTrackingEventDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackingEventPayload>
+        }
+        update: {
+          args: Prisma.CampaignTrackingEventUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackingEventPayload>
+        }
+        deleteMany: {
+          args: Prisma.CampaignTrackingEventDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.CampaignTrackingEventUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.CampaignTrackingEventUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackingEventPayload>[]
+        }
+        upsert: {
+          args: Prisma.CampaignTrackingEventUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignTrackingEventPayload>
+        }
+        aggregate: {
+          args: Prisma.CampaignTrackingEventAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateCampaignTrackingEvent>
+        }
+        groupBy: {
+          args: Prisma.CampaignTrackingEventGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CampaignTrackingEventGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.CampaignTrackingEventCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CampaignTrackingEventCountAggregateOutputType> | number
         }
       }
     }
@@ -2696,6 +2846,7 @@ export const CampaignRecipientScalarFieldEnum = {
   status: 'status',
   sentAt: 'sentAt',
   openedAt: 'openedAt',
+  trackingTokenHash: 'trackingTokenHash',
   repliedAt: 'repliedAt',
   queuedAt: 'queuedAt',
   startedAt: 'startedAt',
@@ -2705,6 +2856,34 @@ export const CampaignRecipientScalarFieldEnum = {
 } as const
 
 export type CampaignRecipientScalarFieldEnum = (typeof CampaignRecipientScalarFieldEnum)[keyof typeof CampaignRecipientScalarFieldEnum]
+
+
+export const CampaignTrackedLinkScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  campaignId: 'campaignId',
+  linkRef: 'linkRef',
+  originalUrl: 'originalUrl',
+  urlHash: 'urlHash',
+  createdAt: 'createdAt'
+} as const
+
+export type CampaignTrackedLinkScalarFieldEnum = (typeof CampaignTrackedLinkScalarFieldEnum)[keyof typeof CampaignTrackedLinkScalarFieldEnum]
+
+
+export const CampaignTrackingEventScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  campaignId: 'campaignId',
+  recipientId: 'recipientId',
+  type: 'type',
+  linkRef: 'linkRef',
+  occurredAt: 'occurredAt',
+  isSuspectedBot: 'isSuspectedBot',
+  userAgent: 'userAgent'
+} as const
+
+export type CampaignTrackingEventScalarFieldEnum = (typeof CampaignTrackingEventScalarFieldEnum)[keyof typeof CampaignTrackingEventScalarFieldEnum]
 
 
 export const ContactScalarFieldEnum = {
@@ -3191,6 +3370,20 @@ export type ListEnumRecipientStatusFieldRefInput<$PrismaModel> = FieldRefInputTy
 
 
 /**
+ * Reference to a field of type 'CampaignTrackingEventType'
+ */
+export type EnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignTrackingEventType'>
+    
+
+
+/**
+ * Reference to a field of type 'CampaignTrackingEventType[]'
+ */
+export type ListEnumCampaignTrackingEventTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignTrackingEventType[]'>
+    
+
+
+/**
  * Reference to a field of type 'ContactStatus'
  */
 export type EnumContactStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ContactStatus'>
@@ -3503,6 +3696,8 @@ export type GlobalOmitConfig = {
   campaignDeliveryAttempt?: Prisma.CampaignDeliveryAttemptOmit
   campaignOutbox?: Prisma.CampaignOutboxOmit
   campaignRecipient?: Prisma.CampaignRecipientOmit
+  campaignTrackedLink?: Prisma.CampaignTrackedLinkOmit
+  campaignTrackingEvent?: Prisma.CampaignTrackingEventOmit
   contact?: Prisma.ContactOmit
   contactEmailVerification?: Prisma.ContactEmailVerificationOmit
   contactEmailVerificationPolicy?: Prisma.ContactEmailVerificationPolicyOmit

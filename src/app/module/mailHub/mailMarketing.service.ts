@@ -783,9 +783,9 @@ export function sanitizeMarketingTemplateHtml(value: string): string {
             a: ["href", "rel"],
             img: ["src", "alt", "width", "height"],
         },
-        allowedSchemes: ["https"],
+        allowedSchemes: ["http", "https", "mailto", "tel"],
         allowedSchemesByTag: {
-            a: ["https"],
+            a: ["http", "https", "mailto", "tel"],
             img: ["https"],
         },
         transformTags: {
