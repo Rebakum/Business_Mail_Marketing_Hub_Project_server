@@ -49,6 +49,7 @@ export interface CampaignRecipientRecord {
     attemptCount: number;
     lastErrorCode: string | null;
     sentAt: Date | null;
+    openedAt: Date | null;
     providerMessageId: string | null;
     nextRetryAt?: Date | null;
     eligibleForManualRetry?: boolean;
@@ -71,6 +72,7 @@ export function toPublicCampaignRecipient(recipient: CampaignRecipientRecord) {
         attemptCount: recipient.attemptCount,
         lastErrorCode: recipient.lastErrorCode,
         sentAt: recipient.sentAt?.toISOString() ?? null,
+        openedAt: recipient.openedAt?.toISOString() ?? null,
         providerMessageId: recipient.providerMessageId,
         nextRetryAt: recipient.nextRetryAt?.toISOString() ?? null,
         eligibleForManualRetry: recipient.eligibleForManualRetry ?? false,
@@ -187,6 +189,7 @@ export async function listCampaignRecipients(
                 attemptCount: true,
                 lastErrorCode: true,
                 sentAt: true,
+                openedAt: true,
                 providerMessageId: true,
                 outbox: { select: { availableAt: true, status: true } },
                 contact: {

@@ -3,6 +3,7 @@ import { parse as parseCsv } from "csv-parse/sync";
 import sanitizeHtml from "sanitize-html";
 import status from "http-status";
 import { Prisma } from "../../../../prisma/generated/prisma/client";
+import { CampaignStatus } from "../../../../prisma/generated/prisma/enums";
 import { envVars } from "@/app/config/env";
 import { resolveCampaignSendLimits } from "./mailHubSendLimits";
 import { getCustomerMailHubQuotas } from "./mailHubUsage.service";
@@ -23,8 +24,10 @@ import {
 import {
     activeWorkerCampaignsForOrganization,
     aggregateSyncedMailboxUnreadCounts,
+    buildCampaignDailyActivity,
     buildDashboardAttentionItems,
     buildDailySendingHistory,
+    campaignAnalyticsCounts,
     campaignDashboardCounts,
     campaignDeliveryCountsByCampaign,
     dashboardDateWindow,
@@ -34,6 +37,8 @@ import { assertCampaignQueueAvailable, getCampaignQueueState } from "./campaignQ
 import type {
     CampaignInput,
     CampaignUpdateInput,
+    CampaignAnalyticsInput,
+    CampaignPerformanceInput,
     ContactInput,
     ContactUpdateInput,
     EmailTemplateInput,
@@ -1196,6 +1201,255 @@ export async function readDashboardMetric<T>(
     }
 }
 
+interface CampaignPerformanceRawRow {
+    id: string;
+    name: string;
+    status: string;
+    createdAt: Date;
+    sender: string | null;
+    recipients: bigint;
+    accepted: bigint;
+    bounced: bigint;
+    failed: bigint;
+}
+
+function campaignRangeBounds(input: Pick<CampaignAnalyticsInput, "from" | "to">) {
+    const start = new Date(`${input.from}T00:00:00.000Z`);
+    const endExclusive = new Date(`${input.to}T00:00:00.000Z`);
+    endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+    return { start, endExclusive };
+}
+
+function campaignPerformanceWhere(
+    organizationId: string,
+    input: Pick<CampaignPerformanceInput, "from" | "to" | "status">,
+) {
+    const { start, endExclusive } = campaignRangeBounds(input);
+    return {
+        organizationId,
+        createdAt: { gte: start, lt: endExclusive },
+        ...(input.status ? { status: CampaignStatus[input.status] } : {}),
+    };
+}
+
+function mapCampaignPerformanceRow(row: CampaignPerformanceRawRow) {
+    return {
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        createdAt: row.createdAt.toISOString(),
+        sender: row.sender,
+        recipients: Number(row.recipients),
+        accepted: Number(row.accepted),
+        bounced: Number(row.bounced),
+        failed: Number(row.failed),
+    };
+}
+
+async function queryCampaignPerformance(
+    organizationId: string,
+    input: CampaignPerformanceInput,
+) {
+    const { start, endExclusive } = campaignRangeBounds(input);
+    const where = campaignPerformanceWhere(organizationId, input);
+    const sortColumns = {
+        name: Prisma.raw('p."name"'),
+        status: Prisma.raw('p."status"'),
+        createdAt: Prisma.raw('p."createdAt"'),
+        recipients: Prisma.raw('p."recipients"'),
+        accepted: Prisma.raw('p."accepted"'),
+        bounced: Prisma.raw('p."bounced"'),
+        failed: Prisma.raw('p."failed"'),
+    };
+    const orderDirection = Prisma.raw(input.sortOrder === "asc" ? "ASC" : "DESC");
+    const offset = (input.page - 1) * input.limit;
+    const statusCondition = input.status
+        ? Prisma.sql`AND c."status" = ${input.status}::"CampaignStatus"`
+        : Prisma.empty;
+    const [rows, total] = await Promise.all([
+        databaseOperation(() => prisma.$queryRaw<CampaignPerformanceRawRow[]>(Prisma.sql`
+            WITH performance AS (
+                SELECT
+                    c."id",
+                    c."name",
+                    c."status",
+                    c."createdAt",
+                    m."email" AS "sender",
+                    COUNT(r."id") AS "recipients",
+                    COUNT(r."id") FILTER (WHERE r."sentAt" IS NOT NULL) AS "accepted",
+                    COUNT(r."id") FILTER (WHERE r."status" = 'BOUNCED') AS "bounced",
+                    COUNT(r."id") FILTER (WHERE r."status" = 'FAILED') AS "failed"
+                FROM "campaign" c
+                LEFT JOIN "campaign_recipient" r ON r."campaignId" = c."id"
+                LEFT JOIN "mailbox" m ON m."id" = c."mailboxId"
+                WHERE c."organizationId" = ${organizationId}
+                  AND c."createdAt" >= ${start}
+                  AND c."createdAt" < ${endExclusive}
+                  ${statusCondition}
+                GROUP BY c."id", m."email"
+            )
+            SELECT *
+            FROM performance p
+            ORDER BY ${sortColumns[input.sortBy]} ${orderDirection}, p."id" ASC
+            LIMIT ${input.limit} OFFSET ${offset}
+        `)),
+        databaseOperation(() => prisma.campaign.count({ where })),
+    ]);
+
+    return {
+        items: rows.map(mapCampaignPerformanceRow),
+        page: input.page,
+        limit: input.limit,
+        total,
+        totalPages: Math.ceil(total / input.limit),
+    };
+}
+
+export async function getCampaignAnalytics(
+    organizationId: string,
+    input: CampaignAnalyticsInput,
+) {
+    await requireOrganization(organizationId);
+    const { start, endExclusive } = campaignRangeBounds(input);
+    const campaignWhere = {
+        organizationId,
+        createdAt: { gte: start, lt: endExclusive },
+    };
+    const recipientWhere = { campaign: { is: campaignWhere } };
+    const [campaignGroups, recipientGroups, acceptedSubmissions, retryAttempts, activityRows] = await Promise.all([
+        databaseOperation(() => prisma.campaign.groupBy({
+            by: ["status"],
+            where: campaignWhere,
+            _count: { _all: true },
+        })),
+        databaseOperation(() => prisma.campaignRecipient.groupBy({
+            by: ["status"],
+            where: recipientWhere,
+            _count: { _all: true },
+        })),
+        databaseOperation(() => prisma.campaignRecipient.count({
+            where: { ...recipientWhere, sentAt: { not: null } },
+        })),
+        databaseOperation(() => prisma.campaignDeliveryAttempt.count({
+            where: {
+                campaign: { is: campaignWhere },
+                attemptNumber: { gt: 1 },
+                createdAt: { gte: start, lt: endExclusive },
+            },
+        })),
+        databaseOperation(() => prisma.$queryRaw<Array<{
+            date: string;
+            accepted: bigint;
+            failed: bigint;
+        }>>(Prisma.sql`
+            WITH campaign_scope AS (
+                SELECT c."id"
+                FROM "campaign" c
+                WHERE c."organizationId" = ${organizationId}
+                  AND c."createdAt" >= ${start}
+                  AND c."createdAt" < ${endExclusive}
+            ),
+            latest_attempt AS (
+                SELECT DISTINCT ON (a."recipientId")
+                    a."recipientId",
+                    a."status",
+                    a."createdAt"
+                FROM "campaign_delivery_attempt" a
+                INNER JOIN "campaign_recipient" r ON r."id" = a."recipientId"
+                INNER JOIN campaign_scope c ON c."id" = r."campaignId"
+                ORDER BY a."recipientId", a."attemptNumber" DESC, a."createdAt" DESC, a."id" DESC
+            ),
+            accepted_activity AS (
+                SELECT
+                    to_char((r."sentAt" AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS "date",
+                    COUNT(*) AS "accepted",
+                    0::bigint AS "failed"
+                FROM "campaign_recipient" r
+                INNER JOIN campaign_scope c ON c."id" = r."campaignId"
+                WHERE r."sentAt" >= ${start}
+                  AND r."sentAt" < ${endExclusive}
+                GROUP BY 1
+            ),
+            failed_activity AS (
+                SELECT
+                    to_char((a."createdAt" AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS "date",
+                    0::bigint AS "accepted",
+                    COUNT(*) AS "failed"
+                FROM latest_attempt a
+                INNER JOIN "campaign_recipient" r ON r."id" = a."recipientId"
+                WHERE a."createdAt" >= ${start}
+                  AND a."createdAt" < ${endExclusive}
+                  AND a."status" = 'FAILED'
+                  AND r."status" = 'FAILED'
+                GROUP BY 1
+            )
+            SELECT "date", SUM("accepted") AS "accepted", SUM("failed") AS "failed"
+            FROM (
+                SELECT * FROM accepted_activity
+                UNION ALL
+                SELECT * FROM failed_activity
+            ) activity
+            GROUP BY "date"
+            ORDER BY "date"
+        `)),
+    ]);
+    const campaignStatusCounts = Object.fromEntries(
+        campaignGroups.map(({ status, _count }) => [status, _count._all]),
+    );
+    const recipientStatusCounts = Object.fromEntries(
+        recipientGroups.map(({ status, _count }) => [status, _count._all]),
+    );
+    const metrics = campaignAnalyticsCounts(
+        campaignStatusCounts,
+        recipientStatusCounts,
+        acceptedSubmissions,
+        retryAttempts,
+    );
+    const dailyActivity = buildCampaignDailyActivity(
+        start,
+        endExclusive,
+        activityRows.map(({ date, accepted, failed }) => ({
+            date,
+            accepted: Number(accepted),
+            failed: Number(failed),
+        })),
+    );
+    const [{ items: comparison }, performancePage] = await Promise.all([
+        queryCampaignPerformance(organizationId, {
+            ...input,
+            status: undefined,
+            page: 1,
+            limit: 5,
+            sortBy: "accepted",
+            sortOrder: "desc",
+        }),
+        queryCampaignPerformance(organizationId, input),
+    ]);
+
+    return {
+        from: input.from,
+        to: input.to,
+        metrics,
+        campaignStatusCounts,
+        recipientStatusCounts,
+        deliveryStatusBreakdown: [
+            { status: "queued", count: metrics.recipients.queued },
+            { status: "accepted", count: campaignDashboardCounts(recipientStatusCounts).submitted },
+            { status: "bounced", count: metrics.recipients.bounced },
+            { status: "failed", count: metrics.recipients.failed },
+            { status: "other", count: metrics.recipients.other },
+        ],
+        dailyActivity,
+        comparison,
+        performancePage,
+        capabilities: {
+            confirmedDelivery: false,
+            bounceClassification: false,
+            websiteAttribution: false,
+        },
+    };
+}
+
 export async function getDashboardData(
     organizationId: string,
     options: { userId?: string; isCustomerWorkspace?: boolean } = {},
@@ -1284,7 +1538,7 @@ export async function getDashboardData(
                 },
             }), [], degradedMetrics),
             readDashboardMetric(["attentionItems"], () => prisma.campaignRecipient.count({
-                where: { campaign: { organizationId }, status: { in: ["FAILED", "BOUNCED"] } },
+                where: { campaign: { organizationId }, status: "FAILED" },
             }), 0, degradedMetrics),
             readDashboardMetric(["attentionItems"], () => prisma.campaign.findMany({
                 where: {

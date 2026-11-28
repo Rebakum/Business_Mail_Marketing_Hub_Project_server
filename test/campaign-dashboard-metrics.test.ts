@@ -4,13 +4,19 @@ import {
     activeWorkerCampaignsForOrganization,
     aggregateSyncedMailboxUnreadCounts,
     buildDashboardAttentionItems,
+    buildCampaignDailyActivity,
     buildDailySendingHistory,
     campaignWorkerStatus,
+    campaignAnalyticsCounts,
     campaignDashboardCounts,
     campaignDeliveryCountsByCampaign,
     dashboardDateWindow,
     hasMissingRecipientSnapshot,
 } from "../src/app/module/mailHub/campaignMetrics";
+import {
+    campaignAnalyticsQuerySchema,
+    campaignPerformanceQuerySchema,
+} from "../src/app/module/mailHub/mailMarketing.validation";
 
 test("campaign metrics aggregate three campaigns by recipient status", () => {
     const grouped = campaignDeliveryCountsByCampaign([
@@ -20,6 +26,7 @@ test("campaign metrics aggregate three campaigns by recipient status", () => {
         { campaignId: "queued", status: "FAILED", count: 1 },
         { campaignId: "submitted", status: "SENT", count: 3 },
         { campaignId: "failed", status: "BOUNCED", count: 2 },
+        { campaignId: "failed", status: "FAILED", count: 1 },
     ]);
 
     assert.deepEqual(campaignDashboardCounts(grouped.get("queued") ?? {}), {
@@ -35,10 +42,10 @@ test("campaign metrics aggregate three campaigns by recipient status", () => {
         failed: 0,
     });
     assert.deepEqual(campaignDashboardCounts(grouped.get("failed") ?? {}), {
-        recipients: 2,
+        recipients: 3,
         queued: 0,
         submitted: 0,
-        failed: 2,
+        failed: 3,
     });
     assert.deepEqual(campaignDashboardCounts({}), {
         recipients: 0,
@@ -46,6 +53,75 @@ test("campaign metrics aggregate three campaigns by recipient status", () => {
         submitted: 0,
         failed: 0,
     });
+});
+
+test("campaign analytics count accepted submissions including bounced recipients separately", () => {
+    assert.deepEqual(campaignAnalyticsCounts(
+        { DRAFT: 2, SCHEDULED: 1, RUNNING: 1, COMPLETED: 3, FAILED: 1, CANCELED: 1 },
+        { PENDING: 1, RETRYING: 1, SENT: 2, OPENED: 1, BOUNCED: 2, FAILED: 3, CANCELED: 1 },
+        5,
+        4,
+    ), {
+        campaigns: {
+            total: 9,
+            draft: 2,
+            scheduled: 1,
+            running: 1,
+            completed: 3,
+            failed: 1,
+            paused: 0,
+            canceled: 1,
+        },
+        recipients: {
+            total: 11,
+            queued: 2,
+            accepted: 5,
+            bounced: 2,
+            failed: 3,
+            other: 1,
+            retryAttempts: 4,
+        },
+    });
+});
+
+test("campaign activity fills UTC date gaps without treating acceptance as delivery", () => {
+    assert.deepEqual(buildCampaignDailyActivity(
+        new Date("2026-03-07T00:00:00.000Z"),
+        new Date("2026-03-10T00:00:00.000Z"),
+        [{ date: "2026-03-09", accepted: 2, failed: 1 }],
+    ), [
+        { date: "2026-03-07", accepted: 0, failed: 0 },
+        { date: "2026-03-08", accepted: 0, failed: 0 },
+        { date: "2026-03-09", accepted: 2, failed: 1 },
+    ]);
+});
+
+test("campaign analytics date filters reject invalid, reversed, or oversized ranges", () => {
+    assert.equal(campaignAnalyticsQuerySchema.safeParse({
+        from: "2026-02-30",
+        to: "2026-03-01",
+    }).success, false);
+    assert.equal(campaignAnalyticsQuerySchema.safeParse({
+        from: "2026-03-02",
+        to: "2026-03-01",
+    }).success, false);
+    assert.equal(campaignAnalyticsQuerySchema.safeParse({
+        from: "2025-01-01",
+        to: "2026-01-02",
+    }).success, false);
+
+    const valid = campaignPerformanceQuerySchema.safeParse({
+        from: "2026-03-01",
+        to: "2026-03-31",
+        status: "COMPLETED",
+        sortBy: "accepted",
+        sortOrder: "desc",
+    });
+    assert.equal(valid.success, true);
+    if (valid.success) {
+        assert.equal(valid.data.page, 1);
+        assert.equal(valid.data.limit, 25);
+    }
 });
 
 test("zero-recipient non-draft campaigns are identified as missing legacy snapshots", () => {

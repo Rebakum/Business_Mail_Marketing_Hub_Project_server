@@ -38,6 +38,8 @@ function createHarness(options: { failEvents?: boolean } = {}) {
         urlHash: string;
     }>();
     const eventInputs: Array<{ type: string; linkRef: string | null; isSuspectedBot: boolean }> = [];
+    const openedAtByRecipient = new Map<string, Date>();
+    const eventRecipients: Array<{ recipientId: string; campaignId: string; organizationId: string }> = [];
     let linkSequence = 0;
     let eventAttempts = 0;
     const store: CampaignTrackingStore = {
@@ -100,6 +102,14 @@ function createHarness(options: { failEvents?: boolean } = {}) {
                 linkRef: input.linkRef,
                 isSuspectedBot: input.isSuspectedBot,
             });
+            eventRecipients.push({
+                recipientId: input.recipientId,
+                campaignId: input.campaignId,
+                organizationId: input.organizationId,
+            });
+            if (input.type === "OPEN" && !openedAtByRecipient.has(input.recipientId)) {
+                openedAtByRecipient.set(input.recipientId, input.occurredAt);
+            }
         },
     };
     const service = createCampaignTrackingService(store, () => secret, () => sentAt.getTime() + 60_000);
@@ -108,6 +118,8 @@ function createHarness(options: { failEvents?: boolean } = {}) {
         recipients,
         links,
         eventInputs,
+        openedAtByRecipient,
+        eventRecipients,
         get eventAttempts() {
             return eventAttempts;
         },
@@ -205,6 +217,24 @@ test("tracking tokens are deterministic, scoped, purpose-derived, and stored as 
         token,
     );
     assert.equal(harness.links.size, 0);
+});
+
+test("open tracking preparation replaces stale pixels with one recipient-specific pixel", async () => {
+    const harness = createHarness();
+    const staleToken = deriveCampaignTrackingToken(organizationA, "stale-recipient", secret);
+    const prepared = await harness.service.prepareEmail(preparationInput(
+        organizationA,
+        campaignA,
+        "recipient-a",
+        `<html><body><p>Message</p><img src="${origin}/api/v1/mail-hub/t/o/${staleToken}" width="1" height="1" alt=""></body></html>`,
+    ));
+    const expectedToken = deriveCampaignTrackingToken(organizationA, "recipient-a", secret);
+    const pixelUrls = [...prepared.html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"[^>]*>/gi)]
+        .map((match) => match[1]);
+
+    assert.equal(pixelUrls.length, 1);
+    assert.equal(pixelUrls[0]?.includes(`/api/v1/mail-hub/t/o/${expectedToken}`), true);
+    assert.equal(pixelUrls[0]?.includes(staleToken), false);
 });
 
 test("HTML rewrite tracks HTTP links only, keeps unsubscribe and non-HTTP links, and sanitizes output", async () => {
@@ -341,6 +371,98 @@ test("invalid open sends a GIF; event failures do not break pixel or safe click 
     assert.equal(clickResponse.statusCode, 302);
     assert.equal(clickResponse.location, "https://destination.example.invalid/path");
     assert.equal(harness.eventAttempts, 2);
+});
+
+test("unknown and malformed open tokens never expose recipient data or record events", async () => {
+    const harness = createHarness();
+    const controller = createCampaignTrackingController(harness.service, () => undefined);
+    const unknownToken = "A".repeat(43);
+
+    const malformed = mockResponse();
+    await controller.open(mockRequest({ params: { token: "malformed" } }), malformed);
+    const unknown = mockResponse();
+    await controller.open(mockRequest({ params: { token: unknownToken } }), unknown);
+
+    assert.equal(malformed.statusCode, 200);
+    assert.equal(malformed.headers["content-type"], "image/gif");
+    assert.equal(unknown.statusCode, 200);
+    assert.equal(unknown.headers["content-type"], "image/gif");
+    assert.equal(harness.eventAttempts, 0);
+});
+
+test("open event persistence failure does not break the transparent pixel", async () => {
+    const harness = createHarness({ failEvents: true });
+    const prepared = await harness.service.prepareEmail(preparationInput());
+    const token = prepared.html.match(/\/t\/o\/([^"]+)/)?.[1];
+    assert.ok(token);
+    const controller = createCampaignTrackingController(harness.service, () => undefined);
+
+    const response = mockResponse();
+    await controller.open(mockRequest({
+        params: { token },
+        userAgent: "Mozilla/5.0",
+    }), response);
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["content-type"], "image/gif");
+    assert.ok(Buffer.isBuffer(response.body));
+    assert.equal(harness.openedAtByRecipient.size, 0);
+});
+
+test("repeated open requests preserve the first opened timestamp", async () => {
+    const harness = createHarness();
+    const prepared = await harness.service.prepareEmail(preparationInput(
+        organizationA,
+        campaignA,
+        "recipient-a",
+        "<html><body><p>Open</p></body></html>",
+    ));
+    const token = prepared.html.match(/\/t\/o\/([^"]+)/)?.[1];
+    assert.ok(token);
+    const controller = createCampaignTrackingController(harness.service, () => undefined);
+
+    await controller.open(mockRequest({
+        params: { token },
+        userAgent: "Mozilla/5.0",
+    }), mockResponse());
+    await controller.open(mockRequest({
+        params: { token },
+        userAgent: "Mozilla/5.0",
+    }), mockResponse());
+
+    assert.equal(harness.eventAttempts, 2);
+    assert.equal(harness.openedAtByRecipient.size, 1);
+    assert.equal(harness.openedAtByRecipient.get("recipient-a")?.toISOString(),
+        "2026-11-26T00:01:00.000Z");
+});
+
+test("open events remain isolated to their organization and campaign recipient", async () => {
+    const harness = createHarness();
+    const preparedA = await harness.service.prepareEmail(preparationInput(
+        organizationA,
+        campaignA,
+        "recipient-a",
+        "<html><body><p>A</p></body></html>",
+    ));
+    const preparedB = await harness.service.prepareEmail(preparationInput(
+        organizationB,
+        campaignB,
+        "recipient-b",
+        "<html><body><p>B</p></body></html>",
+    ));
+    const tokenA = preparedA.html.match(/\/t\/o\/([^"]+)/)?.[1];
+    const tokenB = preparedB.html.match(/\/t\/o\/([^"]+)/)?.[1];
+    assert.ok(tokenA);
+    assert.ok(tokenB);
+    const controller = createCampaignTrackingController(harness.service, () => undefined);
+
+    await controller.open(mockRequest({ params: { token: tokenA } }), mockResponse());
+    await controller.open(mockRequest({ params: { token: tokenB } }), mockResponse());
+
+    assert.deepEqual(harness.eventRecipients, [
+        { recipientId: "recipient-a", campaignId: campaignA, organizationId: organizationA },
+        { recipientId: "recipient-b", campaignId: campaignB, organizationId: organizationB },
+    ]);
 });
 
 test("invalid clicks never redirect and HEAD or rate-limited requests never write events", async () => {
@@ -487,12 +609,19 @@ test("tracking preparation failure leaves the real-send HTML available unchanged
         },
     };
     const input = preparationInput();
+    const diagnostics: Array<{ message: string; metadata: { failureCode: string } }> = [];
     const safe = await prepareCampaignEmailTrackingSafely(
         createCampaignTrackingService(store, () => secret),
         input,
-        () => undefined,
+        (message, metadata) => diagnostics.push({ message, metadata }),
     );
     assert.equal(safe.trackingApplied, false);
     assert.equal(safe.html, input.html);
+    assert.equal(safe.html.includes("/api/v1/mail-hub/t/o/"), false);
+    assert.deepEqual(diagnostics, [{
+        message: "Campaign tracking could not be prepared; sending without tracking.",
+        metadata: { failureCode: "recipient_token_persistence_failed" },
+    }]);
+    assert.doesNotMatch(JSON.stringify(diagnostics), /database unavailable|recipient-a|org-a|campaign-a/);
 });
 

@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import nodemailer from "nodemailer";
 import type { SendMailOptions } from "nodemailer";
 import { AppError } from "../src/app/errorHelpers/AppError";
 import { createMailboxEmailService } from "../src/app/module/mailHub/mailbox.email.service";
 import { sendEmailSchema } from "../src/app/module/mailHub/mailbox.validation";
+import {
+    createCampaignTrackingService,
+    deriveCampaignTrackingToken,
+} from "../src/app/module/mailHub/campaignTracking.service";
+import { renderCampaignEmail } from "../src/app/module/mailHub/mailMarketing.service";
 
 const organizationId = "00000000-0000-4000-8000-000000000001";
 const otherOrganizationId = "00000000-0000-4000-8000-000000000002";
@@ -313,6 +319,102 @@ test("SMTP verification and sending use the encrypted mailbox credential without
     assert.equal(calls.transportOptions[0].logger, false);
     assert.equal(calls.closed, 2);
     assert.doesNotMatch(JSON.stringify(result), /synthetic-mailbox-password|encrypted/);
+});
+
+test("campaign tracking HTML reaches mock SMTP while remote images stay blocked and text stays separate", async () => {
+    const trackingOrigin = "https://test-api.example.invalid";
+    const recipientId = "synthetic-tracking-recipient";
+    const trackingSecret = "ab".repeat(32);
+    const unsubscribeUrl = "https://web.example.invalid/unsubscribe?token=synthetic";
+    const staleToken = deriveCampaignTrackingToken(organizationId, "stale-recipient", trackingSecret);
+    const tracking = createCampaignTrackingService({
+        async ensureRecipientTokenHash() {
+            return true;
+        },
+        async upsertCampaignLink(orgId, campaignId) {
+            return { organizationId: orgId, campaignId, linkRef: "synthetic-link-ref" };
+        },
+        async findRecipientByTokenHash() {
+            return null;
+        },
+        async findCampaignLink() {
+            return null;
+        },
+        async recordEvent() {},
+    }, () => trackingSecret);
+    const rendered = renderCampaignEmail({
+        subject: "Synthetic tracking payload",
+        bodyHtml: [
+            "<html><body>",
+            "<p>HTML_ONLY_BODY {{firstName}}</p>",
+            '<a href="https://destination.example.invalid/path">Destination</a>',
+            `<a href="${unsubscribeUrl}">Unsubscribe</a>`,
+            '<img src="https://images.example.invalid/ordinary.png" alt="Remote image">',
+            `<img src="https://attacker.example.invalid/api/v1/mail-hub/t/o/${staleToken}" alt="Unexpected host">`,
+            '<img src="https://test-api.example.invalid/api/v1/mail-hub/t/o/not-a-token" alt="Unexpected token path">',
+            `<img src="http://test-api.example.invalid/api/v1/mail-hub/t/o/${staleToken}" alt="Insecure protocol">`,
+            `<img src="${trackingOrigin}/api/v1/mail-hub/t/o/${staleToken}" width="1" height="1" alt="">`,
+            "</body></html>",
+        ].join(""),
+        bodyText: "TEXT_ONLY_BODY {{firstName}}",
+    }, null, { email: "synthetic@example.invalid", firstName: "Ada" }, unsubscribeUrl);
+    const tracked = await tracking.prepareEmail({
+        organizationId,
+        campaignId: "synthetic-campaign",
+        recipientId,
+        html: rendered.html,
+        unsubscribeUrls: [unsubscribeUrl],
+        trackingOrigin,
+    });
+    const expectedToken = deriveCampaignTrackingToken(organizationId, recipientId, trackingSecret);
+    const expectedPixelUrl = `${trackingOrigin}/api/v1/mail-hub/t/o/${expectedToken}`;
+    assert.equal(tracked.html.includes(expectedPixelUrl), true);
+    const fixture = createFixture({ saveToSent: false });
+    await fixture.service.send(organizationId, mailboxId, sendEmailSchema.parse({
+        mode: "new",
+        to: ["synthetic@example.invalid"],
+        subject: rendered.subject,
+        html: tracked.html,
+        text: rendered.text,
+        marketingUnsubscribeUrl: unsubscribeUrl,
+        attachments: [],
+    }), { saveToSent: false });
+
+    const smtpMail = fixture.calls.messages[0];
+    assert.ok(smtpMail);
+    const smtpHtml = String(smtpMail.html);
+    const smtpText = String(smtpMail.text);
+    const openPixelCount = (smtpHtml.match(/<img\b[^>]*\/api\/v1\/mail-hub\/t\/o\//gi) ?? []).length;
+
+    assert.equal(openPixelCount, 1);
+    assert.equal(smtpHtml.includes(expectedPixelUrl), true, "SMTP HTML should retain the recipient-specific open pixel.");
+    assert.equal(smtpHtml.includes(staleToken), false, "SMTP HTML should not retain a stale pixel token.");
+    assert.equal(smtpHtml.includes("https://images.example.invalid/ordinary.png"), false);
+    assert.equal(smtpHtml.includes("attacker.example.invalid"), false);
+    assert.equal(smtpHtml.includes("/t/o/not-a-token"), false);
+    assert.equal(smtpHtml.includes("http://test-api.example.invalid/api/v1/mail-hub/t/o/"), false);
+    assert.equal(smtpHtml.includes("HTML_ONLY_BODY Ada"), true);
+    assert.equal(smtpHtml.includes("TEXT_ONLY_BODY"), false);
+    assert.equal(smtpText.includes("TEXT_ONLY_BODY Ada"), true);
+    assert.equal(smtpText.includes("HTML_ONLY_BODY"), false);
+    assert.equal(smtpHtml.includes(unsubscribeUrl), true);
+    assert.match(smtpHtml, /href="https:\/\/test-api\.example\.invalid\/api\/v1\/mail-hub\/t\/c\//);
+
+    const streamTransport = nodemailer.createTransport({
+        streamTransport: true,
+        buffer: true,
+        newline: "windows",
+    });
+    try {
+        const serialized = await streamTransport.sendMail(smtpMail);
+        assert.ok(Buffer.isBuffer(serialized.message));
+        const rawMessage = serialized.message.toString("utf8");
+        assert.match(rawMessage, /Content-Type: multipart\/alternative/i);
+        assert.match(rawMessage, /Content-Type: text\/plain/i);
+        assert.match(rawMessage, /Content-Type: text\/html/i);
+    } finally {
+        streamTransport.close();
+    }
 });
 
 test("regular SMTP sends save the exact serialized message and tolerate Sent append failures", async () => {

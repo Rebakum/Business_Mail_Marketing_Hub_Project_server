@@ -88,6 +88,7 @@ test("public recipient projection includes no tokens, credentials, or raw provid
         attemptCount: 2,
         lastErrorCode: null,
         sentAt: new Date("2026-11-14T00:00:00.000Z"),
+        openedAt: new Date("2026-11-14T00:05:00.000Z"),
         providerMessageId: "accepted-message-id",
         contact: { email: "person@example.invalid" },
         deliveryAttempts: [{
@@ -107,11 +108,13 @@ test("public recipient projection includes no tokens, credentials, or raw provid
         "id",
         "lastErrorCode",
         "nextRetryAt",
+        "openedAt",
         "providerMessageId",
         "sentAt",
         "status",
     ]);
     assert.equal(result.status, "submitted");
+    assert.equal(result.openedAt, "2026-11-14T00:05:00.000Z");
     assert.deepEqual(result.deliveryAttempts, [{
         attemptNumber: 2,
         status: "FAILED",
@@ -122,6 +125,22 @@ test("public recipient projection includes no tokens, credentials, or raw provid
     }]);
     assert.equal(result.nextRetryAt, null);
     assert.equal(result.eligibleForManualRetry, false);
+});
+
+test("public recipient projection preserves null open timestamps and existing status", () => {
+    const result = toPublicCampaignRecipient({
+        id: "recipient-id",
+        status: "SENT",
+        attemptCount: 1,
+        lastErrorCode: null,
+        sentAt: new Date("2026-11-14T00:00:00.000Z"),
+        openedAt: null,
+        providerMessageId: "accepted-message-id",
+        contact: { email: "person@example.invalid" },
+    });
+    assert.equal(result.openedAt, null);
+    assert.equal(result.status, "submitted");
+    assert.equal("trackingTokenHash" in result, false);
 });
 
 test("manual retry eligibility includes only failed retryable recipients under the attempt limit", () => {

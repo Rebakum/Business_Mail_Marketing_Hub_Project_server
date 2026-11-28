@@ -110,6 +110,39 @@ export const campaignListQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
 }).strict();
 
+const analyticsDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}, "Date must be a valid YYYY-MM-DD value.");
+
+const campaignAnalyticsRangeFields = z.object({
+    from: analyticsDate,
+    to: analyticsDate,
+}).strict();
+
+function validateCampaignAnalyticsRange(
+    { from, to }: { from: string; to: string },
+    context: z.RefinementCtx,
+): void {
+    const fromTime = Date.parse(`${from}T00:00:00.000Z`);
+    const toTime = Date.parse(`${to}T00:00:00.000Z`);
+    if (fromTime > toTime) {
+        context.addIssue({ code: "custom", path: ["to"], message: "End date must be on or after start date." });
+    } else if (toTime - fromTime > 365 * 24 * 60 * 60 * 1000) {
+        context.addIssue({ code: "custom", path: ["to"], message: "Date range cannot exceed 366 days." });
+    }
+}
+
+export const campaignAnalyticsQuerySchema = campaignAnalyticsRangeFields.extend({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    status: z.enum(["DRAFT", "SCHEDULED", "QUEUED", "RUNNING", "PAUSED", "CANCELED", "COMPLETED", "FAILED"]).optional(),
+    sortBy: z.enum(["name", "status", "createdAt", "recipients", "accepted", "bounced", "failed"]).default("createdAt"),
+    sortOrder: z.enum(["asc", "desc"]).default("desc"),
+}).strict().superRefine(validateCampaignAnalyticsRange);
+
+export const campaignPerformanceQuerySchema = campaignAnalyticsQuerySchema;
+
 export const suppressionListQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
     cursor: z.string().min(1).max(2048).optional(),
@@ -141,3 +174,5 @@ export type ContactListInput = z.infer<typeof contactListInputSchema>;
 export type EmailTemplateInput = z.infer<typeof emailTemplateInputSchema>;
 export type CampaignInput = z.infer<typeof campaignInputSchema>;
 export type CampaignUpdateInput = z.infer<typeof campaignUpdateSchema>;
+export type CampaignAnalyticsInput = z.infer<typeof campaignAnalyticsQuerySchema>;
+export type CampaignPerformanceInput = z.infer<typeof campaignPerformanceQuerySchema>;

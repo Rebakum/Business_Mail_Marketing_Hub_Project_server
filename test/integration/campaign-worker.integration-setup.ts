@@ -8,16 +8,23 @@ if (!workerTestRoot || !existsSync(workerTestRoot) || !databaseUrl || !redisUrl)
     throw new Error("Campaign worker integration tests require isolated database, Redis, and working-directory settings.");
 }
 
-const database = new URL(databaseUrl);
-const redis = new URL(redisUrl);
-if (
-    !["127.0.0.1", "localhost"].includes(database.hostname) ||
-    database.pathname !== "/resurpass_worker_it" ||
-    !["127.0.0.1", "localhost"].includes(redis.hostname) ||
-    redis.port === "6379"
-) {
-    throw new Error("Campaign worker integration tests reject non-isolated database or Redis endpoints.");
+export function assertIsolatedWorkerIntegrationEndpoints(
+    databaseUrl: string,
+    redisUrl: string,
+): void {
+    const database = new URL(databaseUrl);
+    const redis = new URL(redisUrl);
+    if (
+        !["127.0.0.1", "localhost"].includes(database.hostname) ||
+        database.pathname !== "/resurpass_worker_it" ||
+        !["127.0.0.1", "localhost"].includes(redis.hostname) ||
+        redis.port !== "6380"
+    ) {
+        throw new Error("Campaign worker integration tests reject non-isolated database or Redis endpoints.");
+    }
 }
+
+assertIsolatedWorkerIntegrationEndpoints(databaseUrl, redisUrl);
 
 process.chdir(resolve(workerTestRoot));
 Object.assign(process.env, {

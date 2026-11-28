@@ -96,6 +96,7 @@ router.get("/organizations/:organizationId/settings", MailMarketingController.ge
 router.get("/organizations/:organizationId/audit-logs", MailMarketingController.listAuditLogs);
 router.put("/organizations/:organizationId/settings", MailMarketingController.putSettings);
 router.get("/organizations/:organizationId/dashboard", MailMarketingController.getDashboard);
+router.get("/organizations/:organizationId/campaign-analytics", MailMarketingController.getCampaignAnalytics);
 router.get("/organizations/:organizationId/contacts", MailMarketingController.listContacts);
 router.get("/organizations/:organizationId/contacts/export", MailMarketingController.exportContacts);
 router.get("/organizations/:organizationId/suppressions", MailMarketingController.listSuppressions);

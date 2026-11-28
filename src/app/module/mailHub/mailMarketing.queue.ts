@@ -36,10 +36,7 @@ import {
     createCampaignEmailProvider,
     type CampaignEmailProvider,
 } from "./campaignEmailProvider";
-import {
-    campaignTrackingService,
-    prepareCampaignEmailTrackingSafely,
-} from "./campaignTracking.service";
+import { prepareCampaignEmailTrackingInTransactionSafely } from "./campaignTracking.service";
 import {
     CAMPAIGN_QUEUE_NAME,
     campaignQueueRedisHost,
@@ -853,8 +850,8 @@ async function sendRecipient(
                 deliveryVariables,
                 unsubscribeUrl,
             );
-            const trackedEmail = await prepareCampaignEmailTrackingSafely(
-                campaignTrackingService,
+            const trackedEmail = await prepareCampaignEmailTrackingInTransactionSafely(
+                transaction,
                 {
                     organizationId: campaign.organizationId,
                     campaignId: campaign.id,

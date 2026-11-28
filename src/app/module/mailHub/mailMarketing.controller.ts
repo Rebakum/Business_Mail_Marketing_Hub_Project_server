@@ -8,6 +8,7 @@ import { sendResponse } from "@/app/utils/sendResponse";
 import {
     campaignInputSchema,
     campaignListQuerySchema,
+    campaignAnalyticsQuerySchema,
     campaignCancelSchema,
     campaignQueueSchema,
     campaignTestEmailSchema,
@@ -122,6 +123,16 @@ export const MailMarketingController = {
                 isCustomerWorkspace: req.user!.accountType === "CUSTOMER",
             }),
             "Mail Hub dashboard retrieved successfully.",
+        );
+    }),
+
+    getCampaignAnalytics: catchAsync(async (req: Request, res: Response) => {
+        const organizationId = getPathId(req.params.organizationId, "Organization ID");
+        const query = campaignAnalyticsQuerySchema.parse(req.query);
+        respond(
+            res,
+            await MarketingService.getCampaignAnalytics(organizationId, query),
+            "Campaign analytics retrieved successfully.",
         );
     }),
 

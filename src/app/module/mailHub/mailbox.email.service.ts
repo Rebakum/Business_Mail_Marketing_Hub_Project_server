@@ -185,6 +185,41 @@ function safeError(statusCode: number, message: string, cause?: unknown): AppErr
     return new AppError(statusCode, message, "", cause);
 }
 
+function isConfiguredCampaignOpenTrackingPixel(source: string | undefined): boolean {
+    if (!source || !envVars.MAILHUB_PUBLIC_API_URL) return false;
+    try {
+        const pixelUrl = new URL(source);
+        const configuredApiUrl = new URL(envVars.MAILHUB_PUBLIC_API_URL);
+        return pixelUrl.protocol === "https:" &&
+            configuredApiUrl.protocol === "https:" &&
+            pixelUrl.origin === configuredApiUrl.origin &&
+            /^\/api\/v1\/mail-hub\/t\/o\/[A-Za-z0-9_-]{43}$/.test(pixelUrl.pathname) &&
+            !pixelUrl.username &&
+            !pixelUrl.password &&
+            !pixelUrl.search &&
+            !pixelUrl.hash;
+    } catch {
+        return false;
+    }
+}
+
+function sanitizeOutgoingHtml(html: string): string {
+    return sanitizeHtml(html, {
+        allowedTags: [...sanitizeHtml.defaults.allowedTags, "img"],
+        allowedAttributes: {
+            ...sanitizeHtml.defaults.allowedAttributes,
+            img: ["src", "alt", "width", "height"],
+        },
+        allowedSchemes: sanitizeHtml.defaults.allowedSchemes,
+        allowedSchemesByTag: {
+            ...sanitizeHtml.defaults.allowedSchemesByTag,
+            img: ["https"],
+        },
+        exclusiveFilter: (frame) =>
+            frame.tag === "img" && !isConfiguredCampaignOpenTrackingPixel(frame.attribs.src),
+    });
+}
+
 function plainTextFromHtml(html: string): string {
     return sanitizeHtml(html, {
         allowedTags: ["br", "p", "div", "li"],
@@ -504,7 +539,7 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
             const bcc = addressList(input.bcc);
             let subject = input.subject ?? "";
             let text = input.text ?? "";
-            let html = input.html ? sanitizeHtml(input.html) : "";
+            let html = input.html ? sanitizeOutgoingHtml(input.html) : "";
             let inReplyTo: string | undefined;
             let references: string[] | undefined;
 
@@ -610,7 +645,7 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
 
             const attachments = validateOutgoingAttachments(outgoingAttachments);
             if (!to.length) throw safeError(status.BAD_REQUEST, "At least one recipient is required.");
-            let safeHtml = html ? sanitizeHtml(html) : "";
+            let safeHtml = html ? sanitizeOutgoingHtml(html) : "";
             if (!safeHtml && text) {
                 safeHtml = `<pre>${escapeHtml(text)}</pre>`;
             }

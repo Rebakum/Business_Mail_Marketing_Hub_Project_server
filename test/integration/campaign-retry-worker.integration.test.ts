@@ -4,10 +4,18 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Queue } from "bullmq";
 import { test } from "node:test";
 import { prisma } from "../../src/app/lib/prisma";
+import { createMockCampaignEmailProvider } from "../../src/app/module/mailHub/campaignEmailProvider";
 import { CampaignDetailsService } from "../../src/app/module/mailHub/campaignDetails.service";
 import { CAMPAIGN_QUEUE_NAME, createCampaignQueueConnection } from "../../src/app/module/mailHub/campaignQueue";
 import { campaignQueueJobId } from "../../src/app/module/mailHub/campaignQueueRecovery";
+import {
+    createCampaignTrackingPreparationStore,
+    prepareCampaignEmailTrackingInTransactionSafely,
+    type CampaignTrackingPreparationStore,
+    type PrepareCampaignEmailInput,
+} from "../../src/app/module/mailHub/campaignTracking.service";
 import { startCampaignWorker } from "../../src/app/module/mailHub/mailMarketing.queue";
+import { assertIsolatedWorkerIntegrationEndpoints } from "./campaign-worker.integration-setup";
 import {
     CAMPAIGN_RATE_LIMIT_RETRY_DELAY_MS,
     CAMPAIGN_RETRY_DELAYS_MS,
@@ -40,10 +48,32 @@ interface FixtureIds {
 
 const fixtures: FixtureIds[] = [];
 
+test("campaign worker integration requires local Redis on port 6380", () => {
+    const databaseUrl = process.env.MAILHUB_WORKER_IT_DATABASE_URL;
+    assert.ok(databaseUrl);
+    assert.doesNotThrow(() => assertIsolatedWorkerIntegrationEndpoints(
+        databaseUrl,
+        "redis://127.0.0.1:6380",
+    ));
+
+    for (const redisUrl of [
+        "redis://127.0.0.1",
+        "redis://127.0.0.1:6379",
+        "redis://127.0.0.1:6381",
+        "redis://192.0.2.1:6380",
+    ]) {
+        assert.throws(
+            () => assertIsolatedWorkerIntegrationEndpoints(databaseUrl, redisUrl),
+            /reject non-isolated database or Redis endpoints/,
+        );
+    }
+});
+
 async function createFixture(
     label: string,
     recipients: RecipientSeed[],
     campaignStatus: "RUNNING" | "FAILED" = "RUNNING",
+    createOutbox = true,
 ) {
     const suffix = randomUUID().replace(/-/g, "");
     const ids: FixtureIds = { campaignIds: [], contactIds: [] };
@@ -137,16 +167,18 @@ async function createFixture(
                 },
             });
         }
-        await prisma.campaignOutbox.create({
-            data: {
-                campaignId: campaign.id,
-                recipientId: recipient.id,
-                idempotencyKey: `recipient-${recipient.id}`,
-                type: "SEND_RECIPIENT",
-                status: seed.status === "FAILED" ? "PUBLISHED" : "PENDING",
-                publishedAt: seed.status === "FAILED" ? new Date() : null,
-            },
-        });
+        if (createOutbox) {
+            await prisma.campaignOutbox.create({
+                data: {
+                    campaignId: campaign.id,
+                    recipientId: recipient.id,
+                    idempotencyKey: `recipient-${recipient.id}`,
+                    type: "SEND_RECIPIENT",
+                    status: seed.status === "FAILED" ? "PUBLISHED" : "PENDING",
+                    publishedAt: seed.status === "FAILED" ? new Date() : null,
+                },
+            });
+        }
         createdRecipients.push(recipient.id);
     }
 
@@ -286,6 +318,320 @@ test("campaign retry worker integration uses isolated PostgreSQL, BullMQ, and mo
             await waitForJobState(queue, await jobIdForRecipient(recipientId), "completed");
             const campaign = await prisma.campaign.findUnique({ where: { id: fixture.campaignId } });
             assert.equal(campaign?.status, "COMPLETED");
+        });
+
+        await t.test("tracking preparation is transaction-scoped and retry-stable", async () => {
+            const fixture = await createFixture(
+                "tracking-lock",
+                [{ email: "tracking-lock@example.invalid", status: "FAILED" }],
+                "FAILED",
+                false,
+            );
+            const recipientId = fixture.recipientIds[0];
+            const input: PrepareCampaignEmailInput = {
+                organizationId: fixture.organizationId,
+                campaignId: fixture.campaignId,
+                recipientId,
+                html: '<html><body><a href="https://tracking-lock.example.invalid/path">Open</a></body></html>',
+                unsubscribeUrls: [],
+                trackingOrigin: "https://api.example.invalid",
+            };
+
+            const tokenHash = await prisma.$transaction(async (transaction) => {
+                await transaction.campaignRecipient.update({
+                    where: { id: recipientId },
+                    data: { status: "PROCESSING" },
+                });
+                const first = await prepareCampaignEmailTrackingInTransactionSafely(
+                    transaction,
+                    input,
+                );
+                assert.equal(first.trackingApplied, true);
+
+                const firstHref = /<a href="([^"]+)"/.exec(first.html)?.[1];
+                assert.ok(firstHref);
+                const firstUrl = new URL(firstHref);
+                const firstParts = firstUrl.pathname.split("/");
+                const firstToken = decodeURIComponent(firstParts[firstParts.length - 2]);
+                const firstLinkRef = decodeURIComponent(firstParts[firstParts.length - 1]);
+
+                const second = await prepareCampaignEmailTrackingInTransactionSafely(
+                    transaction,
+                    input,
+                );
+                assert.equal(second.trackingApplied, true);
+                assert.equal(second.html, first.html);
+
+                const secondHref = /<a href="([^"]+)"/.exec(second.html)?.[1];
+                assert.ok(secondHref);
+                const secondParts = new URL(secondHref).pathname.split("/");
+                assert.equal(
+                    decodeURIComponent(secondParts[secondParts.length - 2]),
+                    firstToken,
+                );
+                assert.equal(
+                    decodeURIComponent(secondParts[secondParts.length - 1]),
+                    firstLinkRef,
+                );
+
+                const recipient = await transaction.campaignRecipient.findUniqueOrThrow({
+                    where: { id: recipientId },
+                    select: { trackingTokenHash: true, status: true },
+                });
+                assert.equal(recipient.status, "PROCESSING");
+                assert.ok(recipient.trackingTokenHash);
+                return recipient.trackingTokenHash;
+            }, { timeout: 5_000 });
+
+            const recipient = await prisma.campaignRecipient.findUniqueOrThrow({
+                where: { id: recipientId },
+                select: { trackingTokenHash: true },
+            });
+            assert.equal(recipient.trackingTokenHash, tokenHash);
+        });
+
+        await t.test("tracking write failure rolls back to savepoint and does not block mock send", async () => {
+            const fixture = await createFixture(
+                "tracking-write-failure",
+                [{ email: "tracking-failure@example.invalid", status: "FAILED" }],
+                "FAILED",
+                false,
+            );
+            const recipientId = fixture.recipientIds[0];
+            const input: PrepareCampaignEmailInput = {
+                organizationId: fixture.organizationId,
+                campaignId: fixture.campaignId,
+                recipientId,
+                html: "<html><body><p>Safe fallback.</p></body></html>",
+                unsubscribeUrls: [],
+                trackingOrigin: "https://api.example.invalid",
+            };
+
+            const sendResult = await prisma.$transaction(async (transaction) => {
+                await transaction.campaignRecipient.update({
+                    where: { id: recipientId },
+                    data: { status: "PROCESSING" },
+                });
+                const recipient = await transaction.campaignRecipient.findUniqueOrThrow({
+                    where: { id: recipientId },
+                    select: { contactId: true },
+                });
+                const failingStore: CampaignTrackingPreparationStore = {
+                    async ensureRecipientTokenHash() {
+                        await transaction.campaignRecipient.create({
+                            data: {
+                                campaignId: fixture.campaignId,
+                                contactId: recipient.contactId,
+                            },
+                        });
+                        return true;
+                    },
+                    async upsertCampaignLink() {
+                        throw new Error("Unreachable after the simulated database error.");
+                    },
+                };
+                const prepared = await prepareCampaignEmailTrackingInTransactionSafely(
+                    transaction,
+                    input,
+                    failingStore,
+                    () => undefined,
+                );
+                assert.equal(prepared.trackingApplied, false);
+                assert.equal(prepared.html, input.html);
+
+                const result = await createMockCampaignEmailProvider().send(
+                    fixture.organizationId,
+                    "synthetic-mailbox",
+                    {
+                        mode: "new",
+                        to: ["tracking-failure@example.invalid"],
+                        cc: [],
+                        bcc: [],
+                        subject: "Synthetic tracking failure test",
+                        html: prepared.html,
+                        text: "Synthetic fallback.",
+                        attachments: [],
+                    },
+                    { saveToSent: false },
+                );
+                assert.equal(result.acceptedCount, 1);
+                await transaction.$queryRaw`SELECT 1`;
+                return result;
+            }, { timeout: 5_000 });
+            assert.equal(sendResult.acceptedRecipients[0], "tracking-failure@example.invalid");
+        });
+
+        await t.test("link upsert failure waits for parallel writes, rolls back, and still sends via mock", async () => {
+            const fixture = await createFixture(
+                "tracking-link-write-failure",
+                [{ email: "tracking-link-failure@example.invalid", status: "FAILED" }],
+                "FAILED",
+            );
+            const recipientId = fixture.recipientIds[0];
+            const failingUrl = "https://tracking-failure.example.invalid/path";
+            const delayedUrl = "https://tracking-delayed.example.invalid/path";
+            const input: PrepareCampaignEmailInput = {
+                organizationId: fixture.organizationId,
+                campaignId: fixture.campaignId,
+                recipientId,
+                html: `<html><body><a href="${failingUrl}">Failing write</a><a href="${delayedUrl}">Delayed write</a></body></html>`,
+                unsubscribeUrls: [],
+                trackingOrigin: "https://api.example.invalid",
+            };
+            const outboxBefore = await prisma.campaignOutbox.findUniqueOrThrow({
+                where: { recipientId },
+                select: { status: true, availableAt: true, lastErrorCode: true },
+            });
+
+            const sendResult = await prisma.$transaction(async (transaction) => {
+                await transaction.campaignRecipient.update({
+                    where: { id: recipientId },
+                    data: { status: "PROCESSING", attemptCount: 1 },
+                });
+                const recipient = await transaction.campaignRecipient.findUniqueOrThrow({
+                    where: { id: recipientId },
+                    select: { contactId: true },
+                });
+                const databaseStore = createCampaignTrackingPreparationStore(transaction);
+
+                let signalBothLinkWritesStarted!: () => void;
+                const bothLinkWritesStarted = new Promise<void>((resolve) => {
+                    signalBothLinkWritesStarted = resolve;
+                });
+                let signalLinkFailure!: () => void;
+                const linkFailureStarted = new Promise<void>((resolve) => {
+                    signalLinkFailure = resolve;
+                });
+                let releaseDelayedWrite!: () => void;
+                const delayedWriteRelease = new Promise<void>((resolve) => {
+                    releaseDelayedWrite = resolve;
+                });
+                let delayedWriteSettled = false;
+                let tokenPreparationSucceeded = false;
+                let fallbackLogged = false;
+                let linkWriteCount = 0;
+
+                const preparationStore: CampaignTrackingPreparationStore = {
+                    async ensureRecipientTokenHash(
+                        organizationId,
+                        campaignId,
+                        trackingRecipientId,
+                        tokenHash,
+                    ) {
+                        assert.equal(trackingRecipientId, recipientId);
+                        tokenPreparationSucceeded = await databaseStore.ensureRecipientTokenHash(
+                            organizationId,
+                            campaignId,
+                            trackingRecipientId,
+                            tokenHash,
+                        );
+                        return tokenPreparationSucceeded;
+                    },
+                    async upsertCampaignLink(
+                        organizationId,
+                        campaignId,
+                        originalUrl,
+                        urlHash,
+                    ) {
+                        linkWriteCount += 1;
+                        if (linkWriteCount === 2) signalBothLinkWritesStarted();
+                        await bothLinkWritesStarted;
+                        const link = await databaseStore.upsertCampaignLink(
+                            organizationId,
+                            campaignId,
+                            originalUrl,
+                            urlHash,
+                        );
+                        if (originalUrl === delayedUrl) {
+                            await delayedWriteRelease;
+                            delayedWriteSettled = true;
+                            return link;
+                        }
+                        if (originalUrl === failingUrl) {
+                            signalLinkFailure();
+                            throw new Error("Injected campaign tracked-link upsert failure.");
+                        }
+                        throw new Error("Unexpected campaign link in integration test.");
+                    },
+                };
+
+                const preparedPromise = prepareCampaignEmailTrackingInTransactionSafely(
+                    transaction,
+                    input,
+                    preparationStore,
+                    () => {
+                        fallbackLogged = true;
+                    },
+                );
+                const linkFailureObserved = await Promise.race([
+                    linkFailureStarted.then(() => true),
+                    sleep(1_000).then(() => false),
+                ]);
+                await sleep(0);
+                const fallbackStartedBeforeDelayedWriteSettled = fallbackLogged;
+                const delayedWriteSettledBeforeRelease = delayedWriteSettled;
+                releaseDelayedWrite();
+                const prepared = await preparedPromise;
+
+                assert.equal(linkFailureObserved, true);
+                assert.equal(fallbackStartedBeforeDelayedWriteSettled, false);
+                assert.equal(delayedWriteSettledBeforeRelease, false);
+                assert.equal(delayedWriteSettled, true);
+                assert.equal(tokenPreparationSucceeded, true);
+                assert.equal(prepared.trackingApplied, false);
+                assert.equal(fallbackLogged, true);
+                assert.equal(prepared.html, input.html);
+                assert.equal(await transaction.campaignTrackedLink.count({
+                    where: { campaignId: fixture.campaignId },
+                }), 0);
+
+                const currentRecipient = await transaction.campaignRecipient.findUniqueOrThrow({
+                    where: { id: recipientId },
+                    select: { status: true, attemptCount: true, trackingTokenHash: true },
+                });
+                assert.equal(currentRecipient.status, "PROCESSING");
+                assert.equal(currentRecipient.attemptCount, 1);
+                assert.equal(currentRecipient.trackingTokenHash, null);
+
+                const result = await createMockCampaignEmailProvider().send(
+                    fixture.organizationId,
+                    "synthetic-mailbox",
+                    {
+                        mode: "new",
+                        to: ["tracking-link-failure@example.invalid"],
+                        cc: [],
+                        bcc: [],
+                        subject: "Synthetic link tracking failure test",
+                        html: prepared.html,
+                        text: "Synthetic fallback.",
+                        attachments: [],
+                    },
+                    { saveToSent: false },
+                );
+                assert.equal(result.acceptedCount, 1);
+                assert.equal(await transaction.campaignDeliveryAttempt.count({
+                    where: { recipientId },
+                }), 0);
+                await transaction.$queryRaw`SELECT 1`;
+                return result;
+            }, { timeout: 5_000 });
+
+            assert.equal(sendResult.acceptedRecipients[0], "tracking-link-failure@example.invalid");
+            assert.equal(await prisma.campaignTrackedLink.count({
+                where: { campaignId: fixture.campaignId },
+            }), 0);
+            assert.deepEqual(await prisma.campaignRecipient.findUniqueOrThrow({
+                where: { id: recipientId },
+                select: { status: true, attemptCount: true, trackingTokenHash: true },
+            }), {
+                status: "PROCESSING",
+                attemptCount: 1,
+                trackingTokenHash: null,
+            });
+            assert.deepEqual(await prisma.campaignOutbox.findUniqueOrThrow({
+                where: { recipientId },
+                select: { status: true, availableAt: true, lastErrorCode: true },
+            }), outboxBefore);
         });
 
         await t.test("TEMPORARY_FAILURE schedules the configured retry and enforces the maximum", async () => {

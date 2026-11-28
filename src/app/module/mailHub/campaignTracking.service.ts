@@ -59,7 +59,22 @@ export interface CampaignTrackingStore {
     recordEvent(input: TrackingEventInput): Promise<void>;
 }
 
-interface PrepareCampaignEmailInput {
+export interface CampaignTrackingPreparationStore {
+    ensureRecipientTokenHash(
+        organizationId: string,
+        campaignId: string,
+        recipientId: string,
+        tokenHash: string,
+    ): Promise<boolean>;
+    upsertCampaignLink(
+        organizationId: string,
+        campaignId: string,
+        originalUrl: string,
+        urlHash: string,
+    ): Promise<{ organizationId: string; campaignId: string; linkRef: string }>;
+}
+
+export interface PrepareCampaignEmailInput {
     organizationId: string;
     campaignId: string;
     recipientId: string;
@@ -69,7 +84,10 @@ interface PrepareCampaignEmailInput {
 }
 
 interface TrackingService {
-    prepareEmail(input: PrepareCampaignEmailInput): Promise<{ html: string }>;
+    prepareEmail(
+        input: PrepareCampaignEmailInput,
+        preparationStore?: CampaignTrackingPreparationStore,
+    ): Promise<{ html: string }>;
     resolveRecipient(token: string): Promise<{
         recipient: CampaignTrackingRecipient;
         tokenHash: string;
@@ -144,6 +162,7 @@ function buildSanitizerOptions(
         tagName: string;
         attribs: Record<string, string>;
     },
+    exclusiveFilter?: sanitizeHtml.IOptions["exclusiveFilter"],
 ): sanitizeHtml.IOptions {
     return {
         allowedTags: TRACKING_ALLOWED_TAGS,
@@ -154,6 +173,7 @@ function buildSanitizerOptions(
             img: ["https"],
         },
         transformTags: transformAnchor ? { a: transformAnchor } : undefined,
+        exclusiveFilter,
     };
 }
 
@@ -171,43 +191,72 @@ function insertPixelAtHtmlEnd(html: string, pixelHtml: string): string {
     return `${html.slice(0, closingBodyIndex)}${pixelHtml}${html.slice(closingBodyIndex)}`;
 }
 
+function isOpenTrackingPixelUrl(value: string | undefined, trackingOrigin: string): boolean {
+    if (!value) return false;
+    try {
+        const pixelUrl = new URL(value);
+        const expectedOrigin = new URL(trackingOrigin);
+        return pixelUrl.protocol === "https:" &&
+            pixelUrl.origin === expectedOrigin.origin &&
+            /^\/api\/v1\/mail-hub\/t\/o\/[A-Za-z0-9_-]{43}$/.test(pixelUrl.pathname) &&
+            !pixelUrl.username &&
+            !pixelUrl.password &&
+            !pixelUrl.search &&
+            !pixelUrl.hash;
+    } catch {
+        return false;
+    }
+}
+
+type CampaignTrackingPreparationClient = Pick<
+    typeof prisma,
+    "campaignRecipient" | "campaignTrackedLink"
+>;
+
+export function createCampaignTrackingPreparationStore(
+    client: CampaignTrackingPreparationClient,
+): CampaignTrackingPreparationStore {
+    return {
+        async ensureRecipientTokenHash(organizationId, campaignId, recipientId, tokenHash) {
+            await client.campaignRecipient.updateMany({
+                where: {
+                    id: recipientId,
+                    campaignId,
+                    campaign: { organizationId },
+                    trackingTokenHash: null,
+                },
+                data: { trackingTokenHash: tokenHash },
+            });
+            const recipient = await client.campaignRecipient.findFirst({
+                where: {
+                    id: recipientId,
+                    campaignId,
+                    campaign: { organizationId },
+                    trackingTokenHash: tokenHash,
+                },
+                select: { id: true },
+            });
+            return recipient !== null;
+        },
+        async upsertCampaignLink(organizationId, campaignId, originalUrl, urlHash) {
+            return client.campaignTrackedLink.upsert({
+                where: { campaignId_urlHash: { campaignId, urlHash } },
+                create: {
+                    organizationId,
+                    campaignId,
+                    linkRef: randomUUID(),
+                    originalUrl,
+                    urlHash,
+                },
+                update: {},
+                select: { organizationId: true, campaignId: true, linkRef: true },
+            });
+        },
+    };
+}
+
 const prismaCampaignTrackingStore: CampaignTrackingStore = {
-    async ensureRecipientTokenHash(organizationId, campaignId, recipientId, tokenHash) {
-        await prisma.campaignRecipient.updateMany({
-            where: {
-                id: recipientId,
-                campaignId,
-                campaign: { organizationId },
-                trackingTokenHash: null,
-            },
-            data: { trackingTokenHash: tokenHash },
-        });
-        const recipient = await prisma.campaignRecipient.findFirst({
-            where: {
-                id: recipientId,
-                campaignId,
-                campaign: { organizationId },
-                trackingTokenHash: tokenHash,
-            },
-            select: { id: true },
-        });
-        return recipient !== null;
-    },
-    async upsertCampaignLink(organizationId, campaignId, originalUrl, urlHash) {
-        const link = await prisma.campaignTrackedLink.upsert({
-            where: { campaignId_urlHash: { campaignId, urlHash } },
-            create: {
-                organizationId,
-                campaignId,
-                linkRef: randomUUID(),
-                originalUrl,
-                urlHash,
-            },
-            update: {},
-            select: { organizationId: true, campaignId: true, linkRef: true },
-        });
-        return link;
-    },
+    ...createCampaignTrackingPreparationStore(prisma),
     async findRecipientByTokenHash(tokenHash) {
         const recipient = await prisma.campaignRecipient.findFirst({
             where: {
@@ -306,77 +355,98 @@ export function createCampaignTrackingService(
     }
 
     return {
-        async prepareEmail(input) {
-            const token = deriveCampaignTrackingToken(
-                input.organizationId,
-                input.recipientId,
-                secretProvider() ?? "",
-            );
-            const tokenHash = hashCampaignTrackingToken(token);
-            if (!await store.ensureRecipientTokenHash(
-                input.organizationId,
-                input.campaignId,
-                input.recipientId,
-                tokenHash,
-            )) {
-                throw new Error("Campaign tracking token could not be persisted.");
-            }
-
-            const excludedUrls = new Set(
-                input.unsubscribeUrls
-                    .map((url) => {
-                        try {
-                            return new URL(url).toString();
-                        } catch {
-                            return null;
-                        }
-                    })
-                    .filter((url): url is string => url !== null),
-            );
-            const urls = new Set<string>();
-            const sanitizedHtml = sanitizeHtml(input.html, buildSanitizerOptions((tagName, attribs) => {
-                const normalizedUrl = attribs.href ? normalizedHttpUrl(attribs.href) : null;
-                if (normalizedUrl && !excludedUrls.has(normalizedUrl)) urls.add(normalizedUrl);
-                return { tagName, attribs };
-            }));
-
-            const trackedUrls = new Map<string, string>();
-            await Promise.all([...urls].map(async (url) => {
-                const urlHash = createHash("sha256").update(url, "utf8").digest("hex");
-                const link = await store.upsertCampaignLink(
+        async prepareEmail(input, preparationStore = store) {
+            let failureCode: CampaignTrackingPreparationFailureCode = "token_generation_failed";
+            try {
+                const token = deriveCampaignTrackingToken(
+                    input.organizationId,
+                    input.recipientId,
+                    secretProvider() ?? "",
+                );
+                const tokenHash = hashCampaignTrackingToken(token);
+                failureCode = "recipient_token_persistence_failed";
+                if (!await preparationStore.ensureRecipientTokenHash(
                     input.organizationId,
                     input.campaignId,
-                    url,
-                    urlHash,
-                );
-                if (
-                    link.organizationId !== input.organizationId ||
-                    link.campaignId !== input.campaignId
-                ) {
-                    throw new Error("Campaign tracked link scope did not match.");
+                    input.recipientId,
+                    tokenHash,
+                )) {
+                    throw new Error("Campaign tracking token could not be persisted.");
                 }
-                const clickPath = `/api/v1/mail-hub/t/c/${encodeURIComponent(token)}/${encodeURIComponent(link.linkRef)}`;
-                trackedUrls.set(url, trackingUrl(input.trackingOrigin, clickPath));
-            }));
 
-            const rewrittenHtml = sanitizeHtml(
-                sanitizedHtml,
-                buildSanitizerOptions((tagName, attribs) => {
-                    const normalizedUrl = attribs.href ? normalizedHttpUrl(attribs.href) : null;
-                    const trackedUrl = normalizedUrl ? trackedUrls.get(normalizedUrl) : undefined;
-                    return {
-                        tagName,
-                        attribs: trackedUrl ? { ...attribs, href: trackedUrl } : attribs,
-                    };
-                }),
-            );
-            const pixelUrl = trackingUrl(
-                input.trackingOrigin,
-                `/api/v1/mail-hub/t/o/${encodeURIComponent(token)}`,
-            );
-            const pixelHtml = `<img src="${pixelUrl}" width="1" height="1" alt="" />`;
-            const withPixel = insertPixelAtHtmlEnd(rewrittenHtml, pixelHtml);
-            return { html: sanitizeHtml(withPixel, buildSanitizerOptions()) };
+                const excludedUrls = new Set(
+                    input.unsubscribeUrls
+                        .map((url) => {
+                            try {
+                                return new URL(url).toString();
+                            } catch {
+                                return null;
+                            }
+                        })
+                        .filter((url): url is string => url !== null),
+                );
+                const urls = new Set<string>();
+                failureCode = "html_sanitization_failed";
+                const sanitizedHtml = sanitizeHtml(
+                    input.html,
+                    buildSanitizerOptions(
+                        (tagName, attribs) => {
+                            const normalizedUrl = attribs.href ? normalizedHttpUrl(attribs.href) : null;
+                            if (normalizedUrl && !excludedUrls.has(normalizedUrl)) urls.add(normalizedUrl);
+                            return { tagName, attribs };
+                        },
+                        (frame) => frame.tag === "img" &&
+                            isOpenTrackingPixelUrl(frame.attribs.src, input.trackingOrigin),
+                    ),
+                );
+
+                const trackedUrls = new Map<string, string>();
+                failureCode = "click_link_persistence_failed";
+                const linkWrites = await Promise.allSettled([...urls].map(async (url) => {
+                    const urlHash = createHash("sha256").update(url, "utf8").digest("hex");
+                    const link = await preparationStore.upsertCampaignLink(
+                        input.organizationId,
+                        input.campaignId,
+                        url,
+                        urlHash,
+                    );
+                    if (
+                        link.organizationId !== input.organizationId ||
+                        link.campaignId !== input.campaignId
+                    ) {
+                        throw new Error("Campaign tracked link scope did not match.");
+                    }
+                    const clickPath = `/api/v1/mail-hub/t/c/${encodeURIComponent(token)}/${encodeURIComponent(link.linkRef)}`;
+                    trackedUrls.set(url, trackingUrl(input.trackingOrigin, clickPath));
+                }));
+                const failedLinkWrite = linkWrites.find(
+                    (result): result is PromiseRejectedResult => result.status === "rejected",
+                );
+                if (failedLinkWrite) throw failedLinkWrite.reason;
+
+                failureCode = "html_sanitization_failed";
+                const rewrittenHtml = sanitizeHtml(
+                    sanitizedHtml,
+                    buildSanitizerOptions((tagName, attribs) => {
+                        const normalizedUrl = attribs.href ? normalizedHttpUrl(attribs.href) : null;
+                        const trackedUrl = normalizedUrl ? trackedUrls.get(normalizedUrl) : undefined;
+                        return {
+                            tagName,
+                            attribs: trackedUrl ? { ...attribs, href: trackedUrl } : attribs,
+                        };
+                    }),
+                );
+                failureCode = "tracking_url_generation_failed";
+                const pixelUrl = trackingUrl(
+                    input.trackingOrigin,
+                    `/api/v1/mail-hub/t/o/${encodeURIComponent(token)}`,
+                );
+                const pixelHtml = `<img src="${pixelUrl}" width="1" height="1" alt="" />`;
+                const withPixel = insertPixelAtHtmlEnd(rewrittenHtml, pixelHtml);
+                return { html: sanitizeHtml(withPixel, buildSanitizerOptions()) };
+            } catch {
+                throw new CampaignTrackingPreparationError(failureCode);
+            }
         },
         async resolveRecipient(token) {
             return resolveRecipient(token);
@@ -422,10 +492,28 @@ export function createCampaignTrackingService(
     };
 }
 
+export type CampaignTrackingPreparationFailureCode =
+    | "token_generation_failed"
+    | "recipient_token_persistence_failed"
+    | "click_link_persistence_failed"
+    | "html_sanitization_failed"
+    | "tracking_url_generation_failed"
+    | "unknown_preparation_failure";
+
+class CampaignTrackingPreparationError extends Error {
+    constructor(readonly failureCode: CampaignTrackingPreparationFailureCode) {
+        super("Campaign tracking preparation failed.");
+        this.name = "CampaignTrackingPreparationError";
+    }
+}
+
 export async function prepareCampaignEmailTrackingSafely(
     service: Pick<TrackingService, "prepareEmail">,
     input: PrepareCampaignEmailInput,
-    log: (message: string, metadata: { errorType: string }) => void = (message, metadata) => {
+    log: (
+        message: string,
+        metadata: { failureCode: CampaignTrackingPreparationFailureCode },
+    ) => void = (message, metadata) => {
         console.error(message, metadata);
     },
 ): Promise<{ html: string; trackingApplied: boolean }> {
@@ -433,13 +521,43 @@ export async function prepareCampaignEmailTrackingSafely(
         const prepared = await service.prepareEmail(input);
         return { html: prepared.html, trackingApplied: true };
     } catch (error) {
-        const errorType = error instanceof Error &&
-            /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(error.constructor.name)
-            ? error.constructor.name
-            : "UnknownError";
-        log("Campaign tracking could not be prepared; sending without tracking.", { errorType });
+        const failureCode = error instanceof CampaignTrackingPreparationError
+            ? error.failureCode
+            : "unknown_preparation_failure";
+        log("Campaign tracking could not be prepared; sending without tracking.", { failureCode });
         return { html: input.html, trackingApplied: false };
     }
+}
+
+type CampaignTrackingTransactionClient = CampaignTrackingPreparationClient &
+    Pick<typeof prisma, "$executeRaw">;
+
+export async function prepareCampaignEmailTrackingInTransactionSafely(
+    transaction: CampaignTrackingTransactionClient,
+    input: PrepareCampaignEmailInput,
+    preparationStore: CampaignTrackingPreparationStore =
+        createCampaignTrackingPreparationStore(transaction),
+    log?: (
+        message: string,
+        metadata: { failureCode: CampaignTrackingPreparationFailureCode },
+    ) => void,
+): Promise<{ html: string; trackingApplied: boolean }> {
+    await transaction.$executeRaw`SAVEPOINT campaign_tracking_prepare`;
+    const prepared = await prepareCampaignEmailTrackingSafely(
+        {
+            prepareEmail: (email) =>
+                campaignTrackingService.prepareEmail(email, preparationStore),
+        },
+        input,
+        log,
+    );
+    if (prepared.trackingApplied) {
+        await transaction.$executeRaw`RELEASE SAVEPOINT campaign_tracking_prepare`;
+    } else {
+        await transaction.$executeRaw`ROLLBACK TO SAVEPOINT campaign_tracking_prepare`;
+        await transaction.$executeRaw`RELEASE SAVEPOINT campaign_tracking_prepare`;
+    }
+    return prepared;
 }
 
 export const campaignTrackingService = createCampaignTrackingService();

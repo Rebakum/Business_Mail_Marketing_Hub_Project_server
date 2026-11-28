@@ -131,6 +131,65 @@ export function campaignDashboardCounts(statusCounts: Record<string, number>) {
     };
 }
 
+export function campaignAnalyticsCounts(
+    campaignStatusCounts: Record<string, number>,
+    recipientStatusCounts: Record<string, number>,
+    acceptedSubmissions: number,
+    retryAttempts: number,
+) {
+    const sum = (counts: Record<string, number>) =>
+        Object.values(counts).reduce((total, count) => total + count, 0);
+    const countStatuses = (counts: Record<string, number>, statuses: readonly string[]) =>
+        statuses.reduce((total, status) => total + (counts[status] ?? 0), 0);
+    const recipientTotal = sum(recipientStatusCounts);
+    const queued = countStatuses(recipientStatusCounts, QUEUED_RECIPIENT_STATUSES);
+    const acceptedCurrentStatuses = countStatuses(recipientStatusCounts, SUBMITTED_RECIPIENT_STATUSES);
+    const bounced = recipientStatusCounts.BOUNCED ?? 0;
+    const failed = recipientStatusCounts.FAILED ?? 0;
+
+    return {
+        campaigns: {
+            total: sum(campaignStatusCounts),
+            draft: campaignStatusCounts.DRAFT ?? 0,
+            scheduled: campaignStatusCounts.SCHEDULED ?? 0,
+            running: campaignStatusCounts.RUNNING ?? 0,
+            completed: campaignStatusCounts.COMPLETED ?? 0,
+            failed: campaignStatusCounts.FAILED ?? 0,
+            paused: campaignStatusCounts.PAUSED ?? 0,
+            canceled: campaignStatusCounts.CANCELED ?? 0,
+        },
+        recipients: {
+            total: recipientTotal,
+            queued,
+            accepted: acceptedSubmissions,
+            bounced,
+            failed,
+            other: Math.max(recipientTotal - queued - acceptedCurrentStatuses - bounced - failed, 0),
+            retryAttempts,
+        },
+    };
+}
+
+export interface CampaignDailyActivityRow {
+    date: string;
+    accepted: number;
+    failed: number;
+}
+
+export function buildCampaignDailyActivity(
+    startDate: Date,
+    endDateExclusive: Date,
+    rows: CampaignDailyActivityRow[],
+): CampaignDailyActivityRow[] {
+    const byDate = new Map(rows.map((row) => [row.date, row]));
+    const history: CampaignDailyActivityRow[] = [];
+    for (const date = new Date(startDate); date < endDateExclusive; date.setUTCDate(date.getUTCDate() + 1)) {
+        const key = date.toISOString().slice(0, 10);
+        history.push(byDate.get(key) ?? { date: key, accepted: 0, failed: 0 });
+    }
+    return history;
+}
+
 export function hasMissingRecipientSnapshot(status: string, recipientCount: number): boolean {
     return status !== "DRAFT" && recipientCount === 0;
 }
