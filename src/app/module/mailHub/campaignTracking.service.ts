@@ -49,7 +49,14 @@ export interface CampaignTrackingStore {
         campaignId: string,
         originalUrl: string,
         urlHash: string,
-    ): Promise<{ organizationId: string; campaignId: string; linkRef: string }>;
+    ): Promise<{ organizationId: string; campaignId: string; linkRef: string; originalUrl?: string }>;
+    updateCampaignLinkOriginalUrl?(
+        organizationId: string,
+        campaignId: string,
+        linkRef: string,
+        expectedOriginalUrl: string,
+        originalUrl: string,
+    ): Promise<string>;
     findRecipientByTokenHash(tokenHash: string): Promise<CampaignTrackingRecipient | null>;
     findCampaignLink(
         organizationId: string,
@@ -71,12 +78,20 @@ export interface CampaignTrackingPreparationStore {
         campaignId: string,
         originalUrl: string,
         urlHash: string,
-    ): Promise<{ organizationId: string; campaignId: string; linkRef: string }>;
+    ): Promise<{ organizationId: string; campaignId: string; linkRef: string; originalUrl?: string }>;
+    updateCampaignLinkOriginalUrl?(
+        organizationId: string,
+        campaignId: string,
+        linkRef: string,
+        expectedOriginalUrl: string,
+        originalUrl: string,
+    ): Promise<string>;
 }
 
 export interface PrepareCampaignEmailInput {
     organizationId: string;
     campaignId: string;
+    campaignName?: string;
     recipientId: string;
     html: string;
     unsubscribeUrls: string[];
@@ -154,6 +169,53 @@ function normalizedHttpUrl(value: string): string | null {
         return url.toString();
     } catch {
         return null;
+    }
+}
+
+function hasCampaignUtmParameter(value: string): boolean {
+    try {
+        const url = new URL(value);
+        let found = false;
+        url.searchParams.forEach((_value, key) => {
+            if (/^utm_/i.test(key)) found = true;
+        });
+        return found;
+    } catch {
+        return false;
+    }
+}
+
+function campaignUtmSlug(name: string | undefined, campaignId: string): string {
+    const slug = (name ?? "")
+        .toLowerCase()
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 60)
+        .replace(/-+$/g, "");
+    return slug || campaignId.slice(0, 8).toLowerCase();
+}
+
+function campaignUtmUrl(
+    originalUrl: string,
+    campaignId: string,
+    campaignName: string | undefined,
+    linkRef: string,
+): string {
+    try {
+        const url = new URL(originalUrl);
+        if (
+            (url.protocol !== "http:" && url.protocol !== "https:") ||
+            hasCampaignUtmParameter(originalUrl)
+        ) return originalUrl;
+        url.searchParams.set("utm_source", "resurpass");
+        url.searchParams.set("utm_medium", "email");
+        url.searchParams.set("utm_campaign", campaignUtmSlug(campaignName, campaignId));
+        url.searchParams.set("utm_content", linkRef);
+        return url.toString();
+    } catch {
+        return originalUrl;
     }
 }
 
@@ -249,8 +311,31 @@ export function createCampaignTrackingPreparationStore(
                     urlHash,
                 },
                 update: {},
-                select: { organizationId: true, campaignId: true, linkRef: true },
+                select: { organizationId: true, campaignId: true, linkRef: true, originalUrl: true },
             });
+        },
+        async updateCampaignLinkOriginalUrl(
+            organizationId,
+            campaignId,
+            linkRef,
+            expectedOriginalUrl,
+            originalUrl,
+        ) {
+            await client.campaignTrackedLink.updateMany({
+                where: {
+                    organizationId,
+                    campaignId,
+                    linkRef,
+                    originalUrl: expectedOriginalUrl,
+                },
+                data: { originalUrl },
+            });
+            const link = await client.campaignTrackedLink.findFirst({
+                where: { organizationId, campaignId, linkRef },
+                select: { originalUrl: true },
+            });
+            if (!link) throw new Error("Campaign tracked link could not be retrieved.");
+            return link.originalUrl;
         },
     };
 }
@@ -415,6 +500,28 @@ export function createCampaignTrackingService(
                         link.campaignId !== input.campaignId
                     ) {
                         throw new Error("Campaign tracked link scope did not match.");
+                    }
+                    const storedOriginalUrl = link.originalUrl ?? url;
+                    if (
+                        preparationStore.updateCampaignLinkOriginalUrl &&
+                        !hasCampaignUtmParameter(url) &&
+                        !hasCampaignUtmParameter(storedOriginalUrl)
+                    ) {
+                        const destination = campaignUtmUrl(
+                            url,
+                            input.campaignId,
+                            input.campaignName,
+                            link.linkRef,
+                        );
+                        if (destination !== url) {
+                            await preparationStore.updateCampaignLinkOriginalUrl(
+                                input.organizationId,
+                                input.campaignId,
+                                link.linkRef,
+                                storedOriginalUrl,
+                                destination,
+                            );
+                        }
                     }
                     const clickPath = `/api/v1/mail-hub/t/c/${encodeURIComponent(token)}/${encodeURIComponent(link.linkRef)}`;
                     trackedUrls.set(url, trackingUrl(input.trackingOrigin, clickPath));

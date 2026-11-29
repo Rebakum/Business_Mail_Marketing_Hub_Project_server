@@ -868,6 +868,7 @@ async function sendRecipient(
                 {
                     organizationId: campaign.organizationId,
                     campaignId: campaign.id,
+                    campaignName: campaign.name,
                     recipientId,
                     html: rendered.html,
                     unsubscribeUrls: [unsubscribeUrl, oneClickUnsubscribeUrl],

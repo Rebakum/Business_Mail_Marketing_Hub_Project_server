@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import type { Request, Response } from "express";
 import {
@@ -73,7 +74,19 @@ function createHarness(options: { failEvents?: boolean } = {}) {
                 organizationId: link.organizationId,
                 campaignId: link.campaignId,
                 linkRef: link.linkRef,
+                originalUrl: link.originalUrl,
             };
+        },
+        async updateCampaignLinkOriginalUrl(orgId, campId, linkRef, expectedOriginalUrl, originalUrl) {
+            const link = [...links.values()].find((item) =>
+                item.organizationId === orgId &&
+                item.campaignId === campId &&
+                item.linkRef === linkRef);
+            if (link && link.originalUrl === expectedOriginalUrl) {
+                link.originalUrl = originalUrl;
+            }
+            if (!link) throw new Error("Campaign tracked link not found.");
+            return link.originalUrl;
         },
         async findRecipientByTokenHash(tokenHash) {
             const recipient = [...recipients.values()].find((item) => item.hash === tokenHash);
@@ -131,10 +144,12 @@ function preparationInput(
     campaignId = campaignA,
     recipientId = "recipient-a",
     html = "<html><body><p>Hi</p></body></html>",
+    campaignName = "Campaign A",
 ) {
     return {
         organizationId,
         campaignId,
+        campaignName,
         recipientId,
         html,
         unsubscribeUrls: [
@@ -268,6 +283,128 @@ test("HTML rewrite tracks HTTP links only, keeps unsubscribe and non-HTTP links,
     const pixelIndex = prepared.html.indexOf('width="1"');
     assert.ok(pixelIndex >= 0 && pixelIndex < bodyEnd);
     assert.equal(harness.links.size, 1);
+    const trackedLink = [...harness.links.values()][0];
+    assert.ok(trackedLink);
+    const destination = new URL(trackedLink.originalUrl);
+    assert.equal(destination.searchParams.get("a"), "1");
+    assert.equal(destination.searchParams.get("b"), "2");
+    assert.equal(destination.searchParams.get("utm_source"), "resurpass");
+    assert.equal(destination.searchParams.get("utm_medium"), "email");
+    assert.equal(destination.searchParams.get("utm_campaign"), "campaign-a");
+    assert.equal(destination.searchParams.get("utm_content"), trackedLink.linkRef);
+});
+
+test("campaign link UTM preserves query and fragment, skips existing UTM parameters, and excludes personal data", async () => {
+    const harness = createHarness();
+    const rawUrl = "https://destination.example.invalid/path?a=one&b=two#section";
+    await harness.service.prepareEmail(preparationInput(
+        organizationA,
+        campaignA,
+        "private-recipient-id",
+        `<a href="${rawUrl}">tracked</a>`,
+        "Launch 2026",
+    ));
+    const generated = [...harness.links.values()][0];
+    assert.ok(generated);
+    const destination = new URL(generated.originalUrl);
+    assert.equal(destination.pathname, "/path");
+    assert.equal(destination.searchParams.get("a"), "one");
+    assert.equal(destination.searchParams.get("b"), "two");
+    assert.equal(destination.hash, "#section");
+    assert.equal(destination.searchParams.get("utm_source"), "resurpass");
+    assert.equal(destination.searchParams.get("utm_medium"), "email");
+    assert.equal(destination.searchParams.get("utm_campaign"), "launch-2026");
+    assert.equal(destination.searchParams.get("utm_content"), generated.linkRef);
+    assert.doesNotMatch(generated.originalUrl, /private-recipient-id|person@example\.invalid/);
+
+    const existingUtmUrl = "https://destination.example.invalid/already?x=1&utm_campaign=custom#part";
+    await harness.service.prepareEmail(preparationInput(
+        organizationA,
+        "campaign-b",
+        "recipient-b",
+        `<a href="${existingUtmUrl}">existing</a>`,
+        "Different Name",
+    ));
+    const existing = [...harness.links.values()].find((link) => link.campaignId === "campaign-b");
+    assert.ok(existing);
+    assert.equal(existing.originalUrl, new URL(existingUtmUrl).toString());
+    assert.equal(new URL(existing.originalUrl).searchParams.get("utm_campaign"), "custom");
+    assert.equal(new URL(existing.originalUrl).searchParams.has("utm_source"), false);
+});
+
+test("legacy tracked links gain UTM once and keep their original linkRef after campaign rename", async () => {
+    const harness = createHarness();
+    const rawUrl = new URL("https://destination.example.invalid/legacy?keep=yes#anchor").toString();
+    const urlHash = createHash("sha256").update(rawUrl, "utf8").digest("hex");
+    const key = `${campaignA}:${urlHash}`;
+    harness.links.set(key, {
+        organizationId: organizationA,
+        campaignId: campaignA,
+        linkRef: "legacy-link-ref",
+        originalUrl: rawUrl,
+        urlHash,
+    });
+
+    await harness.service.prepareEmail(preparationInput(
+        organizationA,
+        campaignA,
+        "recipient-a",
+        `<a href="${rawUrl}">legacy</a>`,
+        "Original Campaign Name",
+    ));
+    const link = harness.links.get(key);
+    assert.ok(link);
+    assert.equal(link.linkRef, "legacy-link-ref");
+    const firstDestination = link.originalUrl;
+    assert.equal(new URL(firstDestination).searchParams.get("utm_campaign"), "original-campaign-name");
+
+    await harness.service.prepareEmail(preparationInput(
+        organizationA,
+        campaignA,
+        "recipient-b",
+        `<a href="${rawUrl}">legacy</a>`,
+        "Renamed Campaign",
+    ));
+    assert.equal(harness.links.size, 1);
+    assert.equal(harness.links.get(key)?.linkRef, "legacy-link-ref");
+    assert.equal(harness.links.get(key)?.originalUrl, firstDestination);
+});
+
+test("campaign names slug to ASCII and fall back to the campaign ID when no slug remains", async () => {
+    const harness = createHarness();
+    const url = "https://destination.example.invalid/slug";
+    await harness.service.prepareEmail(preparationInput(
+        organizationA,
+        campaignA,
+        "recipient-a",
+        `<a href="${url}">accented</a>`,
+        "Báñez & 東京",
+    ));
+    const accented = [...harness.links.values()][0];
+    assert.ok(accented);
+    assert.equal(new URL(accented.originalUrl).searchParams.get("utm_campaign"), "banez");
+
+    await harness.service.prepareEmail(preparationInput(
+        organizationA,
+        "fallback-id-123",
+        "recipient-b",
+        `<a href="${url}">non-ascii</a>`,
+        "বাংলা",
+    ));
+    const fallback = [...harness.links.values()].find((link) => link.campaignId === "fallback-id-123");
+    assert.ok(fallback);
+    assert.equal(new URL(fallback.originalUrl).searchParams.get("utm_campaign"), "fallback");
+
+    await harness.service.prepareEmail(preparationInput(
+        organizationA,
+        "long-slug-id",
+        "recipient-c",
+        `<a href="${url}">long</a>`,
+        "A".repeat(75),
+    ));
+    const longSlug = [...harness.links.values()].find((link) => link.campaignId === "long-slug-id");
+    assert.ok(longSlug);
+    assert.equal(new URL(longSlug.originalUrl).searchParams.get("utm_campaign")?.length, 60);
 });
 
 test("same campaign URL reuses linkRef across recipients and retries; personalized URLs differ", async () => {
@@ -328,13 +465,21 @@ test("tokens and linkRefs are bound to their recipient campaign and organization
     const crossCampaign = await harness.service.resolveClick(tokenA, entries[1].linkRef);
     const crossOrganization = await harness.service.resolveClick(tokenB, entries[0].linkRef);
     assert.equal(invalid, null);
-    assert.equal(validLinkA?.destination, "https://destination.example.invalid/a");
-    assert.equal(validLinkB?.destination, "https://destination.example.invalid/b");
+    const destinationA = new URL(validLinkA?.destination ?? "https://invalid.example.invalid");
+    assert.equal(destinationA.origin, "https://destination.example.invalid");
+    assert.equal(destinationA.pathname, "/a");
+    assert.equal(destinationA.searchParams.get("utm_source"), "resurpass");
+    const destinationB = new URL(validLinkB?.destination ?? "https://invalid.example.invalid");
+    assert.equal(destinationB.origin, "https://destination.example.invalid");
+    assert.equal(destinationB.pathname, "/b");
+    assert.equal(destinationB.searchParams.get("utm_source"), "resurpass");
     assert.equal(crossCampaign, null);
     assert.equal(crossOrganization, null);
 
     const maliciousLink = entries[0];
     maliciousLink.originalUrl = "javascript:alert(1)";
+    assert.equal(await harness.service.resolveClick(tokenA, maliciousLink.linkRef), null);
+    maliciousLink.originalUrl = "ftp://destination.example.invalid/file";
     assert.equal(await harness.service.resolveClick(tokenA, maliciousLink.linkRef), null);
 });
 
@@ -369,7 +514,11 @@ test("invalid open sends a GIF; event failures do not break pixel or safe click 
     const clickResponse = mockResponse();
     await controller.click(mockRequest({ params: { token, linkRef } }), clickResponse);
     assert.equal(clickResponse.statusCode, 302);
-    assert.equal(clickResponse.location, "https://destination.example.invalid/path");
+    const clickDestination = new URL(clickResponse.location);
+    assert.equal(clickDestination.origin, "https://destination.example.invalid");
+    assert.equal(clickDestination.pathname, "/path");
+    assert.equal(clickDestination.searchParams.get("utm_source"), "resurpass");
+    assert.equal(clickDestination.searchParams.get("utm_campaign"), "campaign-a");
     assert.equal(harness.eventAttempts, 2);
 });
 
@@ -504,7 +653,10 @@ test("invalid clicks never redirect and HEAD or rate-limited requests never writ
     await controller.click(mockRequest({ params: { token, linkRef } }), throttledClick);
     assert.equal(throttledOpen.statusCode, 200);
     assert.equal(throttledClick.statusCode, 302);
-    assert.equal(throttledClick.location, "https://destination.example.invalid/path");
+    const throttledDestination = new URL(throttledClick.location);
+    assert.equal(throttledDestination.origin, "https://destination.example.invalid");
+    assert.equal(throttledDestination.pathname, "/path");
+    assert.equal(throttledDestination.searchParams.get("utm_source"), "resurpass");
     assert.equal(harness.eventInputs.length, 0);
 });
 
@@ -588,6 +740,7 @@ test("campaign test-email rendering has no tracking pixel or tracked-link URL", 
     assert.match(rendered.text, /^Plain body/);
     assert.doesNotMatch(rendered.html, /\/t\/[oc]\//);
     assert.doesNotMatch(rendered.html, /width="1"/);
+    assert.doesNotMatch(rendered.html, /utm_(source|medium|campaign|content)=/);
 });
 
 test("tracking preparation failure leaves the real-send HTML available unchanged", async () => {
