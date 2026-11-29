@@ -1,4 +1,4 @@
-import { ImapFlow, type ImapFlowOptions } from "imapflow";
+import { ImapFlow, type ImapFlowOptions, type MessageStructureObject } from "imapflow";
 import { simpleParser } from "mailparser";
 import type { AddressObject } from "mailparser";
 import sanitizeHtml from "sanitize-html";
@@ -79,6 +79,7 @@ interface MessageSummary {
     receivedAt: Date | null;
     unread: boolean;
     preview: string;
+    bounceReport: boolean;
 }
 
 interface MailboxCursor {
@@ -97,6 +98,7 @@ const MAX_SOURCE_BYTES = 16 * 1024 * 1024;
 const MAX_PAGE_SIZE = 100;
 const MAX_SEARCH_WINDOW = 500;
 const PREVIEW_LENGTH = 240;
+const MAX_MESSAGE_PREVIEW_BYTES = 64 * 1024;
 function safeError(statusCode: number, message: string): AppError {
     return new AppError(statusCode, message);
 }
@@ -254,6 +256,13 @@ async function parseMessage(source: Buffer): Promise<Awaited<ReturnType<typeof s
 function sanitizedHtml(html: string | false | undefined): string {
     if (!html) return "";
     return sanitizeHtml(html);
+}
+
+function isDeliveryStatusReport(bodyStructure?: MessageStructureObject): boolean {
+    if (!bodyStructure || bodyStructure.type.toLowerCase() !== "multipart/report") return false;
+    const reportType = Object.entries(bodyStructure.parameters ?? {})
+        .find(([name]) => name.toLowerCase() === "report-type")?.[1];
+    return reportType?.toLowerCase() === "delivery-status";
 }
 
 function normalizeError(error: unknown): never {
@@ -477,6 +486,46 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
         return counts;
     }
 
+    async function scanRecentDsnMessages(
+        organizationId: string,
+        mailboxId: string,
+        since: Date,
+        limit = 200,
+    ): Promise<Array<{ source: Buffer; receivedAt: Date | null }>> {
+        if (!Number.isFinite(since.getTime()) || !Number.isInteger(limit) || limit < 1 || limit > 200) {
+            throw safeError(status.BAD_REQUEST, "Mailbox DSN scan options are invalid.");
+        }
+        return withClient(organizationId, mailboxId, async (client) => {
+            await client.mailboxOpen("INBOX", { readOnly: true });
+            const result = await client.search({ since }, { uid: true });
+            if (!Array.isArray(result)) {
+                throw safeError(status.BAD_GATEWAY, "Mailbox DSN search failed.");
+            }
+            const uids = [...new Set(result.filter((uid) => Number.isSafeInteger(uid) && uid > 0))]
+                .sort((left, right) => right - left)
+                .slice(0, limit);
+            if (uids.length === 0) return [];
+
+            const messages: Array<{ source: Buffer; receivedAt: Date | null }> = [];
+            for await (const message of client.fetch(
+                uids.join(","),
+                { uid: true, source: true, internalDate: true },
+                { uid: true },
+            )) {
+                const receivedAt = message.internalDate ? new Date(message.internalDate) : null;
+                if (
+                    !message.source ||
+                    (receivedAt && (!Number.isFinite(receivedAt.getTime()) || receivedAt < since))
+                ) continue;
+                messages.push({
+                    source: message.source,
+                    receivedAt,
+                });
+            }
+            return messages;
+        });
+    }
+
     async function assertFolderExists(client: ImapFlow, folder: string): Promise<void> {
         const folders = await client.list();
         const exists = folders.some((item) =>
@@ -575,7 +624,14 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
             for (const uid of selectedUids) {
                 const fetched = await client.fetchOne(
                     String(uid),
-                    { uid: true, envelope: true, flags: true, internalDate: true, source: true },
+                    {
+                        uid: true,
+                        envelope: true,
+                        flags: true,
+                        internalDate: true,
+                        bodyStructure: true,
+                        source: { maxLength: MAX_MESSAGE_PREVIEW_BYTES },
+                    },
                     { uid: true },
                 );
                 if (!fetched || !fetched.source || fetched.source.length > MAX_SOURCE_BYTES) continue;
@@ -589,6 +645,7 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
                     receivedAt: receivedDate(fetched.internalDate, parsed.date),
                     unread: !fetched.flags?.has("\\Seen"),
                     preview: (parsed.text ?? "").replace(/\s+/g, " ").trim().slice(0, PREVIEW_LENGTH),
+                    bounceReport: isDeliveryStatusReport(fetched.bodyStructure),
                 });
             }
 
@@ -879,6 +936,7 @@ export function createMailboxImapService(dependencies: ImapDependencies) {
         listFolders,
         appendSentMessage,
         getCounts,
+        scanRecentDsnMessages,
         listMessages,
         getMessage,
         getMessageAttachment,

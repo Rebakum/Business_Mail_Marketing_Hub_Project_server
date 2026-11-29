@@ -51,6 +51,7 @@ function createFixture(options: {
     connectError?: unknown;
     connectHangs?: boolean;
     source?: Buffer;
+    bodyStructure?: { type: string; parameters?: Record<string, string> };
     trash?: boolean;
     moveError?: unknown;
     moveResult?: boolean;
@@ -65,6 +66,7 @@ function createFixture(options: {
     const calls: {
         scopedIds: Array<[string, string]>;
         fetchedUids: number[];
+        fetchQueries: unknown[];
         openedFolders: string[];
         flagsAdded: Array<[string, string[]]>;
         flagsRemoved: Array<[string, string[]]>;
@@ -85,6 +87,7 @@ function createFixture(options: {
     } = {
         scopedIds: [],
         fetchedUids: [],
+        fetchQueries: [],
         openedFolders: [],
         flagsAdded: [],
         flagsRemoved: [],
@@ -177,14 +180,16 @@ function createFixture(options: {
             }
             return uids;
         },
-        async fetchOne(sequence: string) {
+        async fetchOne(sequence: string, query?: unknown) {
             const uid = Number(sequence);
             calls.fetchedUids.push(uid);
+            calls.fetchQueries.push(query);
             const folder = calls.openedFolders.at(-1) ?? "INBOX";
             if (!(options.uidsByFolder?.[folder] ?? options.uids ?? []).includes(uid)) return false;
             return {
                 uid,
                 source: options.source ?? source,
+                bodyStructure: options.bodyStructure,
                 flags: new Set<string>(),
                 internalDate: new Date("2026-11-10T10:00:00.000Z"),
                 envelope: {},
@@ -537,6 +542,31 @@ test("UID pagination is stable, signed, and rejects invalid or stale cursors", a
         ),
         (error: unknown) => error instanceof AppError && error.statusCode === 400,
     );
+});
+
+test("inbox list tags delivery-status reports from BODYSTRUCTURE without changing flags", async () => {
+    const { service, calls } = createFixture({
+        uids: [7],
+        bodyStructure: {
+            type: "multipart/report",
+            parameters: { "report-type": "delivery-status" },
+        },
+    });
+    const page = await service.listMessages(organizationId, mailboxId, "INBOX", 10);
+
+    assert.equal(page.messages[0].bounceReport, true);
+    assert.deepEqual(calls.fetchQueries[0], {
+        uid: true,
+        envelope: true,
+        flags: true,
+        internalDate: true,
+        bodyStructure: true,
+        source: { maxLength: 64 * 1024 },
+    });
+    assert.deepEqual(calls.flagsAdded, []);
+    assert.deepEqual(calls.flagsRemoved, []);
+    assert.deepEqual(calls.moves, []);
+    assert.deepEqual(calls.deletes, []);
 });
 
 test("mailbox search uses structured IMAP criteria and binds cursors to the normalized query", async () => {

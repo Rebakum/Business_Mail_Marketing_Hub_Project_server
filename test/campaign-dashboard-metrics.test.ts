@@ -10,6 +10,7 @@ import {
     campaignAnalyticsCounts,
     campaignDashboardCounts,
     campaignDeliveryCountsByCampaign,
+    campaignEngagementRates,
     campaignDeliveryStatusBreakdown,
     campaignDeliveryStatusCounts,
     dashboardDateWindow,
@@ -20,6 +21,7 @@ import {
     campaignPerformanceQuerySchema,
 } from "../src/app/module/mailHub/mailMarketing.validation";
 import { campaignDeliveryCapabilities } from "../src/app/module/mailHub/mailMarketing.service";
+import { envVars } from "../src/app/config/env";
 
 test("campaign metrics aggregate three campaigns by recipient status", () => {
     const grouped = campaignDeliveryCountsByCampaign([
@@ -112,10 +114,23 @@ test("delivery analytics report all five projection statuses independently", () 
     ]);
 });
 
-test("delivery capability flags remain unavailable until a report source is connected", () => {
+test("bounce-adjusted engagement rates exclude hard bounces and return null at zero denominator", () => {
+    assert.deepEqual(campaignEngagementRates(2, 1, 5, 2), {
+        denominator: 3,
+        opens: 2 / 3,
+        clicks: 1 / 3,
+    });
+    assert.deepEqual(campaignEngagementRates(0, 0, 2, 2), {
+        denominator: 0,
+        opens: null,
+        clicks: null,
+    });
+});
+
+test("delivery capability flags reflect whether bounce polling is configured", () => {
     assert.deepEqual(campaignDeliveryCapabilities, {
         confirmedDelivery: false,
-        bounceClassification: false,
+        bounceClassification: envVars.MAILHUB_BOUNCE_POLLING_ENABLED,
     });
 });
 

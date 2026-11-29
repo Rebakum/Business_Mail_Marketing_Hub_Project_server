@@ -5,15 +5,19 @@ import { signCursor } from "../src/app/lib/signedCursor";
 import {
     createRetryFailedCampaignService,
     createCampaignRecipientPage,
+    campaignBounceReason,
     isManualRetryEligible,
     mapCampaignRecipientStatus,
     parseCampaignRecipientCursor,
+    shouldShowNoBounceReported,
+    summarizeCampaignTrackingAnalytics,
     toPublicCampaignRecipient,
     type CampaignRetryDatabase,
     type CampaignRetryTransaction,
 } from "../src/app/module/mailHub/campaignDetails.service";
 import { campaignRecipientsQuerySchema } from "../src/app/module/mailHub/mailMarketing.validation";
 import { MAX_CAMPAIGN_RECIPIENT_ATTEMPTS } from "../src/app/module/mailHub/mailMarketing.limits";
+import { campaignDeliveryCapabilities } from "../src/app/module/mailHub/mailMarketing.service";
 
 const orgA = "00000000-0000-4000-8000-000000000001";
 const orgB = "00000000-0000-4000-8000-000000000002";
@@ -40,7 +44,10 @@ test("recipient query validates status filters and caps pagination at 100", () =
         status: "failed",
         limit: 100,
     });
-    assert.equal(campaignRecipientsQuerySchema.safeParse({ status: "bounced" }).success, false);
+    assert.deepEqual(campaignRecipientsQuerySchema.parse({ status: "bounced" }), {
+        status: "bounced",
+        limit: 50,
+    });
     assert.equal(campaignRecipientsQuerySchema.safeParse({ limit: "101" }).success, false);
 });
 
@@ -57,6 +64,15 @@ test("recipient cursors are signed and scoped to organization, campaign, and fil
     assert.throws(() => parseCampaignRecipientCursor(cursor, orgB, campaignA, "failed", signingKey), AppError);
     assert.throws(() => parseCampaignRecipientCursor(cursor, orgA, campaignA, "queued", signingKey), AppError);
     assert.throws(() => parseCampaignRecipientCursor(`${cursor.slice(0, -1)}x`, orgA, campaignA, "failed", signingKey), AppError);
+    const bouncedCursor = signCursor({
+        version: 1,
+        organizationId: orgA,
+        campaignId: campaignA,
+        filter: "bounced",
+        lastId: "00000000-0000-4000-8000-000000000005",
+    }, signingKey);
+    assert.equal(parseCampaignRecipientCursor(bouncedCursor, orgA, campaignA, "bounced", signingKey).filter, "bounced");
+    assert.throws(() => parseCampaignRecipientCursor(bouncedCursor, orgA, campaignA, "failed", signingKey), AppError);
 });
 
 test("recipient pagination returns a signed next cursor only when another row exists", () => {
@@ -107,7 +123,7 @@ test("public recipient projection includes no tokens, credentials, or raw provid
             providerMessage: "Delivery attempt failed.",
             createdAt: new Date("2026-11-14T00:00:00.000Z"),
         }],
-    });
+    }, new Date("2026-11-14T01:00:00.000Z"));
     assert.deepEqual(Object.keys(result).sort(), [
         "attemptCount",
         "deliveryAttempts",
@@ -165,7 +181,7 @@ test("public recipient projection preserves null open timestamps and existing st
     assert.equal("trackingTokenHash" in result, false);
 });
 
-test("unavailable bounce classification is not exposed as a hard or soft reason", () => {
+test("bounce classification exposure follows the configured capability", () => {
     const result = toPublicCampaignRecipient({
         id: "recipient-id",
         status: "BOUNCED",
@@ -185,7 +201,109 @@ test("unavailable bounce classification is not exposed as a hard or soft reason"
         }],
     });
 
-    assert.equal(result.latestDeliveryEvent?.summary, "Not available");
+    assert.equal(
+        result.latestDeliveryEvent?.summary,
+        campaignDeliveryCapabilities.bounceClassification
+            ? "Bounced (hard): Delivery rejected"
+            : "Not available",
+    );
+});
+
+test("bounce reasons map enhanced status and diagnostics to safe short labels", () => {
+    assert.equal(campaignBounceReason({
+        enhancedStatus: "5.0.0",
+        diagnosticMessage: "550 5.1.1 The account does not exist.",
+    }), "Address does not exist");
+    assert.equal(campaignBounceReason({
+        enhancedStatus: "5.1.2",
+        diagnosticMessage: "550 No such domain.",
+    }), "Domain not found");
+    assert.equal(campaignBounceReason({
+        enhancedStatus: "5.2.2",
+        diagnosticMessage: "Mailbox full.",
+    }), "Mailbox full");
+    assert.equal(campaignBounceReason({
+        enhancedStatus: "4.2.2",
+        diagnosticMessage: "Mailbox full.",
+    }), "Mailbox full");
+    assert.equal(campaignBounceReason({
+        enhancedStatus: "5.0.0",
+        diagnosticMessage: "550 Generic server rejection with sensitive details.",
+    }), "Delivery rejected");
+});
+
+test("no-bounce hint appears only after 72 hours for accepted recipients without a bounce", () => {
+    const sentAt = new Date("2026-11-10T00:00:00.000Z");
+    const recipient = {
+        deliveryStatus: "SMTP_ACCEPTED",
+        sentAt,
+        deliveryEvents: [{ type: "SMTP_ACCEPTED" as const, sourceVerified: true, bounceClass: null, occurredAt: sentAt }],
+    };
+    assert.equal(shouldShowNoBounceReported(recipient, new Date("2026-11-12T23:59:59.999Z")), false);
+    assert.equal(shouldShowNoBounceReported(recipient, new Date("2026-11-13T00:00:00.000Z")), true);
+    assert.equal(shouldShowNoBounceReported({
+        ...recipient,
+        deliveryEvents: [
+            { type: "BOUNCED", sourceVerified: true, bounceClass: "HARD", occurredAt: new Date() },
+            ...recipient.deliveryEvents,
+        ],
+    }, new Date("2026-11-14T00:00:00.000Z")), false);
+    assert.equal(shouldShowNoBounceReported({
+        ...recipient,
+        deliveryStatus: "BOUNCED",
+    }, new Date("2026-11-14T00:00:00.000Z")), false);
+});
+
+test("tracking totals retain the separate count of events from hard-bounced recipients", () => {
+    assert.deepEqual(summarizeCampaignTrackingAnalytics([
+        {
+            type: "OPEN",
+            total: 3n,
+            uniqueRecipients: 2n,
+            suspectedBotEvents: 1n,
+            eventsFromBouncedRecipients: 2n,
+        },
+        {
+            type: "CLICK",
+            total: 1n,
+            uniqueRecipients: 1n,
+            suspectedBotEvents: 0n,
+            eventsFromBouncedRecipients: 1n,
+        },
+    ]), {
+        opens: { total: 3, unique: 2, suspectedBot: 1 },
+        clicks: { total: 1, unique: 1, suspectedBot: 0 },
+        eventsFromBouncedRecipients: 3,
+    });
+});
+
+test("accepted recipient hint is emitted only when bounce classification is enabled", () => {
+    const sentAt = new Date("2026-11-10T00:00:00.000Z");
+    const result = toPublicCampaignRecipient({
+        id: "accepted-recipient",
+        status: "SENT",
+        deliveryStatus: "SMTP_ACCEPTED",
+        deliveryStatusAt: sentAt,
+        attemptCount: 1,
+        lastErrorCode: null,
+        sentAt,
+        openedAt: null,
+        providerMessageId: "provider-id",
+        contact: { email: "person@example.invalid" },
+        deliveryEvents: [{
+            type: "SMTP_ACCEPTED",
+            sourceVerified: true,
+            bounceClass: null,
+            occurredAt: sentAt,
+        }],
+    }, new Date("2026-11-13T00:00:00.000Z"));
+
+    assert.equal(
+        result.latestDeliveryEvent?.summary,
+        campaignDeliveryCapabilities.bounceClassification
+            ? "No bounce reported"
+            : "SMTP server accepted the message.",
+    );
 });
 
 test("manual retry eligibility includes only failed retryable recipients under the attempt limit", () => {

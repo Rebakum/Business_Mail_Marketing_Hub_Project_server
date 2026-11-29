@@ -509,6 +509,11 @@ test("only newer verified outcomes update the delivery projection", () => {
     }), false);
     assert.equal(shouldProjectCampaignDeliveryEvent({
         ...base,
+        type: "BOUNCED",
+        retryable: true,
+    }), false);
+    assert.equal(shouldProjectCampaignDeliveryEvent({
+        ...base,
         occurredAt: new Date("2026-11-28T11:59:00.000Z"),
     }), false);
     assert.equal(shouldProjectCampaignDeliveryEvent({

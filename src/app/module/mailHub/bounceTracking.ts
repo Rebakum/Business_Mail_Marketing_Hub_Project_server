@@ -20,6 +20,7 @@ export interface ParsedDsn {
     valid: boolean;
     malformedReason: string | null;
     messageId: string | null;
+    returnedMessageId: string | null;
     providerEventId: string | null;
     recipients: ParsedDsnRecipient[];
     reportingTimestamp: Date | null;
@@ -54,8 +55,35 @@ function headerValue(headers: string, name: string): string | null {
 
 function messageIdValue(value: string | null): string | null {
     if (!value) return null;
-    const match = value.match(/<[^<>\\s]+>/);
+    const match = value.match(/<[^<>\s]+>/);
     return match ? match[0] : null;
+}
+
+function returnedMessageIdValue(raw: string): string | null {
+    const contentType = headerValue(raw.split(/\r?\n\r?\n/, 1)[0] ?? raw, "Content-Type") ?? "";
+    const boundaryMatch = /\bboundary\s*=\s*(?:"([^"]+)"|([^;\s]+))/i.exec(contentType);
+    if (!boundaryMatch) return null;
+    const boundary = boundaryMatch[1] ?? boundaryMatch[2];
+    const escaped = boundary.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const parts = raw.split(new RegExp(`(?:^|\\r?\\n)--${escaped}(?:--)?\\s*\\r?\\n`, "i"));
+    for (const part of parts) {
+        const separator = part.search(/\r?\n\r?\n/);
+        if (separator < 0) continue;
+        const partHeaders = part.slice(0, separator);
+        if (!/^content-type\s*:\s*(?:message\/rfc822|text\/rfc822-headers)\b/im.test(partHeaders)) continue;
+        const returnedHeaders = part.slice(separator).replace(/^\r?\n\r?\n/, "");
+        const returnedMessageId = messageIdValue(headerValue(returnedHeaders, "Message-ID"));
+        if (returnedMessageId) return returnedMessageId;
+    }
+    return null;
+}
+
+export function isDeliveryStatusReport(raw: string | Buffer): boolean {
+    const source = typeof raw === "string" ? raw : raw.toString("utf8");
+    const headers = unfold(source.split(/\r?\n\r?\n/, 1)[0] ?? source);
+    const contentType = headerValue(headers, "Content-Type") ?? "";
+    return /^multipart\/report\b/i.test(contentType) &&
+        /(?:^|;)\s*report-type\s*=\s*(?:"delivery-status"|delivery-status)(?=;|$)/i.test(contentType);
 }
 
 function normalizeRecipient(value: string | null): string | null {
@@ -140,7 +168,8 @@ export function parseBounceDsn(raw: string | Buffer): ParsedDsn {
     const source = typeof raw === "string" ? raw : raw.toString("utf8");
     const unfolded = unfold(source);
     const headers = unfolded.split(/\r?\n\r?\n/, 1)[0] ?? unfolded;
-    const messageId = messageIdValue(
+    const returnedMessageId = returnedMessageIdValue(source);
+    const messageId = returnedMessageId ?? messageIdValue(
         headerValue(headers, "Original-Message-ID") ??
         headerValue(headers, "X-Original-Message-ID") ??
         headerValue(headers, "Message-ID"),
@@ -213,6 +242,7 @@ export function parseBounceDsn(raw: string | Buffer): ParsedDsn {
         valid,
         malformedReason: valid ? null : "Malformed or unsupported DSN: no delivery-status recipients found.",
         messageId,
+        returnedMessageId,
         providerEventId,
         recipients,
         reportingTimestamp,

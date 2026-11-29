@@ -5,6 +5,7 @@ import type {
     CampaignDeliveryEventSource,
     CampaignDeliveryEventType,
 } from "../../../../prisma/generated/prisma/enums";
+import { sanitizeBounceDiagnostic } from "./bounceTracking";
 
 const HARD_BOUNCE_STATUSES = new Set(["5.1.1", "5.1.2", "5.1.3", "5.1.6", "5.2.1"]);
 const ENHANCED_STATUS_PATTERN = /^[245]\.\d{1,3}\.\d{1,3}$/;
@@ -23,6 +24,7 @@ export interface CampaignDeliveryEventInput {
     enhancedStatus?: string | null;
     bounceClass?: CampaignBounceClass | null;
     retryable?: boolean | null;
+    diagnosticMessage?: string | null;
     occurredAt?: Date | null;
 }
 
@@ -156,7 +158,9 @@ function normalizeEvent(
         retryable,
         diagnosticCode: enhancedStatus ?? smtpCode,
         occurredAt,
-        diagnosticMessage: safeDiagnosticMessage(input.type, bounceClass),
+        diagnosticMessage: input.diagnosticMessage === undefined
+            ? safeDiagnosticMessage(input.type, bounceClass)
+            : sanitizeBounceDiagnostic(input.diagnosticMessage),
     };
 }
 
@@ -177,6 +181,7 @@ export function shouldProjectCampaignDeliveryEvent(input: {
     currentStatusAt: Date | null;
 }): boolean {
     if (!input.sourceVerified || input.type === "UNKNOWN" || !input.occurredAt) return false;
+    if (input.type === "BOUNCED" && input.retryable === true) return false;
     if (input.type === "FAILED" && input.retryable === true) return false;
     return input.currentStatusAt === null ||
         input.occurredAt.getTime() > input.currentStatusAt.getTime();

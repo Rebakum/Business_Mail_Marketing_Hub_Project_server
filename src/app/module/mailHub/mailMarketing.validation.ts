@@ -98,7 +98,7 @@ export const campaignTestEmailSchema = z.object({
 }).strict();
 
 export const campaignRecipientsQuerySchema = z.object({
-    status: z.enum(["queued", "submitted", "failed", "skipped"]).optional(),
+    status: z.enum(["queued", "submitted", "failed", "bounced", "skipped"]).optional(),
     cursor: z.string().min(1).max(2048).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
 }).strict();

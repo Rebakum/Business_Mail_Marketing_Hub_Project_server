@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { Prisma } from "../prisma/generated/prisma/client";
 import { createMailboxImapService } from "../src/app/module/mailHub/mailbox.imap.service";
 import {
+    campaignDsnMailboxWhere,
     createCampaignDsnIngestionService,
     type CampaignDsnCandidate,
     type CampaignDsnIngestionDependencies,
@@ -38,6 +39,9 @@ function fakeDeliveryTransaction(suppressionReason: string | null = null) {
         contactStatus: "ACTIVE",
         suppressionReason,
         events: [] as Array<Record<string, unknown>>,
+        projectionUpdates: 0,
+        suppressionUpserts: 0,
+        contactUpdates: 0,
     };
     const transaction = {
         campaignRecipient: {
@@ -56,6 +60,7 @@ function fakeDeliveryTransaction(suppressionReason: string | null = null) {
                 const update = args as {
                     data: { deliveryStatus: string; deliveryStatusAt: Date };
                 };
+                state.projectionUpdates += 1;
                 state.deliveryStatus = update.data.deliveryStatus;
                 state.deliveryStatusAt = update.data.deliveryStatusAt;
                 return { count: 1 };
@@ -76,12 +81,14 @@ function fakeDeliveryTransaction(suppressionReason: string | null = null) {
         suppression: {
             upsert: async (args: unknown) => {
                 const upsert = args as { create: { reason: string } };
+                state.suppressionUpserts += 1;
                 state.suppressionReason ??= upsert.create.reason;
                 return { reason: state.suppressionReason };
             },
         },
         contact: {
             updateMany: async () => {
+                state.contactUpdates += 1;
                 state.contactStatus = "SUPPRESSED";
                 return { count: 1 };
             },
@@ -98,7 +105,7 @@ function makeService(options: {
     scanInbox?: CampaignDsnIngestionDependencies["scanInbox"];
 } = {}) {
     const store = fakeDeliveryTransaction();
-    const logs: Array<{ level: string; context: Record<string, string> }> = [];
+    const logs: Array<{ level: string; message: string; context: Record<string, string> }> = [];
     let writes = 0;
     const service = createCampaignDsnIngestionService({
         enabled: options.enabled ?? true,
@@ -111,18 +118,33 @@ function makeService(options: {
         findCandidates: async () => options.candidates ?? [validCandidate],
         recordEvent: async (currentMailbox, candidate, event) => {
             writes += 1;
-            return recordCampaignDeliveryEvent(store.transaction, {
+            const result = await recordCampaignDeliveryEvent(store.transaction, {
                 organizationId: currentMailbox.organizationId,
                 sourceKey: `dsn:${currentMailbox.mailboxId}`,
                 campaignId: candidate.campaignId,
                 recipientId: candidate.recipientId,
             }, event, new Date(Math.max(Date.now(), (event.occurredAt?.getTime() ?? 0) + 1_000)));
+            return { ...result, alreadyRecorded: !result.recorded };
         },
         now: () => new Date("2026-11-30T00:02:00.000Z"),
-        log: (level, _message, context) => logs.push({ level, context }),
+        log: (level, message, context) => logs.push({ level, message, context }),
     });
     return { service, store, logs, get writes() { return writes; } };
 }
+
+test("recent completed campaigns and recently sent recipients keep their mailbox eligible", () => {
+    const now = new Date("2026-11-30T00:00:00.000Z");
+    const recentSince = new Date("2026-11-23T00:00:00.000Z");
+
+    assert.deepEqual(campaignDsnMailboxWhere(now), {
+        mailboxId: { not: null },
+        OR: [
+            { status: { in: ["SCHEDULED", "QUEUED", "RUNNING"] } },
+            { status: "COMPLETED", completedAt: { gte: recentSince } },
+            { recipients: { some: { sentAt: { gte: recentSince } } } },
+        ],
+    });
+});
 
 test("sample 5.0.0 DSN with diagnostic 550 5.1.1 parses as a hard bounce", () => {
     assert.equal(isDeliveryStatusReport(fixture), true);
@@ -134,6 +156,20 @@ test("sample 5.0.0 DSN with diagnostic 550 5.1.1 parses as a hard bounce", () =>
     assert.equal(parsed.recipients[0].smtpCode, 550);
     assert.equal(parsed.recipients[0].enhancedStatus, "5.0.0");
     assert.equal(parsed.recipients[0].bounceType, "HARD_BOUNCE");
+});
+
+test("5.x Status remains a hard bounce when Diagnostic-Code is absent", async () => {
+    const noDiagnostic = fixture.toString().replace(
+        /Diagnostic-Code: smtp;[^\r\n]*\r?\n/,
+        "",
+    );
+    const harness = makeService({ source: Buffer.from(noDiagnostic) });
+    await harness.service.pollOnce();
+
+    assert.equal(harness.store.state.events.length, 1);
+    assert.equal(harness.store.state.events[0].bounceClass, "HARD");
+    assert.equal(harness.store.state.events[0].diagnosticMessage, null);
+    assert.equal(harness.store.state.suppressionReason, "BOUNCE");
 });
 
 test("matching Message-ID, mailbox, organization, and Final-Recipient records a verified hard bounce", async () => {
@@ -191,20 +227,32 @@ test("each required match condition is enforced and other organizations never ma
     assert.equal(otherOrganization.store.state.events.length, 0);
 });
 
-test("repeated scans of the same DSN create only one event", async () => {
+test("repeated mailbox polls remain idempotent and report the duplicate safely", async () => {
     const harness = makeService();
     await harness.service.pollOnce();
     await harness.service.pollOnce();
 
     assert.equal(harness.writes, 2);
     assert.equal(harness.store.state.events.length, 1);
+    assert.equal(harness.store.state.deliveryStatus, "BOUNCED");
+    assert.equal(harness.store.state.projectionUpdates, 1);
     assert.equal(harness.store.state.suppressionReason, "BOUNCE");
+    assert.equal(harness.store.state.suppressionUpserts, 1);
+    assert.equal(harness.store.state.contactUpdates, 1);
+    assert.deepEqual(
+        harness.logs.filter((entry) => entry.message === "Campaign DSN poll summary.")
+            .map((entry) => entry.context),
+        [
+            { scanned: "1", dsn: "1", matched: "1", "already-recorded": "0", unmatched: "0" },
+            { scanned: "1", dsn: "1", matched: "1", "already-recorded": "1", unmatched: "0" },
+        ],
+    );
 });
 
 test("soft bounce records only an event and does not suppress or change delivery status", async () => {
     const softDsn = fixture.toString()
         .replace("Status: 5.0.0", "Status: 4.0.0")
-        .replace("550 5.1.1", "450 4.1.1");
+        .replace(/Diagnostic-Code: smtp;[^\r\n]*\r?\n/, "");
     const harness = makeService({ source: Buffer.from(softDsn) });
     await harness.service.pollOnce();
 
@@ -212,6 +260,32 @@ test("soft bounce records only an event and does not suppress or change delivery
     assert.equal(harness.store.state.events[0].bounceClass, "SOFT");
     assert.equal(harness.store.state.deliveryStatus, "UNKNOWN");
     assert.equal(harness.store.state.suppressionReason, null);
+});
+
+test("a mailbox is scanned only once when several campaigns use it", async () => {
+    let scanCalls = 0;
+    const harness = makeService({
+        listSendingMailboxes: async () => [mailbox, mailbox, { ...mailbox, organizationId: mailbox.organizationId }],
+        scanInbox: async () => {
+            scanCalls += 1;
+            return [];
+        },
+    });
+    await harness.service.pollOnce();
+
+    assert.equal(scanCalls, 1);
+});
+
+test("mailbox list errors still emit a zero-count summary", async () => {
+    const harness = makeService({
+        listSendingMailboxes: async () => { throw new Error("list failed"); },
+    });
+    await harness.service.pollOnce();
+
+    assert.deepEqual(
+        harness.logs.find((entry) => entry.message === "Campaign DSN poll summary.")?.context,
+        { scanned: "0", dsn: "0", matched: "0", "already-recorded": "0", unmatched: "0" },
+    );
 });
 
 test("disabled polling does not list or scan mailboxes", async () => {

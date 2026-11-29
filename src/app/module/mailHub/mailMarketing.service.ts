@@ -48,7 +48,7 @@ import type {
 
 export const campaignDeliveryCapabilities = {
     confirmedDelivery: false,
-    bounceClassification: false,
+    bounceClassification: envVars.MAILHUB_BOUNCE_POLLING_ENABLED,
 } as const;
 
 const CONTACT_FIELDS = {

@@ -44,6 +44,8 @@ export interface EnvConfig {
     MAILHUB_CAMPAIGN_RETRY_DELAYS_MS?: readonly number[];
     MAILHUB_CAMPAIGN_RATE_LIMIT_RETRY_DELAY_MS?: number;
     MAILHUB_CAMPAIGN_MAILBOX_AUTH_BREAKER_THRESHOLD?: number;
+    MAILHUB_BOUNCE_POLLING_ENABLED: boolean;
+    MAILHUB_BOUNCE_POLL_INTERVAL_MS: number;
     AUTH_SMTP_HOST?: string;
     AUTH_SMTP_PORT?: number;
     AUTH_SMTP_SECURE?: boolean;
@@ -355,6 +357,12 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         "MAILHUB_CAMPAIGN_MAILBOX_AUTH_BREAKER_THRESHOLD",
         { minimum: 2, maximum: 100 },
     );
+    const bouncePollingEnabled = optionalBoolean(environment, "MAILHUB_BOUNCE_POLLING_ENABLED") ?? false;
+    const bouncePollInterval = positiveInteger(
+        environment,
+        "MAILHUB_BOUNCE_POLL_INTERVAL_MS",
+        { minimum: 1_000, maximum: 86_400_000 },
+    ) ?? 300_000;
     const authSmtpHost = optionalValue(environment, "AUTH_SMTP_HOST");
     const authSmtpPort = positiveInteger(environment, "AUTH_SMTP_PORT", { maximum: 65_535 });
     const authSmtpSecure = optionalBoolean(environment, "AUTH_SMTP_SECURE");
@@ -416,6 +424,8 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         MAILHUB_CAMPAIGN_RETRY_DELAYS_MS: campaignRetryDelays,
         MAILHUB_CAMPAIGN_RATE_LIMIT_RETRY_DELAY_MS: campaignRateLimitRetryDelay,
         MAILHUB_CAMPAIGN_MAILBOX_AUTH_BREAKER_THRESHOLD: campaignMailboxAuthBreakerThreshold,
+        MAILHUB_BOUNCE_POLLING_ENABLED: bouncePollingEnabled,
+        MAILHUB_BOUNCE_POLL_INTERVAL_MS: bouncePollInterval,
         AUTH_SMTP_HOST: authSmtpHost,
         AUTH_SMTP_PORT: authSmtpPort,
         AUTH_SMTP_SECURE: authSmtpSecure,

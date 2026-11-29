@@ -129,6 +129,20 @@ export function campaignDeliveryStatusCounts(
     };
 }
 
+export function campaignEngagementRates(
+    uniqueOpens: number,
+    uniqueClicks: number,
+    accepted: number,
+    hardBounced: number,
+) {
+    const denominator = Math.max(accepted - hardBounced, 0);
+    return {
+        denominator,
+        opens: denominator > 0 ? uniqueOpens / denominator : null,
+        clicks: denominator > 0 ? uniqueClicks / denominator : null,
+    };
+}
+
 export function campaignDeliveryStatusBreakdown(
     counts: Record<string, number>,
 ) {

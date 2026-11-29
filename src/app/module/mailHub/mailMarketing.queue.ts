@@ -27,6 +27,7 @@ import {
     renderCampaignEmail,
 } from "./mailMarketing.service";
 import { processCampaignOutbox } from "./campaignWorkerProcessing";
+import { CampaignDsnIngestionService } from "./campaignDsnIngestion.service";
 import { createWorkspaceNotification } from "./notification.service";
 import { resolveCampaignSendLimits } from "./mailHubSendLimits";
 import {
@@ -1673,6 +1674,7 @@ export async function startCampaignWorker(
     };
     const timer = setInterval(() => { void publish(); }, 2_000);
     const recoveryTimer = setInterval(() => { void recover(); }, 60_000);
+    CampaignDsnIngestionService.start();
     worker.on("failed", (job, error) => {
         console.error("Campaign job failed.", {
             jobId: job?.id,
@@ -1718,6 +1720,7 @@ export async function startCampaignWorker(
             clearInterval(recoveryTimer);
             connection.off("ready", redisReadyListener);
             try {
+                await CampaignDsnIngestionService.stop();
                 await worker.close();
             } finally {
                 try {
