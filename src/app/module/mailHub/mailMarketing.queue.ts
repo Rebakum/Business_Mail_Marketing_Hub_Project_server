@@ -20,6 +20,7 @@ import {
     MAX_CAMPAIGN_RECIPIENT_ATTEMPTS,
 } from "./mailMarketing.limits";
 import { campaignRetryDelayMs, classifyMailDeliveryError } from "./mailDeliveryError";
+import { recordCampaignDeliveryEvent } from "./campaignDeliveryEvents.service";
 import {
     createUnsubscribeToken,
     decryptUnsubscribeToken,
@@ -91,6 +92,17 @@ function safeErrorType(error: unknown): string {
     if (!(error instanceof Error)) return "UnknownError";
     const type = error.constructor.name;
     return /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(type) ? type : "Error";
+}
+
+type CampaignSmtpEventOutcome = "accepted" | "rejected" | "failed";
+
+export function campaignSmtpEventDedupeKey(
+    campaignId: string,
+    recipientId: string,
+    attempt: number,
+    outcome: CampaignSmtpEventOutcome,
+): string {
+    return `campaign:${campaignId}:recipient:${recipientId}:attempt:${attempt}:${outcome}`;
 }
 
 function publicOrigin(environmentName: string, label: string): string {
@@ -549,6 +561,7 @@ async function sendRecipient(
     }
 
     const attempt = recipient.attemptCount + 1;
+    let smtpSubmissionFailed = false;
     try {
         const currentContact = await prisma.contact.findFirst({
             where: {
@@ -874,13 +887,17 @@ async function sendRecipient(
                 text: rendered.text,
                 attachments: [],
                 marketingUnsubscribeUrl: oneClickUnsubscribeUrl,
-            }, { saveToSent: false });
+            }, { saveToSent: false }).catch((error: unknown) => {
+                smtpSubmissionFailed = true;
+                throw error;
+            });
             if (result.rejectedRecipients.length > 0 || !result.acceptedRecipients.length) {
                 const rejected = Object.assign(new Error("SMTP recipient rejected."), {
                     responseCode: "550",
                     response: "550 Recipient address rejected.",
                 });
                 const classified = classifyMailDeliveryError(rejected);
+                const failedAt = new Date();
                 await transaction.campaignRecipient.updateMany({
                     where: {
                         id: recipientId,
@@ -902,8 +919,37 @@ async function sendRecipient(
                         providerMessage: classified.providerMessage,
                     },
                 });
+                const dedupeKey = campaignSmtpEventDedupeKey(
+                    campaign.id,
+                    recipientId,
+                    attempt,
+                    "rejected",
+                );
+                const eventResult = await recordCampaignDeliveryEvent(transaction, {
+                    organizationId: campaign.organizationId,
+                    sourceKey: "campaign-smtp",
+                    campaignId: campaign.id,
+                    recipientId,
+                }, {
+                    source: "SMTP",
+                    type: "FAILED",
+                    sourceVerified: true,
+                    dedupeKey,
+                    messageId: result.messageId,
+                    providerMessageId: result.messageId,
+                    smtpCode: classified.providerResponseCode,
+                    retryable: false,
+                    occurredAt: failedAt,
+                }, failedAt);
+                if (!eventResult.recorded) {
+                    console.warn("Campaign SMTP delivery event was not recorded.", {
+                        recipientId,
+                        dedupeKeyPrefix: dedupeKey.slice(0, 64),
+                    });
+                }
                 return { state: "failed" as const };
             }
+            const submittedAt = new Date();
             await transaction.campaignRecipient.updateMany({
                 where: {
                     id: recipientId,
@@ -911,7 +957,7 @@ async function sendRecipient(
                 },
                 data: {
                     status: "SENT",
-                    sentAt: new Date(),
+                    sentAt: submittedAt,
                     providerMessageId: result.messageId,
                     lastErrorCode: null,
                 },
@@ -925,6 +971,32 @@ async function sendRecipient(
                     providerMessage: result.messageId?.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 200) ?? null,
                 },
             });
+            const dedupeKey = campaignSmtpEventDedupeKey(
+                campaign.id,
+                recipientId,
+                attempt,
+                "accepted",
+            );
+            const eventResult = await recordCampaignDeliveryEvent(transaction, {
+                organizationId: campaign.organizationId,
+                sourceKey: "campaign-smtp",
+                campaignId: campaign.id,
+                recipientId,
+            }, {
+                source: "SMTP",
+                type: "SMTP_ACCEPTED",
+                sourceVerified: true,
+                dedupeKey,
+                messageId: result.messageId,
+                providerMessageId: result.messageId,
+                occurredAt: submittedAt,
+            }, submittedAt);
+            if (!eventResult.recorded) {
+                console.warn("Campaign SMTP delivery event was not recorded.", {
+                    recipientId,
+                    dedupeKeyPrefix: dedupeKey.slice(0, 64),
+                });
+            }
             return { state: "sent" as const };
         }, { maxWait: 10_000, timeout: 180_000 });
         if (submission.state === "deferred") {
@@ -970,29 +1042,60 @@ async function sendRecipient(
         );
         const failed = retryDelay === null;
         const errorCode = classified.errorCode;
-        await prisma.campaignRecipient.updateMany({
-            where: {
-                id: recipientId,
-                campaignId: campaign.id,
-                campaign: { organizationId: job.data.organizationId },
-                status: { in: [...ACTIVE_RECIPIENT_STATUSES] },
-            },
-            data: {
-                status: failed ? "FAILED" : "RETRYING",
-                lastErrorCode: errorCode,
-                attemptCount: { increment: 1 },
-            },
-        });
-        await prisma.campaignDeliveryAttempt.create({
-            data: {
-                campaignId: campaign.id,
-                recipientId,
-                attemptNumber: attempt,
-                status: failed ? "FAILED" : "RETRYING",
-                errorCode,
-                providerResponseCode: classified.providerResponseCode,
-                providerMessage: classified.providerMessage,
-            },
+        const failedAt = new Date();
+        await prisma.$transaction(async (transaction) => {
+            await transaction.campaignRecipient.updateMany({
+                where: {
+                    id: recipientId,
+                    campaignId: campaign.id,
+                    campaign: { organizationId: job.data.organizationId },
+                    status: { in: [...ACTIVE_RECIPIENT_STATUSES] },
+                },
+                data: {
+                    status: failed ? "FAILED" : "RETRYING",
+                    lastErrorCode: errorCode,
+                    attemptCount: { increment: 1 },
+                },
+            });
+            await transaction.campaignDeliveryAttempt.create({
+                data: {
+                    campaignId: campaign.id,
+                    recipientId,
+                    attemptNumber: attempt,
+                    status: failed ? "FAILED" : "RETRYING",
+                    errorCode,
+                    providerResponseCode: classified.providerResponseCode,
+                    providerMessage: classified.providerMessage,
+                },
+            });
+            if (smtpSubmissionFailed) {
+                const dedupeKey = campaignSmtpEventDedupeKey(
+                    campaign.id,
+                    recipientId,
+                    attempt,
+                    "failed",
+                );
+                const eventResult = await recordCampaignDeliveryEvent(transaction, {
+                    organizationId: campaign.organizationId,
+                    sourceKey: "campaign-smtp",
+                    campaignId: campaign.id,
+                    recipientId,
+                }, {
+                    source: "SMTP",
+                    type: classified.providerResponseCode ? "FAILED" : "UNKNOWN",
+                    sourceVerified: classified.providerResponseCode !== null,
+                    dedupeKey,
+                    smtpCode: classified.providerResponseCode,
+                    retryable: retryDelay !== null,
+                    occurredAt: failedAt,
+                }, failedAt);
+                if (!eventResult.recorded) {
+                    console.warn("Campaign SMTP delivery event was not recorded.", {
+                        recipientId,
+                        dedupeKeyPrefix: dedupeKey.slice(0, 64),
+                    });
+                }
+            }
         });
         if (classified.errorCode === "MAILBOX_AUTH" || classified.errorCode === "TRANSIENT") {
             const breakerThreshold = envVars.MAILHUB_CAMPAIGN_MAILBOX_AUTH_BREAKER_THRESHOLD

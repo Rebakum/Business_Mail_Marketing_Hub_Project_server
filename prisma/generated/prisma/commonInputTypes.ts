@@ -321,6 +321,70 @@ export type IntWithAggregatesFilter<$PrismaModel = never> = {
   _max?: Prisma.NestedIntFilter<$PrismaModel>
 }
 
+export type EnumCampaignDeliveryEventSourceFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignDeliveryEventSource | Prisma.EnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignDeliveryEventSource[] | Prisma.ListEnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignDeliveryEventSource[] | Prisma.ListEnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignDeliveryEventSourceFilter<$PrismaModel> | $Enums.CampaignDeliveryEventSource
+}
+
+export type EnumCampaignDeliveryEventTypeFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignDeliveryEventType | Prisma.EnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignDeliveryEventType[] | Prisma.ListEnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignDeliveryEventType[] | Prisma.ListEnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignDeliveryEventTypeFilter<$PrismaModel> | $Enums.CampaignDeliveryEventType
+}
+
+export type EnumCampaignBounceClassNullableFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignBounceClass | Prisma.EnumCampaignBounceClassFieldRefInput<$PrismaModel> | null
+  in?: $Enums.CampaignBounceClass[] | Prisma.ListEnumCampaignBounceClassFieldRefInput<$PrismaModel> | null
+  notIn?: $Enums.CampaignBounceClass[] | Prisma.ListEnumCampaignBounceClassFieldRefInput<$PrismaModel> | null
+  not?: Prisma.NestedEnumCampaignBounceClassNullableFilter<$PrismaModel> | $Enums.CampaignBounceClass | null
+}
+
+export type BoolNullableFilter<$PrismaModel = never> = {
+  equals?: boolean | Prisma.BooleanFieldRefInput<$PrismaModel> | null
+  not?: Prisma.NestedBoolNullableFilter<$PrismaModel> | boolean | null
+}
+
+export type EnumCampaignDeliveryEventSourceWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignDeliveryEventSource | Prisma.EnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignDeliveryEventSource[] | Prisma.ListEnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignDeliveryEventSource[] | Prisma.ListEnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignDeliveryEventSourceWithAggregatesFilter<$PrismaModel> | $Enums.CampaignDeliveryEventSource
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumCampaignDeliveryEventSourceFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumCampaignDeliveryEventSourceFilter<$PrismaModel>
+}
+
+export type EnumCampaignDeliveryEventTypeWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignDeliveryEventType | Prisma.EnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignDeliveryEventType[] | Prisma.ListEnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignDeliveryEventType[] | Prisma.ListEnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignDeliveryEventTypeWithAggregatesFilter<$PrismaModel> | $Enums.CampaignDeliveryEventType
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumCampaignDeliveryEventTypeFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumCampaignDeliveryEventTypeFilter<$PrismaModel>
+}
+
+export type EnumCampaignBounceClassNullableWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignBounceClass | Prisma.EnumCampaignBounceClassFieldRefInput<$PrismaModel> | null
+  in?: $Enums.CampaignBounceClass[] | Prisma.ListEnumCampaignBounceClassFieldRefInput<$PrismaModel> | null
+  notIn?: $Enums.CampaignBounceClass[] | Prisma.ListEnumCampaignBounceClassFieldRefInput<$PrismaModel> | null
+  not?: Prisma.NestedEnumCampaignBounceClassNullableWithAggregatesFilter<$PrismaModel> | $Enums.CampaignBounceClass | null
+  _count?: Prisma.NestedIntNullableFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumCampaignBounceClassNullableFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumCampaignBounceClassNullableFilter<$PrismaModel>
+}
+
+export type BoolNullableWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: boolean | Prisma.BooleanFieldRefInput<$PrismaModel> | null
+  not?: Prisma.NestedBoolNullableWithAggregatesFilter<$PrismaModel> | boolean | null
+  _count?: Prisma.NestedIntNullableFilter<$PrismaModel>
+  _min?: Prisma.NestedBoolNullableFilter<$PrismaModel>
+  _max?: Prisma.NestedBoolNullableFilter<$PrismaModel>
+}
+
 export type EnumCampaignOutboxTypeFilter<$PrismaModel = never> = {
   equals?: $Enums.CampaignOutboxType | Prisma.EnumCampaignOutboxTypeFieldRefInput<$PrismaModel>
   in?: $Enums.CampaignOutboxType[] | Prisma.ListEnumCampaignOutboxTypeFieldRefInput<$PrismaModel>
@@ -362,6 +426,13 @@ export type EnumRecipientStatusFilter<$PrismaModel = never> = {
   not?: Prisma.NestedEnumRecipientStatusFilter<$PrismaModel> | $Enums.RecipientStatus
 }
 
+export type EnumCampaignDeliveryStatusFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignDeliveryStatus | Prisma.EnumCampaignDeliveryStatusFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignDeliveryStatus[] | Prisma.ListEnumCampaignDeliveryStatusFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignDeliveryStatus[] | Prisma.ListEnumCampaignDeliveryStatusFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignDeliveryStatusFilter<$PrismaModel> | $Enums.CampaignDeliveryStatus
+}
+
 export type EnumRecipientStatusWithAggregatesFilter<$PrismaModel = never> = {
   equals?: $Enums.RecipientStatus | Prisma.EnumRecipientStatusFieldRefInput<$PrismaModel>
   in?: $Enums.RecipientStatus[] | Prisma.ListEnumRecipientStatusFieldRefInput<$PrismaModel>
@@ -370,6 +441,16 @@ export type EnumRecipientStatusWithAggregatesFilter<$PrismaModel = never> = {
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumRecipientStatusFilter<$PrismaModel>
   _max?: Prisma.NestedEnumRecipientStatusFilter<$PrismaModel>
+}
+
+export type EnumCampaignDeliveryStatusWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignDeliveryStatus | Prisma.EnumCampaignDeliveryStatusFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignDeliveryStatus[] | Prisma.ListEnumCampaignDeliveryStatusFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignDeliveryStatus[] | Prisma.ListEnumCampaignDeliveryStatusFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignDeliveryStatusWithAggregatesFilter<$PrismaModel> | $Enums.CampaignDeliveryStatus
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumCampaignDeliveryStatusFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumCampaignDeliveryStatusFilter<$PrismaModel>
 }
 
 export type EnumCampaignTrackingEventTypeFilter<$PrismaModel = never> = {
@@ -869,6 +950,70 @@ export type NestedFloatFilter<$PrismaModel = never> = {
   not?: Prisma.NestedFloatFilter<$PrismaModel> | number
 }
 
+export type NestedEnumCampaignDeliveryEventSourceFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignDeliveryEventSource | Prisma.EnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignDeliveryEventSource[] | Prisma.ListEnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignDeliveryEventSource[] | Prisma.ListEnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignDeliveryEventSourceFilter<$PrismaModel> | $Enums.CampaignDeliveryEventSource
+}
+
+export type NestedEnumCampaignDeliveryEventTypeFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignDeliveryEventType | Prisma.EnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignDeliveryEventType[] | Prisma.ListEnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignDeliveryEventType[] | Prisma.ListEnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignDeliveryEventTypeFilter<$PrismaModel> | $Enums.CampaignDeliveryEventType
+}
+
+export type NestedEnumCampaignBounceClassNullableFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignBounceClass | Prisma.EnumCampaignBounceClassFieldRefInput<$PrismaModel> | null
+  in?: $Enums.CampaignBounceClass[] | Prisma.ListEnumCampaignBounceClassFieldRefInput<$PrismaModel> | null
+  notIn?: $Enums.CampaignBounceClass[] | Prisma.ListEnumCampaignBounceClassFieldRefInput<$PrismaModel> | null
+  not?: Prisma.NestedEnumCampaignBounceClassNullableFilter<$PrismaModel> | $Enums.CampaignBounceClass | null
+}
+
+export type NestedBoolNullableFilter<$PrismaModel = never> = {
+  equals?: boolean | Prisma.BooleanFieldRefInput<$PrismaModel> | null
+  not?: Prisma.NestedBoolNullableFilter<$PrismaModel> | boolean | null
+}
+
+export type NestedEnumCampaignDeliveryEventSourceWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignDeliveryEventSource | Prisma.EnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignDeliveryEventSource[] | Prisma.ListEnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignDeliveryEventSource[] | Prisma.ListEnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignDeliveryEventSourceWithAggregatesFilter<$PrismaModel> | $Enums.CampaignDeliveryEventSource
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumCampaignDeliveryEventSourceFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumCampaignDeliveryEventSourceFilter<$PrismaModel>
+}
+
+export type NestedEnumCampaignDeliveryEventTypeWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignDeliveryEventType | Prisma.EnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignDeliveryEventType[] | Prisma.ListEnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignDeliveryEventType[] | Prisma.ListEnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignDeliveryEventTypeWithAggregatesFilter<$PrismaModel> | $Enums.CampaignDeliveryEventType
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumCampaignDeliveryEventTypeFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumCampaignDeliveryEventTypeFilter<$PrismaModel>
+}
+
+export type NestedEnumCampaignBounceClassNullableWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignBounceClass | Prisma.EnumCampaignBounceClassFieldRefInput<$PrismaModel> | null
+  in?: $Enums.CampaignBounceClass[] | Prisma.ListEnumCampaignBounceClassFieldRefInput<$PrismaModel> | null
+  notIn?: $Enums.CampaignBounceClass[] | Prisma.ListEnumCampaignBounceClassFieldRefInput<$PrismaModel> | null
+  not?: Prisma.NestedEnumCampaignBounceClassNullableWithAggregatesFilter<$PrismaModel> | $Enums.CampaignBounceClass | null
+  _count?: Prisma.NestedIntNullableFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumCampaignBounceClassNullableFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumCampaignBounceClassNullableFilter<$PrismaModel>
+}
+
+export type NestedBoolNullableWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: boolean | Prisma.BooleanFieldRefInput<$PrismaModel> | null
+  not?: Prisma.NestedBoolNullableWithAggregatesFilter<$PrismaModel> | boolean | null
+  _count?: Prisma.NestedIntNullableFilter<$PrismaModel>
+  _min?: Prisma.NestedBoolNullableFilter<$PrismaModel>
+  _max?: Prisma.NestedBoolNullableFilter<$PrismaModel>
+}
+
 export type NestedEnumCampaignOutboxTypeFilter<$PrismaModel = never> = {
   equals?: $Enums.CampaignOutboxType | Prisma.EnumCampaignOutboxTypeFieldRefInput<$PrismaModel>
   in?: $Enums.CampaignOutboxType[] | Prisma.ListEnumCampaignOutboxTypeFieldRefInput<$PrismaModel>
@@ -910,6 +1055,13 @@ export type NestedEnumRecipientStatusFilter<$PrismaModel = never> = {
   not?: Prisma.NestedEnumRecipientStatusFilter<$PrismaModel> | $Enums.RecipientStatus
 }
 
+export type NestedEnumCampaignDeliveryStatusFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignDeliveryStatus | Prisma.EnumCampaignDeliveryStatusFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignDeliveryStatus[] | Prisma.ListEnumCampaignDeliveryStatusFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignDeliveryStatus[] | Prisma.ListEnumCampaignDeliveryStatusFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignDeliveryStatusFilter<$PrismaModel> | $Enums.CampaignDeliveryStatus
+}
+
 export type NestedEnumRecipientStatusWithAggregatesFilter<$PrismaModel = never> = {
   equals?: $Enums.RecipientStatus | Prisma.EnumRecipientStatusFieldRefInput<$PrismaModel>
   in?: $Enums.RecipientStatus[] | Prisma.ListEnumRecipientStatusFieldRefInput<$PrismaModel>
@@ -918,6 +1070,16 @@ export type NestedEnumRecipientStatusWithAggregatesFilter<$PrismaModel = never> 
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumRecipientStatusFilter<$PrismaModel>
   _max?: Prisma.NestedEnumRecipientStatusFilter<$PrismaModel>
+}
+
+export type NestedEnumCampaignDeliveryStatusWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.CampaignDeliveryStatus | Prisma.EnumCampaignDeliveryStatusFieldRefInput<$PrismaModel>
+  in?: $Enums.CampaignDeliveryStatus[] | Prisma.ListEnumCampaignDeliveryStatusFieldRefInput<$PrismaModel>
+  notIn?: $Enums.CampaignDeliveryStatus[] | Prisma.ListEnumCampaignDeliveryStatusFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumCampaignDeliveryStatusWithAggregatesFilter<$PrismaModel> | $Enums.CampaignDeliveryStatus
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumCampaignDeliveryStatusFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumCampaignDeliveryStatusFilter<$PrismaModel>
 }
 
 export type NestedEnumCampaignTrackingEventTypeFilter<$PrismaModel = never> = {

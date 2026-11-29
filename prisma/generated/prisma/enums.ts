@@ -113,6 +113,47 @@ export const RecipientStatus = {
 export type RecipientStatus = (typeof RecipientStatus)[keyof typeof RecipientStatus]
 
 
+export const CampaignDeliveryStatus = {
+  UNKNOWN: 'UNKNOWN',
+  SMTP_ACCEPTED: 'SMTP_ACCEPTED',
+  DELIVERED: 'DELIVERED',
+  BOUNCED: 'BOUNCED',
+  FAILED: 'FAILED'
+} as const
+
+export type CampaignDeliveryStatus = (typeof CampaignDeliveryStatus)[keyof typeof CampaignDeliveryStatus]
+
+
+export const CampaignDeliveryEventSource = {
+  SMTP: 'SMTP',
+  WEBHOOK: 'WEBHOOK',
+  DSN: 'DSN',
+  IMAP: 'IMAP'
+} as const
+
+export type CampaignDeliveryEventSource = (typeof CampaignDeliveryEventSource)[keyof typeof CampaignDeliveryEventSource]
+
+
+export const CampaignDeliveryEventType = {
+  SMTP_ACCEPTED: 'SMTP_ACCEPTED',
+  DELIVERED: 'DELIVERED',
+  BOUNCED: 'BOUNCED',
+  FAILED: 'FAILED',
+  UNKNOWN: 'UNKNOWN'
+} as const
+
+export type CampaignDeliveryEventType = (typeof CampaignDeliveryEventType)[keyof typeof CampaignDeliveryEventType]
+
+
+export const CampaignBounceClass = {
+  HARD: 'HARD',
+  SOFT: 'SOFT',
+  UNKNOWN: 'UNKNOWN'
+} as const
+
+export type CampaignBounceClass = (typeof CampaignBounceClass)[keyof typeof CampaignBounceClass]
+
+
 export const ContactStatus = {
   ACTIVE: 'ACTIVE',
   UNSUBSCRIBED: 'UNSUBSCRIBED',

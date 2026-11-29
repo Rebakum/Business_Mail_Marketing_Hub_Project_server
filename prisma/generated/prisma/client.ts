@@ -77,6 +77,11 @@ export type Campaign = Prisma.CampaignModel
  */
 export type CampaignDeliveryAttempt = Prisma.CampaignDeliveryAttemptModel
 /**
+ * Model CampaignDeliveryEvent
+ * 
+ */
+export type CampaignDeliveryEvent = Prisma.CampaignDeliveryEventModel
+/**
  * Model CampaignOutbox
  * 
  */

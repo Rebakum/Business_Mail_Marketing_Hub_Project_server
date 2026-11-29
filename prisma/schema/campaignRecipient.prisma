@@ -3,6 +3,8 @@ model CampaignRecipient {
     campaignId String
     contactId  String
     status     RecipientStatus @default(PENDING)
+    deliveryStatus CampaignDeliveryStatus @default(UNKNOWN)
+    deliveryStatusAt DateTime?
     sentAt     DateTime?
     openedAt   DateTime?
     trackingTokenHash String? @unique
@@ -18,8 +20,10 @@ model CampaignRecipient {
     unsubscribeToken UnsubscribeToken?
     outbox           CampaignOutbox?
     deliveryAttempts CampaignDeliveryAttempt[]
+    deliveryEvents   CampaignDeliveryEvent[]
     trackingEvents   CampaignTrackingEvent[]
 
+    @@unique([id, campaignId])
     @@unique([campaignId, contactId])
     @@index([status, queuedAt])
     @@map("campaign_recipient")

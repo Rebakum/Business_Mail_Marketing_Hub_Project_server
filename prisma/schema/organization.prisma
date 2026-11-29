@@ -18,6 +18,7 @@ model Organization {
     mailHubSettings MailHubSettings?
     auditLogs       AuditLog[]
     notifications   Notification[]
+    campaignDeliveryEvents CampaignDeliveryEvent[]
     campaignTrackingLinks  CampaignTrackedLink[]
     campaignTrackingEvents CampaignTrackingEvent[]
 

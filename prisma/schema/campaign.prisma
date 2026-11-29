@@ -21,9 +21,11 @@ model Campaign {
     selectedLists   CampaignListSelection[]
     outbox          CampaignOutbox[]
     deliveryAttempts CampaignDeliveryAttempt[]
+    deliveryEvents   CampaignDeliveryEvent[]
     trackingLinks    CampaignTrackedLink[]
     trackingEvents   CampaignTrackingEvent[]
 
+    @@unique([id, organizationId])
     @@index([organizationId])
     @@index([organizationId, status, scheduledAt])
     @@map("campaign")

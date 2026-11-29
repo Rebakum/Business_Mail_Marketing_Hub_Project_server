@@ -10,6 +10,8 @@ import {
     campaignAnalyticsCounts,
     campaignDashboardCounts,
     campaignDeliveryCountsByCampaign,
+    campaignDeliveryStatusBreakdown,
+    campaignDeliveryStatusCounts,
     dashboardDateWindow,
     hasMissingRecipientSnapshot,
 } from "../src/app/module/mailHub/campaignMetrics";
@@ -17,6 +19,7 @@ import {
     campaignAnalyticsQuerySchema,
     campaignPerformanceQuerySchema,
 } from "../src/app/module/mailHub/mailMarketing.validation";
+import { campaignDeliveryCapabilities } from "../src/app/module/mailHub/mailMarketing.service";
 
 test("campaign metrics aggregate three campaigns by recipient status", () => {
     const grouped = campaignDeliveryCountsByCampaign([
@@ -81,6 +84,38 @@ test("campaign analytics count accepted submissions including bounced recipients
             other: 1,
             retryAttempts: 4,
         },
+    });
+});
+
+test("delivery analytics report all five projection statuses independently", () => {
+    const counts = campaignDeliveryStatusCounts([
+        { status: "UNKNOWN", count: 4 },
+        { status: "SMTP_ACCEPTED", count: 3 },
+        { status: "DELIVERED", count: 2 },
+        { status: "BOUNCED", count: 1 },
+        { status: "FAILED", count: 5 },
+    ]);
+
+    assert.deepEqual(counts, {
+        UNKNOWN: 4,
+        SMTP_ACCEPTED: 3,
+        DELIVERED: 2,
+        BOUNCED: 1,
+        FAILED: 5,
+    });
+    assert.deepEqual(campaignDeliveryStatusBreakdown(counts), [
+        { status: "SMTP_ACCEPTED", count: 3 },
+        { status: "DELIVERED", count: 2 },
+        { status: "BOUNCED", count: 1 },
+        { status: "FAILED", count: 5 },
+        { status: "UNKNOWN", count: 4 },
+    ]);
+});
+
+test("delivery capability flags remain unavailable until a report source is connected", () => {
+    assert.deepEqual(campaignDeliveryCapabilities, {
+        confirmedDelivery: false,
+        bounceClassification: false,
     });
 });
 

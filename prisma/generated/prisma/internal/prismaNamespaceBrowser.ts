@@ -58,6 +58,7 @@ export const ModelName = {
   Verification: 'Verification',
   Campaign: 'Campaign',
   CampaignDeliveryAttempt: 'CampaignDeliveryAttempt',
+  CampaignDeliveryEvent: 'CampaignDeliveryEvent',
   CampaignOutbox: 'CampaignOutbox',
   CampaignRecipient: 'CampaignRecipient',
   CampaignTrackedLink: 'CampaignTrackedLink',
@@ -215,6 +216,32 @@ export const CampaignDeliveryAttemptScalarFieldEnum = {
 export type CampaignDeliveryAttemptScalarFieldEnum = (typeof CampaignDeliveryAttemptScalarFieldEnum)[keyof typeof CampaignDeliveryAttemptScalarFieldEnum]
 
 
+export const CampaignDeliveryEventScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  campaignId: 'campaignId',
+  recipientId: 'recipientId',
+  source: 'source',
+  sourceKey: 'sourceKey',
+  dedupeKey: 'dedupeKey',
+  type: 'type',
+  sourceVerified: 'sourceVerified',
+  providerEventId: 'providerEventId',
+  messageId: 'messageId',
+  providerMessageId: 'providerMessageId',
+  smtpCode: 'smtpCode',
+  enhancedStatus: 'enhancedStatus',
+  bounceClass: 'bounceClass',
+  retryable: 'retryable',
+  diagnosticCode: 'diagnosticCode',
+  diagnosticMessage: 'diagnosticMessage',
+  occurredAt: 'occurredAt',
+  receivedAt: 'receivedAt'
+} as const
+
+export type CampaignDeliveryEventScalarFieldEnum = (typeof CampaignDeliveryEventScalarFieldEnum)[keyof typeof CampaignDeliveryEventScalarFieldEnum]
+
+
 export const CampaignOutboxScalarFieldEnum = {
   id: 'id',
   campaignId: 'campaignId',
@@ -238,6 +265,8 @@ export const CampaignRecipientScalarFieldEnum = {
   campaignId: 'campaignId',
   contactId: 'contactId',
   status: 'status',
+  deliveryStatus: 'deliveryStatus',
+  deliveryStatusAt: 'deliveryStatusAt',
   sentAt: 'sentAt',
   openedAt: 'openedAt',
   trackingTokenHash: 'trackingTokenHash',

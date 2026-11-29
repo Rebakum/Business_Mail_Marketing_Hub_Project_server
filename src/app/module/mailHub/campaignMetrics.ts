@@ -1,6 +1,7 @@
 const QUEUED_RECIPIENT_STATUSES = ["PENDING", "QUEUED", "PROCESSING", "RETRYING"] as const;
 const SUBMITTED_RECIPIENT_STATUSES = ["SENT", "OPENED", "CLICKED", "REPLIED"] as const;
 const FAILED_RECIPIENT_STATUSES = ["FAILED", "BOUNCED"] as const;
+const DELIVERY_STATUS_ORDER = ["SMTP_ACCEPTED", "DELIVERED", "BOUNCED", "FAILED", "UNKNOWN"] as const;
 
 export type CampaignWorkerStatus = "available" | "offline" | "unavailable";
 
@@ -108,6 +109,33 @@ export interface CampaignStatusCount {
     campaignId: string;
     status: string;
     count: number;
+}
+
+export interface CampaignDeliveryStatusCount {
+    status: string;
+    count: number;
+}
+
+export function campaignDeliveryStatusCounts(
+    rows: CampaignDeliveryStatusCount[],
+) {
+    const counts = new Map(rows.map(({ status, count }) => [status, count]));
+    return {
+        UNKNOWN: counts.get("UNKNOWN") ?? 0,
+        SMTP_ACCEPTED: counts.get("SMTP_ACCEPTED") ?? 0,
+        DELIVERED: counts.get("DELIVERED") ?? 0,
+        BOUNCED: counts.get("BOUNCED") ?? 0,
+        FAILED: counts.get("FAILED") ?? 0,
+    };
+}
+
+export function campaignDeliveryStatusBreakdown(
+    counts: Record<string, number>,
+) {
+    return DELIVERY_STATUS_ORDER.map((status) => ({
+        status,
+        count: counts[status] ?? 0,
+    }));
 }
 
 export function campaignDeliveryCountsByCampaign(rows: CampaignStatusCount[]) {

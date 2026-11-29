@@ -67,6 +67,35 @@ enum RecipientStatus {
     CANCELED
 }
 
+enum CampaignDeliveryStatus {
+    UNKNOWN
+    SMTP_ACCEPTED
+    DELIVERED
+    BOUNCED
+    FAILED
+}
+
+enum CampaignDeliveryEventSource {
+    SMTP
+    WEBHOOK
+    DSN
+    IMAP
+}
+
+enum CampaignDeliveryEventType {
+    SMTP_ACCEPTED
+    DELIVERED
+    BOUNCED
+    FAILED
+    UNKNOWN
+}
+
+enum CampaignBounceClass {
+    HARD
+    SOFT
+    UNKNOWN
+}
+
 enum ContactStatus {
     ACTIVE
     UNSUBSCRIBED

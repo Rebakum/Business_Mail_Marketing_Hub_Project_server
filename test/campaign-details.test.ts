@@ -85,12 +85,20 @@ test("public recipient projection includes no tokens, credentials, or raw provid
     const result = toPublicCampaignRecipient({
         id: "recipient-id",
         status: "SENT",
+        deliveryStatus: "SMTP_ACCEPTED",
+        deliveryStatusAt: new Date("2026-11-14T00:00:00.000Z"),
         attemptCount: 2,
         lastErrorCode: null,
         sentAt: new Date("2026-11-14T00:00:00.000Z"),
         openedAt: new Date("2026-11-14T00:05:00.000Z"),
         providerMessageId: "accepted-message-id",
         contact: { email: "person@example.invalid" },
+        deliveryEvents: [{
+            type: "SMTP_ACCEPTED",
+            sourceVerified: true,
+            bounceClass: null,
+            occurredAt: new Date("2026-11-14T00:00:00.000Z"),
+        }],
         deliveryAttempts: [{
             attemptNumber: 2,
             status: "FAILED",
@@ -103,10 +111,13 @@ test("public recipient projection includes no tokens, credentials, or raw provid
     assert.deepEqual(Object.keys(result).sort(), [
         "attemptCount",
         "deliveryAttempts",
+        "deliveryStatus",
+        "deliveryStatusAt",
         "eligibleForManualRetry",
         "email",
         "id",
         "lastErrorCode",
+        "latestDeliveryEvent",
         "nextRetryAt",
         "openedAt",
         "providerMessageId",
@@ -114,6 +125,13 @@ test("public recipient projection includes no tokens, credentials, or raw provid
         "status",
     ]);
     assert.equal(result.status, "submitted");
+    assert.equal(result.deliveryStatus, "SMTP_ACCEPTED");
+    assert.equal(result.deliveryStatusAt, "2026-11-14T00:00:00.000Z");
+    assert.deepEqual(result.latestDeliveryEvent, {
+        type: "SMTP_ACCEPTED",
+        summary: "SMTP server accepted the message.",
+        occurredAt: "2026-11-14T00:00:00.000Z",
+    });
     assert.equal(result.openedAt, "2026-11-14T00:05:00.000Z");
     assert.deepEqual(result.deliveryAttempts, [{
         attemptNumber: 2,
@@ -131,6 +149,8 @@ test("public recipient projection preserves null open timestamps and existing st
     const result = toPublicCampaignRecipient({
         id: "recipient-id",
         status: "SENT",
+        deliveryStatus: "SMTP_ACCEPTED",
+        deliveryStatusAt: null,
         attemptCount: 1,
         lastErrorCode: null,
         sentAt: new Date("2026-11-14T00:00:00.000Z"),
@@ -139,8 +159,33 @@ test("public recipient projection preserves null open timestamps and existing st
         contact: { email: "person@example.invalid" },
     });
     assert.equal(result.openedAt, null);
+    assert.equal(result.deliveryStatusAt, null);
+    assert.equal(result.latestDeliveryEvent, null);
     assert.equal(result.status, "submitted");
     assert.equal("trackingTokenHash" in result, false);
+});
+
+test("unavailable bounce classification is not exposed as a hard or soft reason", () => {
+    const result = toPublicCampaignRecipient({
+        id: "recipient-id",
+        status: "BOUNCED",
+        deliveryStatus: "BOUNCED",
+        deliveryStatusAt: new Date("2026-11-14T00:00:00.000Z"),
+        attemptCount: 1,
+        lastErrorCode: null,
+        sentAt: new Date("2026-11-14T00:00:00.000Z"),
+        openedAt: null,
+        providerMessageId: "accepted-message-id",
+        contact: { email: "person@example.invalid" },
+        deliveryEvents: [{
+            type: "BOUNCED",
+            sourceVerified: true,
+            bounceClass: "HARD",
+            occurredAt: new Date("2026-11-14T00:00:00.000Z"),
+        }],
+    });
+
+    assert.equal(result.latestDeliveryEvent?.summary, "Not available");
 });
 
 test("manual retry eligibility includes only failed retryable recipients under the attempt limit", () => {

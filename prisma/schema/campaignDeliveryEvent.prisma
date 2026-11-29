@@ -1,0 +1,32 @@
+model CampaignDeliveryEvent {
+    id                String                      @id @default(uuid())
+    organizationId    String
+    campaignId        String
+    recipientId       String
+    source            CampaignDeliveryEventSource
+    sourceKey         String
+    dedupeKey         String
+    type              CampaignDeliveryEventType
+    sourceVerified    Boolean                     @default(false)
+    providerEventId   String?
+    messageId         String?
+    providerMessageId String?
+    smtpCode          String?                     @db.VarChar(16)
+    enhancedStatus    String?                     @db.VarChar(16)
+    bounceClass       CampaignBounceClass?
+    retryable         Boolean?
+    diagnosticCode    String?                     @db.VarChar(64)
+    diagnosticMessage String?                     @db.VarChar(200)
+    occurredAt        DateTime?
+    receivedAt        DateTime                    @default(now())
+
+    organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+    campaign     Campaign          @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
+    recipient    CampaignRecipient @relation(fields: [recipientId, campaignId], references: [id, campaignId], onDelete: Cascade)
+
+    @@unique([organizationId, sourceKey, dedupeKey])
+    @@index([organizationId, type, occurredAt])
+    @@index([campaignId, occurredAt])
+    @@index([recipientId, occurredAt])
+    @@map("campaign_delivery_event")
+}

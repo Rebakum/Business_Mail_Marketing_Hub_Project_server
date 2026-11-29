@@ -30,6 +30,8 @@ import {
     campaignAnalyticsCounts,
     campaignDashboardCounts,
     campaignDeliveryCountsByCampaign,
+    campaignDeliveryStatusBreakdown,
+    campaignDeliveryStatusCounts,
     dashboardDateWindow,
     type DashboardAttentionItem,
 } from "./campaignMetrics";
@@ -43,6 +45,11 @@ import type {
     ContactUpdateInput,
     EmailTemplateInput,
 } from "./mailMarketing.validation";
+
+export const campaignDeliveryCapabilities = {
+    confirmedDelivery: false,
+    bounceClassification: false,
+} as const;
 
 const CONTACT_FIELDS = {
     id: true,
@@ -1316,7 +1323,7 @@ export async function getCampaignAnalytics(
         createdAt: { gte: start, lt: endExclusive },
     };
     const recipientWhere = { campaign: { is: campaignWhere } };
-    const [campaignGroups, recipientGroups, acceptedSubmissions, retryAttempts, activityRows] = await Promise.all([
+    const [campaignGroups, recipientGroups, deliveryStatusGroups, acceptedSubmissions, retryAttempts, activityRows] = await Promise.all([
         databaseOperation(() => prisma.campaign.groupBy({
             by: ["status"],
             where: campaignWhere,
@@ -1324,6 +1331,11 @@ export async function getCampaignAnalytics(
         })),
         databaseOperation(() => prisma.campaignRecipient.groupBy({
             by: ["status"],
+            where: recipientWhere,
+            _count: { _all: true },
+        })),
+        databaseOperation(() => prisma.campaignRecipient.groupBy({
+            by: ["deliveryStatus"],
             where: recipientWhere,
             _count: { _all: true },
         })),
@@ -1399,6 +1411,12 @@ export async function getCampaignAnalytics(
     const recipientStatusCounts = Object.fromEntries(
         recipientGroups.map(({ status, _count }) => [status, _count._all]),
     );
+    const deliveryStatusCounts = campaignDeliveryStatusCounts(
+        deliveryStatusGroups.map(({ deliveryStatus, _count }) => ({
+            status: deliveryStatus,
+            count: _count._all,
+        })),
+    );
     const metrics = campaignAnalyticsCounts(
         campaignStatusCounts,
         recipientStatusCounts,
@@ -1432,19 +1450,13 @@ export async function getCampaignAnalytics(
         metrics,
         campaignStatusCounts,
         recipientStatusCounts,
-        deliveryStatusBreakdown: [
-            { status: "queued", count: metrics.recipients.queued },
-            { status: "accepted", count: campaignDashboardCounts(recipientStatusCounts).submitted },
-            { status: "bounced", count: metrics.recipients.bounced },
-            { status: "failed", count: metrics.recipients.failed },
-            { status: "other", count: metrics.recipients.other },
-        ],
+        deliveryStatusCounts,
+        deliveryStatusBreakdown: campaignDeliveryStatusBreakdown(deliveryStatusCounts),
         dailyActivity,
         comparison,
         performancePage,
         capabilities: {
-            confirmedDelivery: false,
-            bounceClassification: false,
+            ...campaignDeliveryCapabilities,
             websiteAttribution: false,
         },
     };

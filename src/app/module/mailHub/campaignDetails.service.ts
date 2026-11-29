@@ -5,10 +5,13 @@ import { prisma } from "@/app/lib/prisma";
 import { signCursor, verifySignedCursor } from "@/app/lib/signedCursor";
 import { MAX_CAMPAIGN_RECIPIENT_ATTEMPTS } from "./mailMarketing.limits";
 import { resolveCampaignSendLimits } from "./mailHubSendLimits";
+import { campaignDeliveryEventSummary } from "./campaignDeliveryEvents.service";
+import { campaignDeliveryCapabilities } from "./mailMarketing.service";
 
 const QUEUED_STATUSES = ["PENDING", "QUEUED", "PROCESSING", "RETRYING"] as const;
 const SUBMITTED_STATUSES = ["SENT", "OPENED", "CLICKED", "REPLIED"] as const;
 const FAILED_STATUSES = ["FAILED", "BOUNCED"] as const;
+const DELIVERY_STATUSES = ["UNKNOWN", "SMTP_ACCEPTED", "DELIVERED", "BOUNCED", "FAILED"] as const;
 
 export type CampaignRecipientGroup = "queued" | "submitted" | "failed" | "skipped" | "canceled";
 export type CampaignRecipientFilter = Exclude<CampaignRecipientGroup, "canceled">;
@@ -46,6 +49,8 @@ export function isManualRetryEligible(input: {
 export interface CampaignRecipientRecord {
     id: string;
     status: string;
+    deliveryStatus: string;
+    deliveryStatusAt: Date | null;
     attemptCount: number;
     lastErrorCode: string | null;
     sentAt: Date | null;
@@ -62,6 +67,12 @@ export interface CampaignRecipientRecord {
         providerMessage: string | null;
         createdAt: Date;
     }>;
+    deliveryEvents?: Array<{
+        type: "SMTP_ACCEPTED" | "DELIVERED" | "BOUNCED" | "FAILED" | "UNKNOWN";
+        sourceVerified: boolean;
+        bounceClass: "HARD" | "SOFT" | "UNKNOWN" | null;
+        occurredAt: Date | null;
+    }>;
 }
 
 export function toPublicCampaignRecipient(recipient: CampaignRecipientRecord) {
@@ -69,6 +80,18 @@ export function toPublicCampaignRecipient(recipient: CampaignRecipientRecord) {
         id: recipient.id,
         email: recipient.contact.email,
         status: mapCampaignRecipientStatus(recipient.status, recipient.lastErrorCode),
+        deliveryStatus: recipient.deliveryStatus,
+        deliveryStatusAt: recipient.deliveryStatusAt?.toISOString() ?? null,
+        latestDeliveryEvent: recipient.deliveryEvents?.[0]
+            ? {
+                type: recipient.deliveryEvents[0].type,
+                summary: recipient.deliveryEvents[0].type === "BOUNCED" &&
+                    !campaignDeliveryCapabilities.bounceClassification
+                    ? "Not available"
+                    : campaignDeliveryEventSummary(recipient.deliveryEvents[0]),
+                occurredAt: recipient.deliveryEvents[0].occurredAt?.toISOString() ?? null,
+            }
+            : null,
         attemptCount: recipient.attemptCount,
         lastErrorCode: recipient.lastErrorCode,
         sentAt: recipient.sentAt?.toISOString() ?? null,
@@ -186,6 +209,8 @@ export async function listCampaignRecipients(
             select: {
                 id: true,
                 status: true,
+                deliveryStatus: true,
+                deliveryStatusAt: true,
                 attemptCount: true,
                 lastErrorCode: true,
                 sentAt: true,
@@ -213,6 +238,16 @@ export async function listCampaignRecipients(
                         providerResponseCode: true,
                         providerMessage: true,
                         createdAt: true,
+                    },
+                },
+                deliveryEvents: {
+                    orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+                    take: 1,
+                    select: {
+                        type: true,
+                        sourceVerified: true,
+                        bounceClass: true,
+                        occurredAt: true,
                     },
                 },
             },
@@ -304,6 +339,7 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
         const [
             recipientCount,
             grouped,
+            deliveryGrouped,
             settings,
             customerMembership,
             dailyLimitDelay,
@@ -315,6 +351,11 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
             prisma.campaignRecipient.count({ where: { campaignId, campaign: { organizationId } } }),
             prisma.campaignRecipient.groupBy({
                 by: ["status"],
+                where: { campaignId, campaign: { organizationId } },
+                _count: { _all: true },
+            }),
+            prisma.campaignRecipient.groupBy({
+                by: ["deliveryStatus"],
                 where: { campaignId, campaign: { organizationId } },
                 _count: { _all: true },
             }),
@@ -421,6 +462,12 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
         const failed = countStatus(grouped, FAILED_STATUSES);
         const skippedRows = countStatus(grouped, ["UNSUBSCRIBED"]);
         const canceled = countStatus(grouped, ["CANCELED"]);
+        const deliveryStatuses = Object.fromEntries(
+            DELIVERY_STATUSES.map((deliveryStatus) => [
+                deliveryStatus,
+                deliveryGrouped.find((item) => item.deliveryStatus === deliveryStatus)?._count._all ?? 0,
+            ]),
+        );
         const sendLimits = resolveCampaignSendLimits(
             settings,
             customerMembership !== null,
@@ -452,7 +499,9 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
                 eligibleManualRetry,
                 skipped: skipped + skippedRows,
                 canceled,
+                deliveryStatuses,
             },
+            capabilities: campaignDeliveryCapabilities,
             tracking: {
                 ...summarizeCampaignTrackingAnalytics(trackingRows),
                 unsubscribes: unsubscribeCount,

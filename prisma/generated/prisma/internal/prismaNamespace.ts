@@ -404,6 +404,7 @@ export const ModelName = {
   Verification: 'Verification',
   Campaign: 'Campaign',
   CampaignDeliveryAttempt: 'CampaignDeliveryAttempt',
+  CampaignDeliveryEvent: 'CampaignDeliveryEvent',
   CampaignOutbox: 'CampaignOutbox',
   CampaignRecipient: 'CampaignRecipient',
   CampaignTrackedLink: 'CampaignTrackedLink',
@@ -442,7 +443,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "auditLog" | "user" | "session" | "account" | "verification" | "campaign" | "campaignDeliveryAttempt" | "campaignOutbox" | "campaignRecipient" | "campaignTrackedLink" | "campaignTrackingEvent" | "contact" | "contactEmailVerification" | "contactEmailVerificationPolicy" | "contactList" | "contactListMember" | "campaignListSelection" | "emailTemplate" | "invitation" | "mailHubSettings" | "mailbox" | "mailboxDraft" | "mailboxDraftAttachment" | "membership" | "notification" | "organization" | "plan" | "subscription" | "suppression" | "unsubscribeToken"
+    modelProps: "auditLog" | "user" | "session" | "account" | "verification" | "campaign" | "campaignDeliveryAttempt" | "campaignDeliveryEvent" | "campaignOutbox" | "campaignRecipient" | "campaignTrackedLink" | "campaignTrackingEvent" | "contact" | "contactEmailVerification" | "contactEmailVerificationPolicy" | "contactList" | "contactListMember" | "campaignListSelection" | "emailTemplate" | "invitation" | "mailHubSettings" | "mailbox" | "mailboxDraft" | "mailboxDraftAttachment" | "membership" | "notification" | "organization" | "plan" | "subscription" | "suppression" | "unsubscribeToken"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -961,6 +962,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.CampaignDeliveryAttemptCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.CampaignDeliveryAttemptCountAggregateOutputType> | number
+        }
+      }
+    }
+    CampaignDeliveryEvent: {
+      payload: Prisma.$CampaignDeliveryEventPayload<ExtArgs>
+      fields: Prisma.CampaignDeliveryEventFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.CampaignDeliveryEventFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignDeliveryEventPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.CampaignDeliveryEventFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignDeliveryEventPayload>
+        }
+        findFirst: {
+          args: Prisma.CampaignDeliveryEventFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignDeliveryEventPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.CampaignDeliveryEventFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignDeliveryEventPayload>
+        }
+        findMany: {
+          args: Prisma.CampaignDeliveryEventFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignDeliveryEventPayload>[]
+        }
+        create: {
+          args: Prisma.CampaignDeliveryEventCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignDeliveryEventPayload>
+        }
+        createMany: {
+          args: Prisma.CampaignDeliveryEventCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.CampaignDeliveryEventCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignDeliveryEventPayload>[]
+        }
+        delete: {
+          args: Prisma.CampaignDeliveryEventDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignDeliveryEventPayload>
+        }
+        update: {
+          args: Prisma.CampaignDeliveryEventUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignDeliveryEventPayload>
+        }
+        deleteMany: {
+          args: Prisma.CampaignDeliveryEventDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.CampaignDeliveryEventUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.CampaignDeliveryEventUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignDeliveryEventPayload>[]
+        }
+        upsert: {
+          args: Prisma.CampaignDeliveryEventUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CampaignDeliveryEventPayload>
+        }
+        aggregate: {
+          args: Prisma.CampaignDeliveryEventAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateCampaignDeliveryEvent>
+        }
+        groupBy: {
+          args: Prisma.CampaignDeliveryEventGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CampaignDeliveryEventGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.CampaignDeliveryEventCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CampaignDeliveryEventCountAggregateOutputType> | number
         }
       }
     }
@@ -2821,6 +2896,32 @@ export const CampaignDeliveryAttemptScalarFieldEnum = {
 export type CampaignDeliveryAttemptScalarFieldEnum = (typeof CampaignDeliveryAttemptScalarFieldEnum)[keyof typeof CampaignDeliveryAttemptScalarFieldEnum]
 
 
+export const CampaignDeliveryEventScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  campaignId: 'campaignId',
+  recipientId: 'recipientId',
+  source: 'source',
+  sourceKey: 'sourceKey',
+  dedupeKey: 'dedupeKey',
+  type: 'type',
+  sourceVerified: 'sourceVerified',
+  providerEventId: 'providerEventId',
+  messageId: 'messageId',
+  providerMessageId: 'providerMessageId',
+  smtpCode: 'smtpCode',
+  enhancedStatus: 'enhancedStatus',
+  bounceClass: 'bounceClass',
+  retryable: 'retryable',
+  diagnosticCode: 'diagnosticCode',
+  diagnosticMessage: 'diagnosticMessage',
+  occurredAt: 'occurredAt',
+  receivedAt: 'receivedAt'
+} as const
+
+export type CampaignDeliveryEventScalarFieldEnum = (typeof CampaignDeliveryEventScalarFieldEnum)[keyof typeof CampaignDeliveryEventScalarFieldEnum]
+
+
 export const CampaignOutboxScalarFieldEnum = {
   id: 'id',
   campaignId: 'campaignId',
@@ -2844,6 +2945,8 @@ export const CampaignRecipientScalarFieldEnum = {
   campaignId: 'campaignId',
   contactId: 'contactId',
   status: 'status',
+  deliveryStatus: 'deliveryStatus',
+  deliveryStatusAt: 'deliveryStatusAt',
   sentAt: 'sentAt',
   openedAt: 'openedAt',
   trackingTokenHash: 'trackingTokenHash',
@@ -3328,6 +3431,48 @@ export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel,
 
 
 /**
+ * Reference to a field of type 'CampaignDeliveryEventSource'
+ */
+export type EnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignDeliveryEventSource'>
+    
+
+
+/**
+ * Reference to a field of type 'CampaignDeliveryEventSource[]'
+ */
+export type ListEnumCampaignDeliveryEventSourceFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignDeliveryEventSource[]'>
+    
+
+
+/**
+ * Reference to a field of type 'CampaignDeliveryEventType'
+ */
+export type EnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignDeliveryEventType'>
+    
+
+
+/**
+ * Reference to a field of type 'CampaignDeliveryEventType[]'
+ */
+export type ListEnumCampaignDeliveryEventTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignDeliveryEventType[]'>
+    
+
+
+/**
+ * Reference to a field of type 'CampaignBounceClass'
+ */
+export type EnumCampaignBounceClassFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignBounceClass'>
+    
+
+
+/**
+ * Reference to a field of type 'CampaignBounceClass[]'
+ */
+export type ListEnumCampaignBounceClassFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignBounceClass[]'>
+    
+
+
+/**
  * Reference to a field of type 'CampaignOutboxType'
  */
 export type EnumCampaignOutboxTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignOutboxType'>
@@ -3366,6 +3511,20 @@ export type EnumRecipientStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$
  * Reference to a field of type 'RecipientStatus[]'
  */
 export type ListEnumRecipientStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'RecipientStatus[]'>
+    
+
+
+/**
+ * Reference to a field of type 'CampaignDeliveryStatus'
+ */
+export type EnumCampaignDeliveryStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignDeliveryStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'CampaignDeliveryStatus[]'
+ */
+export type ListEnumCampaignDeliveryStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CampaignDeliveryStatus[]'>
     
 
 
@@ -3694,6 +3853,7 @@ export type GlobalOmitConfig = {
   verification?: Prisma.VerificationOmit
   campaign?: Prisma.CampaignOmit
   campaignDeliveryAttempt?: Prisma.CampaignDeliveryAttemptOmit
+  campaignDeliveryEvent?: Prisma.CampaignDeliveryEventOmit
   campaignOutbox?: Prisma.CampaignOutboxOmit
   campaignRecipient?: Prisma.CampaignRecipientOmit
   campaignTrackedLink?: Prisma.CampaignTrackedLinkOmit
