@@ -4,7 +4,7 @@ import { prisma } from "../src/app/lib/prisma";
 
 async function main(): Promise<void> {
     const result = await seedSuperAdmin();
-    console.info(result === "already-exists" ? "Already admin exists" : "Admin created successfully");
+    console.info(result === "already-exists" ? "Admin already exists" : "Admin created successfully");
 }
 
 void main()

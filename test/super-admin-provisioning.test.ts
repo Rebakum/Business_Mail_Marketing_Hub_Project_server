@@ -96,9 +96,9 @@ function createDependencies(initialAccount: TestAccount | null) {
 test("existing configured admin prints the expected result without account or session changes", async () => {
     const dependencies = createDependencies(existingAdmin);
     const result = await dependencies.seed(config);
-    const output = result === "already-exists" ? "Already admin exists" : "Admin created successfully";
+    const output = result === "already-exists" ? "Admin already exists" : "Admin created successfully";
     assert.equal(result, "already-exists");
-    assert.equal(output, "Already admin exists");
+    assert.equal(output, "Admin already exists");
     assert.deepEqual(dependencies.counts(), {
         createCalls: 0,
         credentialChecks: 1,
@@ -111,7 +111,7 @@ test("existing configured admin prints the expected result without account or se
 test("missing admin is created and assigned once via the existing Better Auth flow", async () => {
     const dependencies = createDependencies(null);
     const result = await dependencies.seed(config);
-    const output = result === "already-exists" ? "Already admin exists" : "Admin created successfully";
+    const output = result === "already-exists" ? "Admin already exists" : "Admin created successfully";
     assert.equal(result, "created");
     assert.equal(output, "Admin created successfully");
     assert.deepEqual(dependencies.counts(), {

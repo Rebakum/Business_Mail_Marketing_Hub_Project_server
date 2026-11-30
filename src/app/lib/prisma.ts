@@ -4,10 +4,9 @@ import { envVars } from "../config/env";
 import { PrismaClient } from "../../../prisma/generated/prisma/client";
 
 const databaseUrl = new URL(envVars.DATABASE_URL);
-databaseUrl.searchParams.set(
-    "sslmode",
-    envVars.NODE_ENV === "production" ? "verify-full" : "disable",
-);
+if (envVars.NODE_ENV === "production") {
+    databaseUrl.searchParams.set("sslmode", "verify-full");
+}
 
 const adapter = new PrismaPg({ connectionString: databaseUrl.toString() });
 const prisma = new PrismaClient({ adapter });
