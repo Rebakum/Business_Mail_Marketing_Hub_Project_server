@@ -95,6 +95,21 @@ test("missing required variables fail with the variable name", () => {
     assert.throws(() => loadEnvVariables(environment), /BETTER_AUTH_SECRET is required/);
 });
 
+test("port defaults locally and validates the platform-assigned value", () => {
+    const environment = validEnvironment();
+    delete environment.PORT;
+    assert.equal(loadEnvVariables(environment).PORT, 5000);
+    assert.equal(loadEnvVariables({ ...environment, PORT: "43127" }).PORT, 43127);
+    assert.throws(
+        () => loadEnvVariables({ ...environment, PORT: "invalid" }),
+        /PORT must be a positive integer/,
+    );
+    assert.throws(
+        () => loadEnvVariables({ ...environment, PORT: "65536" }),
+        /PORT must be a positive integer within its supported range/,
+    );
+});
+
 test("production requires Mail Hub encryption, cursor, and unsubscribe keys at startup", () => {
     for (const variable of [
         "MAILHUB_ENCRYPTION_KEY",

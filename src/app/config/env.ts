@@ -58,7 +58,6 @@ type Environment = NodeJS.ProcessEnv;
 
 const REQUIRED_VARIABLES = [
     "NODE_ENV",
-    "PORT",
     "DATABASE_URL",
     "BETTER_AUTH_SECRET",
     "BETTER_AUTH_URL",
@@ -226,8 +225,7 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         throw new Error("MAILHUB_ALLOW_LOCAL_DEV must not be enabled in production.");
     }
 
-    const port = positiveInteger(environment, "PORT", { maximum: 65_535 });
-    if (port === undefined) throw new Error("Environment variable PORT is required.");
+    const port = positiveInteger(environment, "PORT", { maximum: 65_535 }) ?? 5000;
 
     const databaseUrl = requiredValue(environment, "DATABASE_URL");
     validateUrl("DATABASE_URL", databaseUrl, ["postgres:", "postgresql:"], false, true);

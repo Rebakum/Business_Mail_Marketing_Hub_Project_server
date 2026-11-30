@@ -7,7 +7,7 @@ The Mail Hub uses the existing server database and authenticated Super Admin ses
 | Variable | Requirement | Purpose / validation |
 |---|---|---|
 | `NODE_ENV` | Required | `development`, `test`, or `production`. |
-| `PORT` | Required | Positive integer port from 1 through 65535. |
+| `PORT` | Optional locally; supplied by Render in production | Positive integer port from 1 through 65535. Defaults to `5000` when unset in local development. |
 | `DATABASE_URL` | Required | PostgreSQL connection URL used by Prisma. |
 | `BETTER_AUTH_SECRET` | Required | Better Auth secret; use a different local value from production. |
 | `BETTER_AUTH_URL` | Required | Absolute HTTP(S) Better Auth base URL. |

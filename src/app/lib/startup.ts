@@ -3,13 +3,13 @@ type StartupLogger = {
 };
 
 export async function initializeServer(
-    initialize: () => Promise<void>,
     listen: () => void | Promise<void>,
+    initialize: () => Promise<void>,
     logger: StartupLogger = console,
 ): Promise<void> {
     try {
-        await initialize();
         await listen();
+        await initialize();
     } catch (error) {
         logger.error(
             {
@@ -22,6 +22,6 @@ export async function initializeServer(
             },
             "Server initialization failed",
         );
-        throw new Error("Server initialization failed");
+        throw error;
     }
 }

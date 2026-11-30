@@ -4,6 +4,18 @@ export const healthHandler = (_req: Request, res: Response): void => {
     res.status(200).json({ status: "ok" });
 };
 
+export const createStartupGate = (isReady: () => boolean) =>
+    (_req: Request, res: Response, next: NextFunction): void => {
+        if (!isReady()) {
+            res.status(503).json({
+                status: "unavailable",
+                error: "Server is starting",
+            });
+            return;
+        }
+        next();
+    };
+
 type ReadinessLogger = {
     error: (details: { errorName: string; errorCode?: string }, message: string) => void;
 };

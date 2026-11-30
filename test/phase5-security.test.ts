@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Request, Response } from "express";
 import { AccountType, UserStatus } from "../prisma/generated/prisma/enums";
 import { createAllowedOrigins, createOriginGuard } from "../src/app/lib/corsPolicy";
-import { createReadinessHandler, healthHandler } from "../src/app/lib/health";
+import { createReadinessHandler, createStartupGate, healthHandler } from "../src/app/lib/health";
 import { initializeServer } from "../src/app/lib/startup";
 import { createToken, vefiryToken } from "../src/app/utils/jwt";
 import { createTokenLifecycle } from "../src/app/lib/tokenLifecycle";
@@ -261,7 +261,24 @@ test("health stays process-only and readiness returns 503 when the database chec
     });
 });
 
-test("startup initialization failure logs only a sanitized classification and rejects", async () => {
+test("startup gate returns 503 until required initialization completes", async () => {
+    let ready = false;
+    const gate = createStartupGate(() => ready);
+    const starting = await invokeHandler(gate);
+    assert.equal(starting.statusCode, 503);
+    assert.deepEqual(starting.body, {
+        status: "unavailable",
+        error: "Server is starting",
+    });
+    assert.equal(starting.nextCalls, 0);
+
+    ready = true;
+    const initialized = await invokeHandler(gate);
+    assert.equal(initialized.nextCalls, 1);
+});
+
+test("startup binds before dependency initialization and logs sanitized initialization failures", async () => {
+    const calls: string[] = [];
     let listenCalled = false;
     let logged: unknown;
     const logger = {
@@ -272,21 +289,41 @@ test("startup initialization failure logs only a sanitized classification and re
 
     await assert.rejects(
         () => initializeServer(
+            () => {
+                calls.push("listen");
+                listenCalled = true;
+            },
             async () => {
+                calls.push("initialize");
                 const error = new Error("synthetic secret-bearing database URL");
                 error.name = "SyntheticDatabaseError";
                 throw error;
             },
-            () => {
-                listenCalled = true;
-            },
             logger,
         ),
-        /Server initialization failed/,
+        /synthetic secret-bearing database URL/,
     );
-    assert.equal(listenCalled, false);
+    assert.equal(listenCalled, true);
+    assert.deepEqual(calls, ["listen", "initialize"]);
     assert.deepEqual(logged, {
         errorName: "SyntheticDatabaseError",
         errorCode: undefined,
     });
+});
+
+test("startup initialization does not run if the HTTP listener fails", async () => {
+    let initializeCalled = false;
+    await assert.rejects(
+        () => initializeServer(
+            () => {
+                throw new Error("listener failed");
+            },
+            async () => {
+                initializeCalled = true;
+            },
+            { error() {} },
+        ),
+        /listener failed/,
+    );
+    assert.equal(initializeCalled, false);
 });

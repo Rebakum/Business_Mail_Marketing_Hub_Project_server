@@ -11,13 +11,19 @@ import { errorHandler } from './app/middleware/globalHandlers';
 import { useBodyParsers } from "./app/middleware/bodyParsers";
 import { envVars } from "./app/config/env";
 import { createAllowedOrigins, createOriginGuard } from "./app/lib/corsPolicy";
-import { createReadinessHandler, healthHandler } from "./app/lib/health";
+import { createReadinessHandler, createStartupGate, healthHandler } from "./app/lib/health";
 import { prisma } from "./app/lib/prisma";
 
 
 export const app: Application = express();
 app.disable("x-powered-by");
 
+let startupReady = true;
+export function setStartupReady(ready: boolean): void {
+    startupReady = ready;
+}
+
+app.use(createStartupGate(() => startupReady));
 app.set("trust proxy", envVars.NODE_ENV === "production" ? 1 : false);
 
 app.use((req: Request, res: Response, next: NextFunction) => {
@@ -32,7 +38,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 
 const allowedOrigins = createAllowedOrigins({
     nodeEnv: envVars.NODE_ENV,
-    frontendUrl: envVars.FRONTEND_URL,
+    frontendUrl: envVars.FRONTEND_URL || "http://localhost:3000",
     configuredOrigins: envVars.CORS_ALLOWED_ORIGINS,
 });
 

@@ -1,19 +1,21 @@
 
-import { app } from "./app";
+import { app, setStartupReady } from "./app";
 import { envVars } from "./app/config/env";
 import { prisma } from "./app/lib/prisma";
 import { initializeServer } from "./app/lib/startup";
 import { CAMPAIGN_QUEUE_NAME } from "./app/module/mailHub/campaignQueue";
 import { startCampaignWorker } from "./app/module/mailHub/mailMarketing.queue";
 
-const port = envVars.PORT || 5000;
+const host = "0.0.0.0";
+const port = envVars.PORT;
 let httpServer: ReturnType<typeof app.listen> | undefined;
 let campaignWorker: { close: () => Promise<void> } | undefined;
 let shutdownStarted = false;
 
-async function shutdown(signal: "SIGINT" | "SIGTERM"): Promise<void> {
+async function shutdown(signal: "SIGINT" | "SIGTERM" | "startup-failure"): Promise<void> {
     if (shutdownStarted) return;
     shutdownStarted = true;
+    setStartupReady(false);
     console.info("Server shutdown started.", { signal });
     let failed = false;
     const activeServer = httpServer;
@@ -48,14 +50,43 @@ async function shutdown(signal: "SIGINT" | "SIGTERM"): Promise<void> {
     if (!failed) {
         console.info("Server shutdown completed.", { signal });
     }
-    process.exitCode = failed ? 1 : 0;
+    process.exitCode = failed || signal === "startup-failure" ? 1 : 0;
 }
+
+process.once("SIGINT", () => { void shutdown("SIGINT"); });
+process.once("SIGTERM", () => { void shutdown("SIGTERM"); });
 
 void initializeServer(
     async () => {
-        await prisma.$queryRaw`SELECT 1`;
+        const server = app.listen(port, host);
+        httpServer = server;
+        await new Promise<void>((resolve, reject) => {
+            const onError = (error: Error) => reject(error);
+            server.once("error", onError);
+            server.once("listening", () => {
+                server.off("error", onError);
+                console.info("HTTP server is listening.", { host, port });
+                resolve();
+            });
+        });
     },
     async () => {
+        console.info("Checking required database connection.");
+        try {
+            await prisma.$queryRaw`SELECT 1`;
+        } catch (error) {
+            console.error("Required database connection failed.", {
+                errorName: error instanceof Error ? error.name : "UnknownError",
+                errorCode:
+                    error && typeof error === "object" && "code" in error &&
+                    typeof error.code === "string"
+                        ? error.code
+                        : undefined,
+            });
+            throw error;
+        }
+        console.info("Required database connection is ready.");
+
         if (envVars.CAMPAIGN_WORKER_MODE === "embedded") {
             campaignWorker = await startCampaignWorker("embedded");
         } else {
@@ -64,24 +95,19 @@ void initializeServer(
                 queueName: CAMPAIGN_QUEUE_NAME,
             });
         }
-        const server = app.listen(port);
-        httpServer = server;
-        await new Promise<void>((resolve, reject) => {
-            server.once("listening", resolve);
-            server.once("error", reject);
-        });
-        console.info("HTTP server is listening.", { port });
+        setStartupReady(true);
     },
-).then(() => {
-    process.once("SIGINT", () => { void shutdown("SIGINT"); });
-    process.once("SIGTERM", () => { void shutdown("SIGTERM"); });
-}).catch(async () => {
-    await campaignWorker?.close().catch((error: unknown) => {
-        console.error("Campaign worker cleanup failed.", {
-            errorName: error instanceof Error ? error.name : "UnknownError",
-        });
+).catch(async (error: unknown) => {
+    console.error("Server startup failed.", {
+        errorName: error instanceof Error ? error.name : "UnknownError",
+        errorCode:
+            error && typeof error === "object" && "code" in error &&
+            typeof error.code === "string"
+                ? error.code
+                : undefined,
     });
     process.exitCode = 1;
+    await shutdown("startup-failure");
 });
 
 // Required export for Vercel serverless

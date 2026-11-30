@@ -5,11 +5,10 @@ services:
     buildCommand: npm install && npm run build
     preDeployCommand: npx prisma migrate deploy
     startCommand: npm run start
+    healthCheckPath: /ready
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 5000
       - key: DATABASE_URL
         sync: false
       - key: FRONTEND_URL
