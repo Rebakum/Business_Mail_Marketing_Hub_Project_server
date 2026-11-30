@@ -322,6 +322,9 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
     if (!isCampaignWorkerMode(campaignWorkerMode)) {
         throw new Error("Environment variable CAMPAIGN_WORKER_MODE must be embedded, separate, or off.");
     }
+    if (nodeEnvironment === "production" && campaignWorkerMode !== "separate") {
+        throw new Error("Environment variable CAMPAIGN_WORKER_MODE must be separate in production.");
+    }
     const campaignEmailProvider = optionalValue(environment, "MAILHUB_CAMPAIGN_EMAIL_PROVIDER");
     const deploymentEnvironment = optionalValue(environment, "MAILHUB_DEPLOYMENT_ENV");
     let parsedDeploymentEnvironment: "staging" | "production" | undefined = undefined;

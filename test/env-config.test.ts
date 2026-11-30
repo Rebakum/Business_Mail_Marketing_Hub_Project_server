@@ -19,6 +19,7 @@ function validEnvironment(): NodeJS.ProcessEnv {
         REFRESH_TOKEN_SECRET: "test-only-refresh-token-secret",
         ACCESS_TOKEN_EXPIRES_IN: "15m",
         REFRESH_TOKEN_EXPIRES_IN: "7d",
+        CAMPAIGN_WORKER_MODE: "separate",
     };
 }
 
@@ -54,13 +55,23 @@ test("valid required and Mail Hub configuration is parsed into typed values", ()
     assert.equal(config.MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT, 25);
 });
 
-test("campaign worker defaults to embedded without recipient allowlist", () => {
+test("production requires a separate worker while development can use embedded mode", () => {
     const production = loadEnvVariables(validEnvironment());
-    assert.equal(production.CAMPAIGN_WORKER_MODE, "embedded");
+    assert.equal(production.CAMPAIGN_WORKER_MODE, "separate");
+    for (const mode of [undefined, "embedded", "off"]) {
+        const environment = validEnvironment();
+        if (mode === undefined) delete environment.CAMPAIGN_WORKER_MODE;
+        else environment.CAMPAIGN_WORKER_MODE = mode;
+        assert.throws(
+            () => loadEnvVariables(environment),
+            /CAMPAIGN_WORKER_MODE must be separate in production/,
+        );
+    }
 
     const development = loadEnvVariables({
         ...validEnvironment(),
         NODE_ENV: "development",
+        CAMPAIGN_WORKER_MODE: "embedded",
         DATABASE_URL: "postgresql://test:test@localhost:5432/resurpass_test",
         BETTER_AUTH_URL: "http://localhost:5000",
         FRONTEND_URL: "http://localhost:3000",

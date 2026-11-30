@@ -12,6 +12,8 @@ let httpServer: ReturnType<typeof app.listen> | undefined;
 let campaignWorker: { close: () => Promise<void> } | undefined;
 let shutdownStarted = false;
 
+setStartupReady(false);
+
 async function shutdown(signal: "SIGINT" | "SIGTERM" | "startup-failure"): Promise<void> {
     if (shutdownStarted) return;
     shutdownStarted = true;
