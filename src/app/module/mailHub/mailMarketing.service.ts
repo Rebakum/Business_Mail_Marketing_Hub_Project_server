@@ -22,6 +22,11 @@ import {
     type CampaignSnapshotTransaction,
 } from "./campaignSnapshot";
 import {
+    campaignTrackingAnalyticsQuery,
+    summarizeCampaignTrackingAnalytics,
+    type CampaignTrackingAnalyticsRow,
+} from "./campaignTrackingAnalytics";
+import {
     activeWorkerCampaignsForOrganization,
     aggregateSyncedMailboxUnreadCounts,
     buildCampaignDailyActivity,
@@ -69,6 +74,7 @@ const CONTACT_FIELDS = {
 } as const;
 
 const CONTACT_EMAIL_VERIFICATION_LIFETIME_MS = 24 * 60 * 60 * 1000;
+export const CONTACT_EMAIL_VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000;
 const CONTACT_EMAIL_VERIFICATION_REQUEST_LIMIT = 5;
 const CONTACT_EMAIL_VERIFICATION_REQUEST_WINDOW_MS = 60 * 60 * 1000;
 
@@ -206,6 +212,7 @@ export async function listContacts(
         search?: string;
         status?: "ACTIVE" | "UNSUBSCRIBED" | "SUPPRESSED" | "ARCHIVED";
         listId?: string;
+        verification?: "verified" | "not_verified";
     },
 ) {
     await requireOrganization(organizationId);
@@ -214,6 +221,7 @@ export async function listContacts(
         search,
         status: query.status,
         listId: query.listId,
+        verification: query.verification,
     });
     const [items, total] = await databaseOperation(() => prisma.$transaction([
         prisma.contact.findMany({
@@ -228,18 +236,24 @@ export async function listContacts(
     return { items, page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) };
 }
 
-function contactWhere(
+export function contactWhere(
     organizationId: string,
     filters: {
         search?: string;
         status?: "ACTIVE" | "UNSUBSCRIBED" | "SUPPRESSED" | "ARCHIVED";
         listId?: string;
+        verification?: "verified" | "not_verified";
     },
 ) {
     const search = filters.search?.trim();
     return {
         organizationId,
         ...(filters.status ? { status: filters.status } : {}),
+        ...(filters.verification
+            ? {
+                emailVerifiedAt: filters.verification === "verified" ? { not: null } : null,
+            }
+            : {}),
         ...(filters.listId
             ? { listMemberships: { some: { list: { id: filters.listId, organizationId } } } }
             : {}),
@@ -269,11 +283,45 @@ const CONTACT_EXPORT_HEADERS = [
     "marketingConsent",
     "consentSource",
     "createdAt",
+    "verificationStatus",
+    "verifiedAt",
 ];
 
 export function escapeContactCsvCell(value: string): string {
     const safeValue = /^[=+\-@]/.test(value) ? `'${value}` : value;
     return `"${safeValue.replace(/"/g, '""')}"`;
+}
+
+type ContactExportRow = {
+    email: string;
+    firstName: string | null;
+    lastName: string | null;
+    company: string | null;
+    jobTitle: string | null;
+    status: string;
+    marketingConsentAt: Date | null;
+    consentSource: string | null;
+    createdAt: Date;
+    emailVerifiedAt: Date | null;
+};
+
+export function serializeContactsCsv(contacts: ContactExportRow[]): string {
+    return [
+        CONTACT_EXPORT_HEADERS.map(escapeContactCsvCell).join(","),
+        ...contacts.map((contact) => [
+            contact.email,
+            contact.firstName ?? "",
+            contact.lastName ?? "",
+            contact.company ?? "",
+            contact.jobTitle ?? "",
+            contact.status,
+            contact.marketingConsentAt ? "true" : "false",
+            contact.consentSource ?? "",
+            contact.createdAt.toISOString(),
+            contact.emailVerifiedAt ? "verified" : "not_verified",
+            contact.emailVerifiedAt?.toISOString() ?? "",
+        ].map(escapeContactCsvCell).join(",")),
+    ].join("\r\n");
 }
 
 export async function exportContactsCsv(
@@ -282,6 +330,7 @@ export async function exportContactsCsv(
         search?: string;
         status?: "ACTIVE" | "UNSUBSCRIBED" | "SUPPRESSED" | "ARCHIVED";
         listId?: string;
+        verification?: "verified" | "not_verified";
     },
 ): Promise<string> {
     await requireOrganization(organizationId);
@@ -296,6 +345,7 @@ export async function exportContactsCsv(
         marketingConsentAt: Date | null;
         consentSource: string | null;
         createdAt: Date;
+        emailVerifiedAt: Date | null;
     }> = [];
     while (contacts.length < CONTACT_EXPORT_LIMIT) {
         const page = await databaseOperation(() => prisma.contact.findMany({
@@ -310,6 +360,7 @@ export async function exportContactsCsv(
                 marketingConsentAt: true,
                 consentSource: true,
                 createdAt: true,
+                emailVerifiedAt: true,
             },
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             skip: contacts.length,
@@ -319,20 +370,7 @@ export async function exportContactsCsv(
         if (page.length < CONTACT_EXPORT_PAGE_SIZE) break;
     }
 
-    return [
-        CONTACT_EXPORT_HEADERS.map(escapeContactCsvCell).join(","),
-        ...contacts.map((contact) => [
-            contact.email,
-            contact.firstName ?? "",
-            contact.lastName ?? "",
-            contact.company ?? "",
-            contact.jobTitle ?? "",
-            contact.status,
-            contact.marketingConsentAt ? "true" : "false",
-            contact.consentSource ?? "",
-            contact.createdAt.toISOString(),
-        ].map(escapeContactCsvCell).join(",")),
-    ].join("\r\n");
+    return serializeContactsCsv(contacts);
 }
 
 function splitContactName(name: string | null | undefined): { firstName: string | null; lastName: string | null } {
@@ -404,10 +442,11 @@ export async function updateContact(
             addressChanged,
         });
         if (addressChanged) {
-            await transaction.contactEmailVerification.updateMany({
-                where: { contactId, usedAt: null, revokedAt: null },
-                data: { revokedAt: new Date() },
-            });
+            await revokeActiveContactEmailVerificationChallenges(
+                contactId,
+                new Date(),
+                (command) => transaction.contactEmailVerification.updateMany(command),
+            );
         }
         const firstName = input.firstName ?? (input.name === undefined ? existing.firstName : splitContactName(input.name).firstName);
         const lastName = input.lastName ?? (input.name === undefined ? existing.lastName : splitContactName(input.name).lastName);
@@ -436,9 +475,20 @@ export async function updateContact(
 }
 
 export async function archiveContact(organizationId: string, contactId: string): Promise<void> {
-    const result = await databaseOperation(() => prisma.contact.updateMany({
-        where: { id: contactId, organizationId },
-        data: { status: "ARCHIVED", marketingConsentAt: null, consentSource: null },
+    const now = new Date();
+    const result = await databaseOperation(() => prisma.$transaction(async (transaction) => {
+        const archived = await transaction.contact.updateMany({
+            where: { id: contactId, organizationId },
+            data: { status: "ARCHIVED", marketingConsentAt: null, consentSource: null },
+        });
+        if (archived.count > 0) {
+            await revokeActiveContactEmailVerificationChallenges(
+                contactId,
+                now,
+                (command) => transaction.contactEmailVerification.updateMany(command),
+            );
+        }
+        return archived;
     }));
     if (result.count === 0) throw appError(status.NOT_FOUND, "Contact not found.");
 }
@@ -1323,7 +1373,10 @@ export async function getCampaignAnalytics(
         createdAt: { gte: start, lt: endExclusive },
     };
     const recipientWhere = { campaign: { is: campaignWhere } };
-    const [campaignGroups, recipientGroups, deliveryStatusGroups, acceptedSubmissions, retryAttempts, activityRows] = await Promise.all([
+    const likelyDeliveredCutoff = new Date(
+        Date.now() - envVars.MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES * 60_000,
+    );
+    const [campaignGroups, recipientGroups, deliveryStatusGroups, likelyDeliveryRows, trackingRows, unsubscribeCount, acceptedSubmissions, retryAttempts, activityRows] = await Promise.all([
         databaseOperation(() => prisma.campaign.groupBy({
             by: ["status"],
             where: campaignWhere,
@@ -1338,6 +1391,62 @@ export async function getCampaignAnalytics(
             by: ["deliveryStatus"],
             where: recipientWhere,
             _count: { _all: true },
+        })),
+        databaseOperation(() => campaignDeliveryCapabilities.bounceClassification
+            ? prisma.$queryRaw<Array<{ likelyDelivered: bigint; pending: bigint }>>(Prisma.sql`
+                SELECT
+                    COUNT(*) FILTER (
+                        WHERE recipient."sentAt" <= ${likelyDeliveredCutoff}
+                    )::bigint AS "likelyDelivered",
+                    COUNT(*) FILTER (
+                        WHERE recipient."sentAt" > ${likelyDeliveredCutoff}
+                    )::bigint AS "pending"
+                FROM "campaign_recipient" AS recipient
+                INNER JOIN "campaign" AS campaign
+                    ON campaign."id" = recipient."campaignId"
+                WHERE campaign."organizationId" = ${organizationId}
+                    AND campaign."createdAt" >= ${start}
+                    AND campaign."createdAt" < ${endExclusive}
+                    AND recipient."deliveryStatus" = 'SMTP_ACCEPTED'
+                    AND recipient."sentAt" IS NOT NULL
+                    AND recipient."status" NOT IN ('FAILED', 'BOUNCED')
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM "campaign_delivery_event" AS delivery_event
+                        WHERE delivery_event."organizationId" = campaign."organizationId"
+                            AND delivery_event."campaignId" = campaign."id"
+                            AND delivery_event."recipientId" = recipient."id"
+                            AND (
+                                delivery_event."type" = 'FAILED'
+                                OR (delivery_event."type" = 'BOUNCED' AND delivery_event."sourceVerified" = true)
+                            )
+                    )
+            `)
+            : Promise.resolve([{ likelyDelivered: 0n, pending: 0n }])),
+        databaseOperation(() => prisma.$queryRaw<CampaignTrackingAnalyticsRow[]>(
+            campaignTrackingAnalyticsQuery(
+                {
+                    organizationId,
+                    createdAt: { start, endExclusive },
+                    campaignStatus: input.status,
+                },
+                campaignDeliveryCapabilities.bounceClassification,
+            ),
+        )),
+        databaseOperation(() => prisma.unsubscribeToken.count({
+            where: {
+                organizationId,
+                usedAt: { not: null },
+                campaignRecipient: {
+                    campaign: {
+                        is: {
+                            organizationId,
+                            createdAt: { gte: start, lt: endExclusive },
+                            ...(input.status ? { status: input.status } : {}),
+                        },
+                    },
+                },
+            },
         })),
         databaseOperation(() => prisma.campaignRecipient.count({
             where: { ...recipientWhere, sentAt: { not: null } },
@@ -1417,6 +1526,11 @@ export async function getCampaignAnalytics(
             count: _count._all,
         })),
     );
+    const likelyDeliveryCounts = likelyDeliveryRows[0] ?? { likelyDelivered: 0n, pending: 0n };
+    const tracking = {
+        ...summarizeCampaignTrackingAnalytics(trackingRows),
+        unsubscribes: unsubscribeCount,
+    };
     const metrics = campaignAnalyticsCounts(
         campaignStatusCounts,
         recipientStatusCounts,
@@ -1451,6 +1565,12 @@ export async function getCampaignAnalytics(
         campaignStatusCounts,
         recipientStatusCounts,
         deliveryStatusCounts,
+        likelyDeliveryCounts: {
+            likelyDelivered: Number(likelyDeliveryCounts.likelyDelivered),
+            pending: Number(likelyDeliveryCounts.pending),
+        },
+        likelyDeliveredAfterMinutes: envVars.MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES,
+        tracking,
         deliveryStatusBreakdown: campaignDeliveryStatusBreakdown(deliveryStatusCounts),
         dailyActivity,
         comparison,
@@ -2113,6 +2233,48 @@ export function isContactEmailVerificationChallengeActive(
         challenge.expiresAt.getTime() > now;
 }
 
+export interface ContactEmailVerificationChallengeRevocationCommand {
+    where: {
+        contactId: string;
+        usedAt: null;
+        revokedAt: null;
+        expiresAt: { gt: Date };
+    };
+    data: { revokedAt: Date };
+}
+
+export async function revokeActiveContactEmailVerificationChallenges(
+    contactId: string,
+    now: Date,
+    updateMany: (command: ContactEmailVerificationChallengeRevocationCommand) => Promise<unknown>,
+): Promise<void> {
+    await updateMany({
+        where: {
+            contactId,
+            usedAt: null,
+            revokedAt: null,
+            expiresAt: { gt: now },
+        },
+        data: { revokedAt: now },
+    });
+}
+
+export function assertContactEmailVerificationResendAllowed(
+    lastChallengeCreatedAt: Date | null,
+    now: Date,
+): void {
+    if (
+        lastChallengeCreatedAt &&
+        now.getTime() - lastChallengeCreatedAt.getTime() < CONTACT_EMAIL_VERIFICATION_RESEND_COOLDOWN_MS
+    ) {
+        throw appError(status.TOO_MANY_REQUESTS, "Please wait a moment before resending");
+    }
+}
+
+export function contactEmailVerificationUpdateData(verifiedAt: Date): { emailVerifiedAt: Date } {
+    return { emailVerifiedAt: verifiedAt };
+}
+
 function contactEmailVerificationPageUrl(token: string): string {
     const origin = validateCampaignPublicOrigin(
         envVars.MAILHUB_PUBLIC_URL,
@@ -2180,6 +2342,12 @@ export async function requestContactEmailVerification(
         if (suppression) {
             throw appError(status.CONFLICT, "Suppressed contacts cannot receive verification emails.");
         }
+        const latestChallenge = await transaction.contactEmailVerification.findFirst({
+            where: { contactId },
+            orderBy: { createdAt: "desc" },
+            select: { createdAt: true },
+        });
+        assertContactEmailVerificationResendAllowed(latestChallenge?.createdAt ?? null, now);
         const recentRequests = await transaction.contactEmailVerification.count({
             where: {
                 contactId,
@@ -2190,7 +2358,12 @@ export async function requestContactEmailVerification(
             throw appError(status.TOO_MANY_REQUESTS, "Verification email limit reached. Try again later.");
         }
         await transaction.contactEmailVerification.updateMany({
-            where: { contactId, usedAt: null, revokedAt: null },
+            where: {
+                contactId,
+                usedAt: null,
+                revokedAt: null,
+                expiresAt: { gt: now },
+            },
             data: { revokedAt: now },
         });
         await transaction.contactEmailVerification.create({
@@ -2285,7 +2458,7 @@ export async function confirmContactEmailVerification(
         }
         await transaction.contact.update({
             where: { id: contactId },
-            data: { emailVerifiedAt: now },
+            data: contactEmailVerificationUpdateData(now),
             select: { id: true },
         });
         return { verified: true as const, alreadyVerified: false };

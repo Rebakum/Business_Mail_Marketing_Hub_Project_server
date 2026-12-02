@@ -9,6 +9,14 @@ import { resolveCampaignSendLimits } from "./mailHubSendLimits";
 import { campaignDeliveryEventSummary } from "./campaignDeliveryEvents.service";
 import { campaignDeliveryCapabilities } from "./mailMarketing.service";
 import { campaignEngagementRates } from "./campaignMetrics";
+import {
+    campaignTrackingAnalyticsQuery,
+    summarizeCampaignTrackingAnalytics,
+    type CampaignTrackingAnalyticsRow,
+} from "./campaignTrackingAnalytics";
+
+export { summarizeCampaignTrackingAnalytics } from "./campaignTrackingAnalytics";
+export type { CampaignTrackingAnalyticsRow } from "./campaignTrackingAnalytics";
 
 const QUEUED_STATUSES = ["PENDING", "QUEUED", "PROCESSING", "RETRYING"] as const;
 const SUBMITTED_STATUSES = ["SENT", "OPENED", "CLICKED", "REPLIED"] as const;
@@ -95,14 +103,19 @@ export function campaignBounceReason(event: {
 }
 
 export function shouldShowNoBounceReported(
-    recipient: Pick<CampaignRecipientRecord, "deliveryStatus" | "sentAt" | "deliveryEvents">,
+    recipient: Pick<CampaignRecipientRecord, "status" | "deliveryStatus" | "sentAt" | "deliveryEvents">,
     now: Date,
+    thresholdMinutes = envVars.MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES,
 ): boolean {
-    return recipient.deliveryStatus === "SMTP_ACCEPTED" &&
+    return recipient.status !== "FAILED" &&
+        recipient.status !== "BOUNCED" &&
+        recipient.deliveryStatus === "SMTP_ACCEPTED" &&
         recipient.deliveryEvents?.[0]?.type === "SMTP_ACCEPTED" &&
         recipient.sentAt !== null &&
-        now.getTime() - recipient.sentAt.getTime() >= 72 * 60 * 60 * 1000 &&
-        !recipient.deliveryEvents?.some((event) => event.type === "BOUNCED" && event.sourceVerified);
+        now.getTime() - recipient.sentAt.getTime() >= thresholdMinutes * 60_000 &&
+        !recipient.deliveryEvents?.some((event) =>
+            (event.type === "BOUNCED" && event.sourceVerified) || event.type === "FAILED"
+        );
 }
 
 export function toPublicCampaignRecipient(recipient: CampaignRecipientRecord, now = new Date()) {
@@ -343,36 +356,6 @@ function countStatus(
     );
 }
 
-export interface CampaignTrackingAnalyticsRow {
-    type: "OPEN" | "CLICK";
-    total: bigint;
-    uniqueRecipients: bigint;
-    suspectedBotEvents: bigint;
-    eventsFromBouncedRecipients?: bigint;
-}
-
-export function summarizeCampaignTrackingAnalytics(rows: CampaignTrackingAnalyticsRow[]) {
-    const analytics = {
-        opens: { total: 0, unique: 0, suspectedBot: 0 },
-        clicks: { total: 0, unique: 0, suspectedBot: 0 },
-    };
-    let eventsFromBouncedRecipients = 0;
-    let hasBounceBreakdown = false;
-    for (const row of rows) {
-        const target = row.type === "OPEN" ? analytics.opens : analytics.clicks;
-        target.total = Number(row.total);
-        target.unique = Number(row.uniqueRecipients);
-        target.suspectedBot = Number(row.suspectedBotEvents);
-        if (row.eventsFromBouncedRecipients !== undefined) {
-            hasBounceBreakdown = true;
-            eventsFromBouncedRecipients += Number(row.eventsFromBouncedRecipients);
-        }
-    }
-    return hasBounceBreakdown
-        ? { ...analytics, eventsFromBouncedRecipients }
-        : analytics;
-}
-
 export async function getCampaignSummary(organizationId: string, campaignId: string) {
     try {
         const campaign = await prisma.campaign.findFirst({
@@ -391,10 +374,14 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
         });
         if (!campaign) throw appError(status.NOT_FOUND, "Campaign not found.");
 
+        const likelyDeliveredCutoff = new Date(
+            Date.now() - envVars.MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES * 60_000,
+        );
         const [
             recipientCount,
             grouped,
             deliveryGrouped,
+            likelyDeliveryGrouped,
             settings,
             customerMembership,
             dailyLimitDelay,
@@ -416,6 +403,36 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
                 where: { campaignId, campaign: { organizationId } },
                 _count: { _all: true },
             }),
+            campaignDeliveryCapabilities.bounceClassification
+                ? prisma.$queryRaw<Array<{ likelyDelivered: bigint; pending: bigint }>>`
+                    SELECT
+                        COUNT(*) FILTER (
+                            WHERE recipient."sentAt" <= ${likelyDeliveredCutoff}
+                        )::bigint AS "likelyDelivered",
+                        COUNT(*) FILTER (
+                            WHERE recipient."sentAt" > ${likelyDeliveredCutoff}
+                        )::bigint AS "pending"
+                    FROM "campaign_recipient" AS recipient
+                    INNER JOIN "campaign" AS campaign
+                        ON campaign."id" = recipient."campaignId"
+                    WHERE recipient."campaignId" = ${campaignId}
+                        AND campaign."organizationId" = ${organizationId}
+                        AND recipient."deliveryStatus" = 'SMTP_ACCEPTED'
+                        AND recipient."sentAt" IS NOT NULL
+                        AND recipient."status" NOT IN ('FAILED', 'BOUNCED')
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM "campaign_delivery_event" AS delivery_event
+                            WHERE delivery_event."organizationId" = ${organizationId}
+                                AND delivery_event."campaignId" = ${campaignId}
+                                AND delivery_event."recipientId" = recipient."id"
+                                AND (
+                                    delivery_event."type" = 'FAILED'
+                                    OR (delivery_event."type" = 'BOUNCED' AND delivery_event."sourceVerified" = true)
+                                )
+                        )
+                `
+                : Promise.resolve([{ likelyDelivered: 0n, pending: 0n }]),
             prisma.mailHubSettings.findUnique({
                 where: { organizationId },
                 select: { dailySendLimit: true, ratePerMinute: true },
@@ -465,60 +482,12 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
                     },
                 },
             }),
-            prisma.$queryRaw<CampaignTrackingAnalyticsRow[]>`
-                SELECT
-                    "type",
-                    COUNT(*) FILTER (WHERE
-                        NOT ${campaignDeliveryCapabilities.bounceClassification} OR NOT EXISTS (
-                            SELECT 1
-                            FROM "campaign_delivery_event" AS bounce_event
-                            WHERE bounce_event."organizationId" = tracking_event."organizationId"
-                                AND bounce_event."campaignId" = tracking_event."campaignId"
-                                AND bounce_event."recipientId" = tracking_event."recipientId"
-                                AND bounce_event."type" = 'BOUNCED'
-                                AND bounce_event."sourceVerified" = true
-                                AND bounce_event."bounceClass" = 'HARD'
-                        )
-                    )::bigint AS "total",
-                    COUNT(DISTINCT "recipientId") FILTER (WHERE
-                        NOT ${campaignDeliveryCapabilities.bounceClassification} OR NOT EXISTS (
-                            SELECT 1
-                            FROM "campaign_delivery_event" AS bounce_event
-                            WHERE bounce_event."organizationId" = tracking_event."organizationId"
-                                AND bounce_event."campaignId" = tracking_event."campaignId"
-                                AND bounce_event."recipientId" = tracking_event."recipientId"
-                                AND bounce_event."type" = 'BOUNCED'
-                                AND bounce_event."sourceVerified" = true
-                                AND bounce_event."bounceClass" = 'HARD'
-                        )
-                    )::bigint AS "uniqueRecipients",
-                    COUNT(*) FILTER (WHERE "isSuspectedBot" AND (
-                        NOT ${campaignDeliveryCapabilities.bounceClassification} OR NOT EXISTS (
-                            SELECT 1
-                            FROM "campaign_delivery_event" AS bounce_event
-                            WHERE bounce_event."organizationId" = tracking_event."organizationId"
-                                AND bounce_event."campaignId" = tracking_event."campaignId"
-                                AND bounce_event."recipientId" = tracking_event."recipientId"
-                                AND bounce_event."type" = 'BOUNCED'
-                                AND bounce_event."sourceVerified" = true
-                                AND bounce_event."bounceClass" = 'HARD'
-                        )
-                    ))::bigint AS "suspectedBotEvents",
-                    COUNT(*) FILTER (WHERE ${campaignDeliveryCapabilities.bounceClassification} AND EXISTS (
-                        SELECT 1
-                        FROM "campaign_delivery_event" AS bounce_event
-                        WHERE bounce_event."organizationId" = tracking_event."organizationId"
-                            AND bounce_event."campaignId" = tracking_event."campaignId"
-                            AND bounce_event."recipientId" = tracking_event."recipientId"
-                            AND bounce_event."type" = 'BOUNCED'
-                            AND bounce_event."sourceVerified" = true
-                            AND bounce_event."bounceClass" = 'HARD'
-                    ))::bigint AS "eventsFromBouncedRecipients"
-                FROM "campaign_tracking_event" AS tracking_event
-                WHERE tracking_event."organizationId" = ${organizationId}
-                    AND tracking_event."campaignId" = ${campaignId}
-                GROUP BY "type"
-            `,
+            prisma.$queryRaw<CampaignTrackingAnalyticsRow[]>(
+                campaignTrackingAnalyticsQuery(
+                    { organizationId, campaignId },
+                    campaignDeliveryCapabilities.bounceClassification,
+                ),
+            ),
             prisma.unsubscribeToken.count({
                 where: {
                     organizationId,
@@ -591,6 +560,7 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
         if (campaignDeliveryCapabilities.bounceClassification) {
             deliveryStatuses.BOUNCED = bouncedRecipientCount;
         }
+        const likelyDeliveryCounts = likelyDeliveryGrouped[0] ?? { likelyDelivered: 0n, pending: 0n };
         const sendLimits = resolveCampaignSendLimits(
             settings,
             customerMembership !== null,
@@ -622,8 +592,11 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
                 eligibleManualRetry,
                 skipped: skipped + skippedRows,
                 canceled,
+                likelyDelivered: Number(likelyDeliveryCounts.likelyDelivered),
+                likelyDeliveryPending: Number(likelyDeliveryCounts.pending),
                 deliveryStatuses,
             },
+            likelyDeliveredAfterMinutes: envVars.MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES,
             capabilities: campaignDeliveryCapabilities,
             tracking: {
                 ...(() => {

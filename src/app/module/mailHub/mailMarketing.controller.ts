@@ -188,7 +188,12 @@ export const MailMarketingController = {
 
     exportContacts: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
-        const query = contactListQuerySchema.pick({ search: true, status: true, listId: true }).parse(req.query);
+        const query = contactListQuerySchema.pick({
+            search: true,
+            status: true,
+            listId: true,
+            verification: true,
+        }).parse(req.query);
         const csv = await MarketingService.exportContactsCsv(organizationId, query);
         audit(req, organizationId, "contacts.exported", "contact");
         res

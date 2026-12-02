@@ -38,6 +38,7 @@ export interface EnvConfig {
     MAILHUB_UNSUBSCRIBE_TOKEN_KEY?: string;
     MAILHUB_PUBLIC_URL?: string;
     MAILHUB_PUBLIC_API_URL?: string;
+    MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES: number;
     MAILHUB_DEFAULT_DAILY_SEND_LIMIT: number;
     MAILHUB_DEFAULT_RATE_PER_MINUTE: number;
     MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT: number;
@@ -318,6 +319,15 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
 
     const workerConcurrency = positiveInteger(environment, "MAILHUB_CAMPAIGN_WORKER_CONCURRENCY", { maximum: 20 });
     const campaignRate = positiveInteger(environment, "MAILHUB_CAMPAIGN_RATE_PER_MINUTE", { maximum: 600 });
+    const likelyDeliveredAfterMinutesValue = optionalValue(environment, "MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES");
+    const parsedLikelyDeliveredAfterMinutes = likelyDeliveredAfterMinutesValue &&
+        /^\d+$/.test(likelyDeliveredAfterMinutesValue)
+        ? Number(likelyDeliveredAfterMinutesValue)
+        : NaN;
+    const likelyDeliveredAfterMinutes = Number.isSafeInteger(parsedLikelyDeliveredAfterMinutes) &&
+        parsedLikelyDeliveredAfterMinutes > 0
+        ? parsedLikelyDeliveredAfterMinutes
+        : 4_320;
     const campaignWorkerMode = optionalValue(environment, "CAMPAIGN_WORKER_MODE") ?? "embedded";
     if (!isCampaignWorkerMode(campaignWorkerMode)) {
         throw new Error("Environment variable CAMPAIGN_WORKER_MODE must be embedded, separate, or off.");
@@ -419,6 +429,7 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         MAILHUB_UNSUBSCRIBE_TOKEN_KEY: unsubscribeTokenKey,
         MAILHUB_PUBLIC_URL: mailhubPublicUrl,
         MAILHUB_PUBLIC_API_URL: mailhubPublicApiUrl,
+        MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES: likelyDeliveredAfterMinutes,
         MAILHUB_DEFAULT_DAILY_SEND_LIMIT: defaultDailySendLimit,
         MAILHUB_DEFAULT_RATE_PER_MINUTE: defaultRatePerMinute,
         MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT: defaultDirectSendDailyLimit,

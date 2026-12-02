@@ -232,15 +232,18 @@ test("bounce reasons map enhanced status and diagnostics to safe short labels", 
     }), "Delivery rejected");
 });
 
-test("no-bounce hint appears only after 72 hours for accepted recipients without a bounce", () => {
+test("no-bounce hint follows the configured threshold and excludes bounced or failed recipients", () => {
     const sentAt = new Date("2026-11-10T00:00:00.000Z");
     const recipient = {
+        status: "SENT",
         deliveryStatus: "SMTP_ACCEPTED",
         sentAt,
         deliveryEvents: [{ type: "SMTP_ACCEPTED" as const, sourceVerified: true, bounceClass: null, occurredAt: sentAt }],
     };
-    assert.equal(shouldShowNoBounceReported(recipient, new Date("2026-11-12T23:59:59.999Z")), false);
-    assert.equal(shouldShowNoBounceReported(recipient, new Date("2026-11-13T00:00:00.000Z")), true);
+    assert.equal(shouldShowNoBounceReported(recipient, new Date("2026-11-10T00:09:59.999Z"), 10), false);
+    assert.equal(shouldShowNoBounceReported(recipient, new Date("2026-11-10T00:10:00.000Z"), 10), true);
+    assert.equal(shouldShowNoBounceReported(recipient, new Date("2026-11-12T23:59:59.999Z"), 4_320), false);
+    assert.equal(shouldShowNoBounceReported(recipient, new Date("2026-11-13T00:00:00.000Z"), 4_320), true);
     assert.equal(shouldShowNoBounceReported({
         ...recipient,
         deliveryEvents: [
@@ -251,6 +254,17 @@ test("no-bounce hint appears only after 72 hours for accepted recipients without
     assert.equal(shouldShowNoBounceReported({
         ...recipient,
         deliveryStatus: "BOUNCED",
+    }, new Date("2026-11-14T00:00:00.000Z")), false);
+    assert.equal(shouldShowNoBounceReported({
+        ...recipient,
+        status: "FAILED",
+    }, new Date("2026-11-14T00:00:00.000Z")), false);
+    assert.equal(shouldShowNoBounceReported({
+        ...recipient,
+        deliveryEvents: [
+            { type: "FAILED", sourceVerified: true, bounceClass: null, occurredAt: new Date() },
+            ...recipient.deliveryEvents,
+        ],
     }, new Date("2026-11-14T00:00:00.000Z")), false);
 });
 

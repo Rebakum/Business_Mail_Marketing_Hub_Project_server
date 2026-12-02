@@ -721,6 +721,10 @@ test("tracking analytics distinguish total events, unique recipients, and suspec
         clicks: { total: 5, unique: 2, suspectedBot: 1 },
     });
     assert.equal(isSuspectedCampaignTrackingBot("Googlebot", sentAt, sentAt), true);
+    const nextDay = new Date(sentAt.getTime() + 24 * 60 * 60 * 1_000);
+    assert.equal(isSuspectedCampaignTrackingBot("GoogleImageProxy", sentAt, sentAt, "OPEN"), false);
+    assert.equal(isSuspectedCampaignTrackingBot("GoogleImageProxy", sentAt, nextDay, "CLICK"), true);
+    assert.equal(isSuspectedCampaignTrackingBot("Proofpoint URL Defense", sentAt, nextDay), true);
     assert.equal(isSuspectedCampaignTrackingBot("Mozilla/5.0", sentAt, sentAt), true);
     assert.equal(isSuspectedCampaignTrackingBot("Mozilla/5.0", sentAt, new Date(sentAt.getTime() + 60_000)), false);
 });

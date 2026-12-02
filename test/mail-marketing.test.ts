@@ -8,6 +8,7 @@ import {
     campaignOrganizationScope,
     contactConsentFields,
     contactImportConsentFields,
+    contactWhere,
     escapeContactCsvCell,
     generateCampaignPlainText,
     parseContactsCsv,
@@ -17,12 +18,14 @@ import {
     maskUnsubscribeEmail,
     unsubscribeTokenDisposition,
     sanitizeMarketingTemplateHtml,
+    serializeContactsCsv,
 } from "../src/app/module/mailHub/mailMarketing.service";
 import { startCampaignWorker } from "../src/app/module/mailHub/mailMarketing.queue";
 import { campaignDashboardCounts } from "../src/app/module/mailHub/campaignMetrics";
 import {
     campaignInputSchema,
     contactInputSchema,
+    contactListQuerySchema,
     publicUnsubscribeSchema,
 } from "../src/app/module/mailHub/mailMarketing.validation";
 import {
@@ -91,6 +94,32 @@ test("marketing contacts require a recorded consent source when consent is enabl
     });
     assert.equal(parsed.email, "person@example.invalid");
     assert.equal(parsed.firstName, "Ada");
+});
+
+test("contact verification filters are validated and combined server-side", () => {
+    assert.equal(contactListQuerySchema.parse({ verification: "verified" }).verification, "verified");
+    assert.equal(contactListQuerySchema.parse({ verification: "not_verified" }).verification, "not_verified");
+    assert.equal(contactListQuerySchema.safeParse({ verification: "pending" }).success, false);
+    assert.deepEqual(contactWhere(context.organizationId, {
+        verification: "verified",
+        status: "ACTIVE",
+        search: "ada",
+    }), {
+        organizationId: context.organizationId,
+        status: "ACTIVE",
+        emailVerifiedAt: { not: null },
+        OR: [
+            { email: { contains: "ada", mode: "insensitive" } },
+            { name: { contains: "ada", mode: "insensitive" } },
+            { firstName: { contains: "ada", mode: "insensitive" } },
+            { lastName: { contains: "ada", mode: "insensitive" } },
+            { company: { contains: "ada", mode: "insensitive" } },
+        ],
+    });
+    assert.deepEqual(contactWhere(context.organizationId, { verification: "not_verified" }), {
+        organizationId: context.organizationId,
+        emailVerifiedAt: null,
+    });
 });
 
 test("campaign lists must contain unique organization resource references", () => {
@@ -286,6 +315,48 @@ test("contact CSV escaping quotes values and neutralizes formula prefixes", () =
     assert.equal(escapeContactCsvCell("-1"), "\"'-1\"");
     assert.equal(escapeContactCsvCell("@example"), "\"'@example\"");
     assert.equal(escapeContactCsvCell("Ada \"L\""), "\"Ada \"\"L\"\"\"");
+});
+
+test("contact CSV preserves existing columns and appends verification status and ISO date", () => {
+    const csv = serializeContactsCsv([{
+        email: "verified@example.invalid",
+        firstName: "Ada",
+        lastName: "Lovelace",
+        company: "Example",
+        jobTitle: "Engineer",
+        status: "ACTIVE",
+        marketingConsentAt: null,
+        consentSource: null,
+        createdAt: new Date("2026-01-02T03:04:05.000Z"),
+        emailVerifiedAt: new Date("2026-02-03T04:05:06.000Z"),
+    }, {
+        email: "unverified@example.invalid",
+        firstName: null,
+        lastName: null,
+        company: null,
+        jobTitle: null,
+        status: "ACTIVE",
+        marketingConsentAt: null,
+        consentSource: null,
+        createdAt: new Date("2026-01-02T03:04:05.000Z"),
+        emailVerifiedAt: null,
+    }]);
+    const [headers, verified, unverified] = csv.split("\r\n");
+    assert.deepEqual(headers?.split(",").map((cell) => cell.slice(1, -1)), [
+        "email",
+        "firstName",
+        "lastName",
+        "company",
+        "jobTitle",
+        "status",
+        "marketingConsent",
+        "consentSource",
+        "createdAt",
+        "verificationStatus",
+        "verifiedAt",
+    ]);
+    assert.match(verified ?? "", /,"verified","2026-02-03T04:05:06\.000Z"$/);
+    assert.match(unverified ?? "", /,"not_verified",""$/);
 });
 
 test("template personalization escapes HTML data and blanks unknown variables", () => {

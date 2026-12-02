@@ -152,11 +152,17 @@ export function isSuspectedCampaignTrackingBot(
     userAgent: string | undefined,
     sentAt: Date | null,
     occurredAt: Date,
+    eventType?: "OPEN" | "CLICK",
 ): boolean {
     const agent = userAgent?.toLowerCase() ?? "";
-    if (/(bot|crawler|spider|scanner|proofpoint|mimecast|barracuda|googleimageproxy|microsoft office|safelinks|urlscan|security)/i.test(agent)) {
+    const isGoogleImageProxy = /googleimageproxy/i.test(agent);
+    if (
+        /(bot|crawler|spider|scanner|proofpoint|mimecast|barracuda|microsoft office|safelinks|urlscan|security)/i.test(agent) ||
+        (isGoogleImageProxy && eventType !== "OPEN")
+    ) {
         return true;
     }
+    if (isGoogleImageProxy && eventType === "OPEN") return false;
     return sentAt === null ||
         (occurredAt.getTime() >= sentAt.getTime() &&
             occurredAt.getTime() - sentAt.getTime() <= EARLY_SEND_EVENT_WINDOW_MS);
@@ -592,6 +598,7 @@ export function createCampaignTrackingService(
                     input.userAgent,
                     input.recipient.sentAt,
                     occurredAt,
+                    input.type,
                 ),
                 userAgent,
             });

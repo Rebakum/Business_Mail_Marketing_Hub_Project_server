@@ -53,6 +53,21 @@ test("valid required and Mail Hub configuration is parsed into typed values", ()
     assert.equal(config.MAILHUB_DEFAULT_DAILY_SEND_LIMIT, 100);
     assert.equal(config.MAILHUB_DEFAULT_RATE_PER_MINUTE, 5);
     assert.equal(config.MAILHUB_DEFAULT_DIRECT_SEND_DAILY_LIMIT, 25);
+    assert.equal(config.MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES, 4_320);
+});
+
+test("likely-delivered threshold accepts positive integers and defaults when missing or invalid", () => {
+    assert.equal(loadEnvVariables({
+        ...validEnvironment(),
+        MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES: "10",
+    }).MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES, 10);
+    for (const value of ["0", "-1", "1.5", "invalid", "9007199254740992"]) {
+        assert.equal(loadEnvVariables({
+            ...validEnvironment(),
+            MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES: value,
+        }).MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES, 4_320);
+    }
+    assert.equal(loadEnvVariables(validEnvironment()).MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES, 4_320);
 });
 
 test("production requires a separate worker while development can use embedded mode", () => {

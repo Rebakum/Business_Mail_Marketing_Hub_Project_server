@@ -34,6 +34,7 @@ export const contactListQuerySchema = z.object({
     search: z.string().trim().max(200).optional(),
     status: z.enum(["ACTIVE", "UNSUBSCRIBED", "SUPPRESSED", "ARCHIVED"]).optional(),
     listId: uuid.optional(),
+    verification: z.enum(["verified", "not_verified"]).optional(),
 }).strict();
 
 export const csvImportSchema = z.object({
