@@ -30,6 +30,7 @@ export interface EnvConfig {
     MAILHUB_CURSOR_SIGNING_KEY?: string;
     MAILHUB_ALLOW_LOCAL_DEV?: boolean;
     CAMPAIGN_WORKER_MODE: CampaignWorkerMode;
+    MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION: boolean;
     MAILHUB_CAMPAIGN_WORKER_CONCURRENCY?: number;
     MAILHUB_CAMPAIGN_RATE_PER_MINUTE?: number;
     MAILHUB_CAMPAIGN_EMAIL_PROVIDER: "smtp" | "mock";
@@ -332,8 +333,17 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
     if (!isCampaignWorkerMode(campaignWorkerMode)) {
         throw new Error("Environment variable CAMPAIGN_WORKER_MODE must be embedded, separate, or off.");
     }
-    if (nodeEnvironment === "production" && campaignWorkerMode !== "separate") {
-        throw new Error("Environment variable CAMPAIGN_WORKER_MODE must be separate in production.");
+    const allowEmbeddedWorkerInProduction =
+        optionalValue(environment, "MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION") === "true";
+    if (
+        nodeEnvironment === "production" &&
+        campaignWorkerMode !== "separate" &&
+        !(campaignWorkerMode === "embedded" && allowEmbeddedWorkerInProduction)
+    ) {
+        throw new Error(
+            "Environment variable CAMPAIGN_WORKER_MODE must be separate in production. " +
+            "Set MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION=true to allow embedded mode.",
+        );
     }
     const campaignEmailProvider = optionalValue(environment, "MAILHUB_CAMPAIGN_EMAIL_PROVIDER");
     const deploymentEnvironment = optionalValue(environment, "MAILHUB_DEPLOYMENT_ENV");
@@ -393,7 +403,7 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         throw new Error("AUTH_SMTP_* and AUTH_EMAIL_FROM must be configured together.");
     }
 
-    return {
+    const config: EnvConfig = {
         NODE_ENV: nodeEnvironment,
         PORT: port,
         DATABASE_URL: databaseUrl,
@@ -418,6 +428,7 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         MAILHUB_CURSOR_SIGNING_KEY: cursorSigningKey,
         MAILHUB_ALLOW_LOCAL_DEV: allowLocalDev,
         CAMPAIGN_WORKER_MODE: campaignWorkerMode,
+        MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION: allowEmbeddedWorkerInProduction,
         MAILHUB_CAMPAIGN_WORKER_CONCURRENCY: workerConcurrency,
         MAILHUB_CAMPAIGN_RATE_PER_MINUTE: campaignRate,
         MAILHUB_CAMPAIGN_EMAIL_PROVIDER: campaignEmailProvider === "mock" ? "mock" : "smtp",
@@ -445,6 +456,14 @@ export function loadEnvVariables(environment: Environment = process.env): EnvCon
         AUTH_SMTP_PASSWORD: authSmtpPassword,
         AUTH_EMAIL_FROM: authEmailFrom,
     };
+    if (
+        nodeEnvironment === "production" &&
+        campaignWorkerMode === "embedded" &&
+        allowEmbeddedWorkerInProduction
+    ) {
+        console.warn("Embedded worker in production: use a single instance only");
+    }
+    return config;
 }
 
 export const envVars = loadEnvVariables();

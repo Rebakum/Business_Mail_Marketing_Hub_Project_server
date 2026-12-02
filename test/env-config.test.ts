@@ -73,13 +73,14 @@ test("likely-delivered threshold accepts positive integers and defaults when mis
 test("production requires a separate worker while development can use embedded mode", () => {
     const production = loadEnvVariables(validEnvironment());
     assert.equal(production.CAMPAIGN_WORKER_MODE, "separate");
+    assert.equal(production.MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION, false);
     for (const mode of [undefined, "embedded", "off"]) {
         const environment = validEnvironment();
         if (mode === undefined) delete environment.CAMPAIGN_WORKER_MODE;
         else environment.CAMPAIGN_WORKER_MODE = mode;
         assert.throws(
             () => loadEnvVariables(environment),
-            /CAMPAIGN_WORKER_MODE must be separate in production/,
+            /CAMPAIGN_WORKER_MODE must be separate in production.*MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION/,
         );
     }
 
@@ -93,6 +94,60 @@ test("production requires a separate worker while development can use embedded m
         CORS_ALLOWED_ORIGINS: "http://localhost:3000",
     });
     assert.equal(development.CAMPAIGN_WORKER_MODE, "embedded");
+});
+
+test("production embedded worker requires explicit opt-in and warns when enabled", () => {
+    const embeddedProduction = {
+        ...validEnvironment(),
+        CAMPAIGN_WORKER_MODE: "embedded",
+    };
+    assert.throws(
+        () => loadEnvVariables(embeddedProduction),
+        /CAMPAIGN_WORKER_MODE must be separate in production.*MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION/,
+    );
+    assert.throws(
+        () => loadEnvVariables({
+            ...embeddedProduction,
+            MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION: "yes",
+        }),
+        /CAMPAIGN_WORKER_MODE must be separate in production.*MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION/,
+    );
+
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (message?: unknown) => warnings.push(String(message));
+    try {
+        const config = loadEnvVariables({
+            ...embeddedProduction,
+            MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION: "true",
+        });
+        assert.equal(config.CAMPAIGN_WORKER_MODE, "embedded");
+        assert.equal(config.MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION, true);
+    } finally {
+        console.warn = originalWarn;
+    }
+    assert.deepEqual(warnings, ["Embedded worker in production: use a single instance only"]);
+});
+
+test("invalid embedded-worker opt-in values default to false without changing development behavior", () => {
+    const production = loadEnvVariables({
+        ...validEnvironment(),
+        MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION: "enabled",
+    });
+    assert.equal(production.MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION, false);
+
+    const development = loadEnvVariables({
+        ...validEnvironment(),
+        NODE_ENV: "development",
+        CAMPAIGN_WORKER_MODE: "embedded",
+        MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION: "enabled",
+        DATABASE_URL: "postgresql://test:test@localhost:5432/resurpass_test",
+        BETTER_AUTH_URL: "http://localhost:5000",
+        FRONTEND_URL: "http://localhost:3000",
+        CORS_ALLOWED_ORIGINS: "http://localhost:3000",
+    });
+    assert.equal(development.CAMPAIGN_WORKER_MODE, "embedded");
+    assert.equal(development.MAILHUB_ALLOW_EMBEDDED_WORKER_IN_PRODUCTION, false);
 });
 
 test("campaign email provider configuration accepts only explicit staging mock settings", () => {
