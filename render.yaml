@@ -16,7 +16,7 @@ services:
       - key: BETTER_AUTH_URL
         sync: false
       - key: CORS_ALLOWED_ORIGINS
-        sync: false
+        value: https://business-mail-marketing-hub-client-oty37nelc.vercel.app,https://business-mail-marketing-hub-client.vercel.app
       - key: BETTER_AUTH_SECRET
         generateValue: true
       - key: ACCESS_TOKEN_SECRET
