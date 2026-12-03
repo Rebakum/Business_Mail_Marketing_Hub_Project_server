@@ -7,9 +7,11 @@ import { signCursor, verifySignedCursor } from "@/app/lib/signedCursor";
 import { MAX_CAMPAIGN_RECIPIENT_ATTEMPTS } from "./mailMarketing.limits";
 import { resolveCampaignSendLimits } from "./mailHubSendLimits";
 import { campaignDeliveryEventSummary } from "./campaignDeliveryEvents.service";
+import { isValidCampaignEmail } from "./campaignSnapshot";
 import { campaignDeliveryCapabilities } from "./mailMarketing.service";
 import { campaignEngagementRates } from "./campaignMetrics";
 import {
+    campaignDeliveryEvidenceCountsQuery,
     campaignTrackingAnalyticsQuery,
     summarizeCampaignTrackingAnalytics,
     type CampaignTrackingAnalyticsRow,
@@ -21,7 +23,16 @@ export type { CampaignTrackingAnalyticsRow } from "./campaignTrackingAnalytics";
 const QUEUED_STATUSES = ["PENDING", "QUEUED", "PROCESSING", "RETRYING"] as const;
 const SUBMITTED_STATUSES = ["SENT", "OPENED", "CLICKED", "REPLIED"] as const;
 const FAILED_STATUSES = ["FAILED", "BOUNCED"] as const;
-const DELIVERY_STATUSES = ["UNKNOWN", "SMTP_ACCEPTED", "DELIVERED", "BOUNCED", "FAILED"] as const;
+const DELIVERY_STATUSES = [
+    "UNKNOWN",
+    "SMTP_ACCEPTED",
+    "DELIVERED",
+    "BOUNCED",
+    "FAILED",
+    "DSN_REPORTED_DELIVERED",
+    "PROVIDER_VERIFIED_DELIVERED",
+    "DELAYED",
+] as const;
 
 export type CampaignRecipientGroup = "queued" | "submitted" | "failed" | "skipped" | "canceled";
 export type CampaignRecipientFilter = Exclude<CampaignRecipientGroup, "canceled"> | "bounced";
@@ -68,22 +79,35 @@ export interface CampaignRecipientRecord {
     providerMessageId: string | null;
     nextRetryAt?: Date | null;
     eligibleForManualRetry?: boolean;
-    contact: { email: string };
+    contact: { email: string; emailVerifiedAt?: Date | null };
     deliveryAttempts?: Array<{
+        id?: string;
         attemptNumber: number;
         status: string;
         errorCode: string | null;
         providerResponseCode: string | null;
         providerMessage: string | null;
         createdAt: Date;
+        submittedAt?: Date | null;
     }>;
     deliveryEvents?: Array<{
-        type: "SMTP_ACCEPTED" | "DELIVERED" | "BOUNCED" | "FAILED" | "UNKNOWN";
+        id?: string;
+        type: "SMTP_ACCEPTED" | "DELIVERED" | "DSN_REPORTED_DELIVERED" |
+            "PROVIDER_VERIFIED_DELIVERED" | "DELAYED" | "BOUNCED" | "FAILED" | "UNKNOWN";
         sourceVerified: boolean;
+        correlationVerified?: boolean;
+        originAuthenticated?: boolean;
+        source?: "SMTP" | "WEBHOOK" | "DSN" | "IMAP" | "PROVIDER_API";
         bounceClass: "HARD" | "SOFT" | "UNKNOWN" | null;
         enhancedStatus?: string | null;
         diagnosticMessage?: string | null;
         occurredAt: Date | null;
+    }>;
+    trackingEvents?: Array<{
+        id?: string;
+        type: "OPEN" | "CLICK";
+        occurredAt: Date;
+        isSuspectedBot: boolean;
     }>;
 }
 
@@ -120,11 +144,77 @@ export function shouldShowNoBounceReported(
 
 export function toPublicCampaignRecipient(recipient: CampaignRecipientRecord, now = new Date()) {
     const latestEvent = recipient.deliveryEvents?.[0];
+    const deliveryTimeline = [
+        ...(recipient.deliveryAttempts ?? []).flatMap((attempt, index) => {
+            const attemptEvents: Array<{
+                id: string;
+                type: "SUBMITTED" | "FAILED";
+                occurredAt: Date;
+                source: "SMTP" | "ATTEMPT";
+                sourceVerified: boolean;
+                correlationVerified: boolean;
+                originAuthenticated: boolean;
+                isSuspectedBot: boolean;
+            }> = [];
+            if (attempt.submittedAt) {
+                attemptEvents.push({
+                    id: attempt.id ?? `attempt-${attempt.attemptNumber}-${index}`,
+                    type: "SUBMITTED" as const,
+                    occurredAt: attempt.submittedAt,
+                    source: "SMTP" as const,
+                    sourceVerified: false,
+                    correlationVerified: false,
+                    originAuthenticated: false,
+                    isSuspectedBot: false,
+                });
+            }
+            if (attempt.status === "FAILED" || attempt.status === "RETRYING") {
+                attemptEvents.push({
+                    id: `${attempt.id ?? `attempt-${attempt.attemptNumber}-${index}`}-failure`,
+                    type: "FAILED" as const,
+                    occurredAt: attempt.createdAt,
+                    source: "ATTEMPT" as const,
+                    sourceVerified: false,
+                    correlationVerified: false,
+                    originAuthenticated: false,
+                    isSuspectedBot: false,
+                });
+            }
+            return attemptEvents;
+        }),
+        ...(recipient.deliveryEvents ?? []).flatMap((event, index) =>
+            event.occurredAt
+                ? [{
+                    id: event.id ?? `delivery-${index}`,
+                    type: event.type,
+                    occurredAt: event.occurredAt,
+                    source: event.source ?? null,
+                    sourceVerified: event.sourceVerified,
+                    correlationVerified: event.correlationVerified ?? false,
+                    originAuthenticated: event.originAuthenticated ?? false,
+                    isSuspectedBot: false,
+                }]
+                : []),
+        ...(recipient.trackingEvents ?? []).map((event, index) => ({
+            id: event.id ?? `tracking-${index}`,
+            type: event.type === "OPEN" ? "OPENED" as const : "CLICKED" as const,
+            occurredAt: event.occurredAt,
+            source: "TRACKING" as const,
+            sourceVerified: false,
+            correlationVerified: false,
+            originAuthenticated: false,
+            isSuspectedBot: event.isSuspectedBot,
+        })),
+    ].sort((left, right) =>
+        left.occurredAt.getTime() - right.occurredAt.getTime() ||
+        left.id.localeCompare(right.id));
     const showNoBounceReported = campaignDeliveryCapabilities.bounceClassification &&
         shouldShowNoBounceReported(recipient, now);
     return {
         id: recipient.id,
         email: recipient.contact.email,
+        emailFormatValid: isValidCampaignEmail(recipient.contact.email),
+        emailOwnershipVerifiedAt: recipient.contact.emailVerifiedAt?.toISOString() ?? null,
         status: mapCampaignRecipientStatus(recipient.status, recipient.lastErrorCode),
         deliveryStatus: recipient.deliveryStatus,
         deliveryStatusAt: recipient.deliveryStatusAt?.toISOString() ?? null,
@@ -137,8 +227,16 @@ export function toPublicCampaignRecipient(recipient: CampaignRecipientRecord, no
                         : `Bounced (${latestEvent.bounceClass === "SOFT" ? "soft" : "hard"}): ${campaignBounceReason(latestEvent)}`
                     : showNoBounceReported
                         ? "No bounce reported"
-                        : campaignDeliveryEventSummary(latestEvent),
+                        : campaignDeliveryEventSummary({
+                            ...latestEvent,
+                            correlationVerified: latestEvent.correlationVerified,
+                            originAuthenticated: latestEvent.originAuthenticated,
+                        }),
                 occurredAt: latestEvent.occurredAt?.toISOString() ?? null,
+                source: latestEvent.source ?? null,
+                sourceVerified: latestEvent.sourceVerified,
+                correlationVerified: latestEvent.correlationVerified ?? false,
+                originAuthenticated: latestEvent.originAuthenticated ?? false,
             }
             : null,
         attemptCount: recipient.attemptCount,
@@ -151,7 +249,12 @@ export function toPublicCampaignRecipient(recipient: CampaignRecipientRecord, no
         deliveryAttempts: recipient.deliveryAttempts?.map((attempt) => ({
             ...attempt,
             createdAt: attempt.createdAt.toISOString(),
+            submittedAt: attempt.submittedAt?.toISOString() ?? null,
         })) ?? [],
+        deliveryTimeline: deliveryTimeline.map((event) => ({
+            ...event,
+            occurredAt: event.occurredAt.toISOString(),
+        })),
     };
 }
 
@@ -220,11 +323,83 @@ export function createCampaignRecipientPage<T extends { id: string }>(
     };
 }
 
+type CampaignRecipientQueryOperation =
+    | "campaign.findFirst"
+    | "campaignRecipient.findMany"
+    | "campaignRecipient.project";
+
+interface CampaignRecipientQueryFailureContext {
+    requestId?: string;
+    organizationId: string;
+    campaignId: string;
+    operation: CampaignRecipientQueryOperation;
+}
+
+type CampaignRecipientQueryFailureLogger = (
+    message: string,
+    metadata: {
+        requestId: string;
+        organizationId: string;
+        campaignId: string;
+        prismaErrorCode: string;
+        model: string;
+        column: string;
+        operation: CampaignRecipientQueryOperation;
+    },
+) => void;
+
+function safeDiagnosticId(value: string | undefined): string {
+    return value && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+        ? value
+        : "unavailable";
+}
+
+function safeSchemaIdentifier(value: unknown): string {
+    return typeof value === "string" && /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(value)
+        ? value
+        : "unknown";
+}
+
+export function campaignRecipientQueryFailure(
+    error: unknown,
+    context: CampaignRecipientQueryFailureContext,
+    log: CampaignRecipientQueryFailureLogger = (message, metadata) => console.error(message, metadata),
+): AppError {
+    const knownPrismaError = error instanceof Prisma.PrismaClientKnownRequestError;
+    const metadata = knownPrismaError ? error.meta as Record<string, unknown> | undefined : undefined;
+    const adapter = metadata?.driverAdapterError as Record<string, unknown> | undefined;
+    const cause = adapter?.cause as Record<string, unknown> | undefined;
+    const model = safeSchemaIdentifier(metadata?.modelName);
+    const column = safeSchemaIdentifier(cause?.column ?? metadata?.column_name ?? metadata?.column);
+    const prismaErrorCode = knownPrismaError && /^P\d{4}$/.test(error.code)
+        ? error.code
+        : "UNKNOWN";
+
+    log("Campaign recipients could not be retrieved.", {
+        requestId: safeDiagnosticId(context.requestId),
+        organizationId: safeDiagnosticId(context.organizationId),
+        campaignId: safeDiagnosticId(context.campaignId),
+        prismaErrorCode,
+        model,
+        column,
+        operation: context.operation,
+    });
+
+    return new AppError(
+        status.INTERNAL_SERVER_ERROR,
+        "Campaign recipients could not be retrieved.",
+        "",
+        error,
+    );
+}
+
 export async function listCampaignRecipients(
     organizationId: string,
     campaignId: string,
     input: { status?: CampaignRecipientFilter; cursor?: string; limit: number },
+    requestId?: string,
 ) {
+    let operation: CampaignRecipientQueryOperation = "campaign.findFirst";
     try {
         const campaign = await prisma.campaign.findFirst({
             where: { id: campaignId, organizationId },
@@ -259,6 +434,7 @@ export async function listCampaignRecipients(
                 : {}),
             ...(cursor ? { id: { gt: cursor.lastId } } : {}),
         };
+        operation = "campaignRecipient.findMany";
         const recipients = await prisma.campaignRecipient.findMany({
             where,
             orderBy: { id: "asc" },
@@ -278,6 +454,7 @@ export async function listCampaignRecipients(
                     select: {
                         email: true,
                         status: true,
+                        emailVerifiedAt: true,
                         marketingConsentAt: true,
                         suppressions: {
                             where: { organizationId },
@@ -287,30 +464,44 @@ export async function listCampaignRecipients(
                 },
                 deliveryAttempts: {
                     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-                    take: 20,
                     select: {
+                        id: true,
                         attemptNumber: true,
                         status: true,
                         errorCode: true,
                         providerResponseCode: true,
                         providerMessage: true,
                         createdAt: true,
+                        submittedAt: true,
                     },
                 },
                 deliveryEvents: {
                     orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
-                    take: 20,
                     select: {
+                        id: true,
                         type: true,
+                        source: true,
                         sourceVerified: true,
+                        correlationVerified: true,
+                        originAuthenticated: true,
                         bounceClass: true,
                         enhancedStatus: true,
                         diagnosticMessage: true,
                         occurredAt: true,
                     },
                 },
+                trackingEvents: {
+                    orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+                    select: {
+                        id: true,
+                        type: true,
+                        occurredAt: true,
+                        isSuspectedBot: true,
+                    },
+                },
             },
         });
+        operation = "campaignRecipient.project";
         const page = createCampaignRecipientPage(
             recipients,
             input.limit,
@@ -342,7 +533,12 @@ export async function listCampaignRecipients(
         };
     } catch (error) {
         if (error instanceof AppError) throw error;
-        throw appError(status.INTERNAL_SERVER_ERROR, "Campaign recipients could not be retrieved.");
+        throw campaignRecipientQueryFailure(error, {
+            requestId,
+            organizationId,
+            campaignId,
+            operation,
+        });
     }
 }
 
@@ -382,6 +578,7 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
             grouped,
             deliveryGrouped,
             likelyDeliveryGrouped,
+            deliveryEvidenceCounts,
             settings,
             customerMembership,
             dailyLimitDelay,
@@ -390,6 +587,7 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
             trackingRows,
             unsubscribeCount,
             bouncedRecipientCount,
+            failedWithoutBounceCount,
             hardBouncedRecipientCount,
         ] = await Promise.all([
             prisma.campaignRecipient.count({ where: { campaignId, campaign: { organizationId } } }),
@@ -431,8 +629,20 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
                                     OR (delivery_event."type" = 'BOUNCED' AND delivery_event."sourceVerified" = true)
                                 )
                         )
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM "campaign_tracking_event" AS tracking_event
+                            WHERE tracking_event."organizationId" = ${organizationId}
+                                AND tracking_event."campaignId" = ${campaignId}
+                                AND tracking_event."recipientId" = recipient."id"
+                                AND tracking_event."type" IN ('OPEN', 'CLICK')
+                                AND tracking_event."isSuspectedBot" = false
+                        )
                 `
                 : Promise.resolve([{ likelyDelivered: 0n, pending: 0n }]),
+            prisma.$queryRaw<Array<{ sentTotal: bigint; reached: bigint }>>(
+                campaignDeliveryEvidenceCountsQuery({ organizationId, campaignId }),
+            ),
             prisma.mailHubSettings.findUnique({
                 where: { organizationId },
                 select: { dailySendLimit: true, ratePerMinute: true },
@@ -512,6 +722,18 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
                     where: {
                         campaignId,
                         campaign: { organizationId },
+                        deliveryStatus: "FAILED",
+                        deliveryEvents: {
+                            none: { type: "BOUNCED", sourceVerified: true },
+                        },
+                    },
+                })
+                : Promise.resolve(0),
+            campaignDeliveryCapabilities.bounceClassification
+                ? prisma.campaignRecipient.count({
+                    where: {
+                        campaignId,
+                        campaign: { organizationId },
                         deliveryEvents: {
                             some: { type: "BOUNCED", sourceVerified: true, bounceClass: "HARD" },
                         },
@@ -559,8 +781,10 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
         );
         if (campaignDeliveryCapabilities.bounceClassification) {
             deliveryStatuses.BOUNCED = bouncedRecipientCount;
+            deliveryStatuses.FAILED = failedWithoutBounceCount;
         }
         const likelyDeliveryCounts = likelyDeliveryGrouped[0] ?? { likelyDelivered: 0n, pending: 0n };
+        const deliveryEvidence = deliveryEvidenceCounts[0] ?? { sentTotal: 0n, reached: 0n };
         const sendLimits = resolveCampaignSendLimits(
             settings,
             customerMembership !== null,
@@ -592,6 +816,8 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
                 eligibleManualRetry,
                 skipped: skipped + skippedRows,
                 canceled,
+                sentTotal: Number(deliveryEvidence.sentTotal),
+                reached: Number(deliveryEvidence.reached),
                 likelyDelivered: Number(likelyDeliveryCounts.likelyDelivered),
                 likelyDeliveryPending: Number(likelyDeliveryCounts.pending),
                 deliveryStatuses,

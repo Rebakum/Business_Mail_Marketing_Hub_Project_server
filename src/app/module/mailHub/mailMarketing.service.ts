@@ -52,7 +52,7 @@ import type {
 } from "./mailMarketing.validation";
 
 export const campaignDeliveryCapabilities = {
-    confirmedDelivery: false,
+    confirmedDelivery: envVars.MAILHUB_BOUNCE_POLLING_ENABLED,
     bounceClassification: envVars.MAILHUB_BOUNCE_POLLING_ENABLED,
 } as const;
 

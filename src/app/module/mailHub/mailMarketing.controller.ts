@@ -401,7 +401,7 @@ export const MailMarketingController = {
         const query = campaignRecipientsQuerySchema.parse(req.query);
         respond(
             res,
-            await CampaignDetailsService.listRecipients(organizationId, campaignId, query),
+            await CampaignDetailsService.listRecipients(organizationId, campaignId, query, req.requestId),
             "Campaign recipients retrieved successfully.",
         );
     }),

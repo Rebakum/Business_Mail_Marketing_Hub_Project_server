@@ -25,6 +25,15 @@ import {
 interface CampaignJob {
     outboxId: string;
     organizationId: string;
+    submissionJournal?: {
+        attemptNumber: number;
+        messageId: string;
+        outcome: "accepted" | "rejected" | "unknown";
+        providerResponseCode: number | null;
+        providerMessage: string | null;
+        responseReceivedAt: string;
+        retryAt: string | null;
+    } | null;
 }
 
 interface RecipientSeed {
@@ -313,11 +322,146 @@ test("campaign retry worker integration uses isolated PostgreSQL, BullMQ, and mo
             );
             assert.equal(recipient.lastErrorCode, null);
             assert.deepEqual(recipient.deliveryAttempts.map((attempt) => [attempt.attemptNumber, attempt.status]), [[1, "SENT"]]);
+            assert.ok(recipient.deliveryAttempts[0].submittedAt instanceof Date);
             const outbox = await outboxForRecipient(recipientId);
             assert.notEqual(outbox.lastErrorCode, "DELIVERY_RETRY");
             await waitForJobState(queue, await jobIdForRecipient(recipientId), "completed");
             const campaign = await prisma.campaign.findUnique({ where: { id: fixture.campaignId } });
             assert.equal(campaign?.status, "COMPLETED");
+        });
+
+        await t.test("a persisted SUBMITTING attempt is never automatically submitted again", async () => {
+            const fixture = await createFixture("unresolved-submission", [{
+                email: "would-resend@mock-fail.invalid",
+                status: "FAILED",
+                attemptCount: 1,
+                historicalFailure: true,
+            }]);
+            const recipientId = fixture.recipientIds[0];
+            const oldClaim = new Date(Date.now() - 6 * 60_000);
+            await prisma.campaignRecipient.update({
+                where: { id: recipientId },
+                data: { status: "PROCESSING", startedAt: oldClaim },
+            });
+            await prisma.campaignDeliveryAttempt.updateMany({
+                where: { recipientId, attemptNumber: 1 },
+                data: {
+                    status: "SUBMITTING",
+                    providerMessage: "<campaign-unresolved@mailhub.invalid>",
+                },
+            });
+            await queue.add("SEND_RECIPIENT", {
+                outboxId: (await outboxForRecipient(recipientId)).id,
+                organizationId: fixture.organizationId,
+            }, {
+                jobId: await jobIdForRecipient(recipientId),
+                attempts: 5,
+                removeOnComplete: false,
+                removeOnFail: false,
+            });
+            await waitForJobState(queue, await jobIdForRecipient(recipientId), "completed");
+
+            const recipient = await readRecipient(recipientId);
+            assert.ok(recipient);
+            assert.equal(recipient.attemptCount, 1);
+            assert.equal(recipient.status, "PROCESSING");
+            assert.deepEqual(
+                recipient.deliveryAttempts.map((attempt) => [attempt.attemptNumber, attempt.status]),
+                [[1, "SUBMITTING"]],
+            );
+            assert.equal(await prisma.campaignDeliveryEvent.count({
+                where: { recipientId, type: "SMTP_ACCEPTED" },
+            }), 0);
+        });
+
+        await t.test("journal replay finalizes accepted SMTP evidence without another provider call", async () => {
+            const fixture = await createFixture("journal-replay", [{
+                email: "would-reject-if-resubmitted@mock-fail.invalid",
+                status: "FAILED",
+                attemptCount: 1,
+                historicalFailure: true,
+            }]);
+            const recipientId = fixture.recipientIds[0];
+            const messageId = "<campaign-journal-replay@mailhub.invalid>";
+            const responseReceivedAt = new Date();
+            const outbox = await outboxForRecipient(recipientId);
+            await prisma.campaignRecipient.update({
+                where: { id: recipientId },
+                data: {
+                    status: "PROCESSING",
+                    startedAt: new Date(Date.now() - 6 * 60_000),
+                },
+            });
+            await prisma.campaignDeliveryAttempt.updateMany({
+                where: { recipientId, attemptNumber: 1 },
+                data: { status: "SUBMITTING", providerMessage: messageId },
+            });
+            await queue.add("SEND_RECIPIENT", {
+                outboxId: outbox.id,
+                organizationId: fixture.organizationId,
+                submissionJournal: {
+                    attemptNumber: 1,
+                    messageId,
+                    outcome: "accepted",
+                    providerResponseCode: null,
+                    providerMessage: null,
+                    responseReceivedAt: responseReceivedAt.toISOString(),
+                    retryAt: null,
+                },
+            }, {
+                jobId: await jobIdForRecipient(recipientId),
+                attempts: 5,
+                removeOnComplete: false,
+                removeOnFail: false,
+            });
+            await waitForJobState(queue, await jobIdForRecipient(recipientId), "completed");
+
+            const recipient = await readRecipient(recipientId);
+            assert.ok(recipient);
+            assert.equal(recipient.status, "SENT");
+            assert.equal(recipient.attemptCount, 1);
+            assert.equal(recipient.deliveryAttempts[0].status, "SENT");
+            assert.equal(recipient.deliveryAttempts[0].submittedAt?.getTime(), responseReceivedAt.getTime());
+            assert.equal(await prisma.campaignDeliveryEvent.count({
+                where: { recipientId, type: "SMTP_ACCEPTED" },
+            }), 1);
+        });
+
+        await t.test("concurrent duplicate outbox jobs create only one delivery attempt", async () => {
+            const fixture = await createFixture("concurrent-claim", [{
+                email: "concurrent-claim@example.invalid",
+            }]);
+            const recipientId = fixture.recipientIds[0];
+            const outbox = await outboxForRecipient(recipientId);
+            await prisma.campaignOutbox.update({
+                where: { id: outbox.id },
+                data: { status: "PUBLISHED", publishedAt: new Date() },
+            });
+            const jobIds = [
+                `concurrent-a-${randomUUID().replace(/-/g, "")}`,
+                `concurrent-b-${randomUUID().replace(/-/g, "")}`,
+            ];
+            await Promise.all(jobIds.map((jobId) => queue.add("SEND_RECIPIENT", {
+                outboxId: outbox.id,
+                organizationId: fixture.organizationId,
+            }, {
+                jobId,
+                attempts: 5,
+                removeOnComplete: false,
+                removeOnFail: false,
+            })));
+            await Promise.all(jobIds.map((jobId) => waitForJobState(queue, jobId, "completed")));
+
+            const recipient = await readRecipient(recipientId);
+            assert.ok(recipient);
+            assert.equal(recipient.attemptCount, 1);
+            assert.deepEqual(
+                recipient.deliveryAttempts.map((attempt) => [attempt.attemptNumber, attempt.status]),
+                [[1, "SENT"]],
+            );
+            assert.equal(await prisma.campaignDeliveryEvent.count({
+                where: { recipientId, type: "SMTP_ACCEPTED" },
+            }), 1);
         });
 
         await t.test("tracking preparation is transaction-scoped and retry-stable", async () => {
@@ -646,6 +790,16 @@ test("campaign retry worker integration uses isolated PostgreSQL, BullMQ, and mo
                 "TRANSIENT",
                 null,
             );
+            const firstAttempt = await readRecipient(recipientId);
+            assert.ok(firstAttempt);
+            assert.equal(firstAttempt.deliveryAttempts[0].submittedAt, null);
+            assert.equal(firstAttempt.deliveryStatus, "UNKNOWN");
+            const uncertainEvents = await prisma.campaignDeliveryEvent.findMany({
+                where: { recipientId },
+                select: { type: true },
+            });
+            assert.ok(uncertainEvents.some((event) => event.type === "UNKNOWN"));
+            assert.equal(uncertainEvents.some((event) => event.type === "FAILED"), false);
 
             const jobId = await jobIdForRecipient(recipientId);
             for (let attempt = 2; attempt <= MAX_CAMPAIGN_RECIPIENT_ATTEMPTS; attempt += 1) {
@@ -671,6 +825,12 @@ test("campaign retry worker integration uses isolated PostgreSQL, BullMQ, and mo
                 exhausted.deliveryAttempts.map((attempt) => attempt.attemptNumber),
                 Array.from({ length: MAX_CAMPAIGN_RECIPIENT_ATTEMPTS }, (_, index) => index + 1),
             );
+            assert.equal(
+                new Set(exhausted.deliveryAttempts.map((attempt) => attempt.attemptNumber)).size,
+                MAX_CAMPAIGN_RECIPIENT_ATTEMPTS,
+            );
+            assert.ok(exhausted.deliveryAttempts.every((attempt) => attempt.submittedAt === null));
+            assert.equal(exhausted.deliveryStatus, "UNKNOWN");
             await waitForJobState(queue, jobId, "failed");
         });
 
@@ -702,6 +862,7 @@ test("campaign retry worker integration uses isolated PostgreSQL, BullMQ, and mo
             assert.equal(recipient.deliveryAttempts.length, 1);
             assert.equal(recipient.deliveryAttempts[0].errorCode, "PERMANENT_RECIPIENT");
             assert.equal(recipient.deliveryAttempts[0].providerResponseCode, "550");
+            assert.equal(recipient.deliveryAttempts[0].submittedAt, null);
             const outbox = await outboxForRecipient(recipientId);
             assert.notEqual(outbox.lastErrorCode, "DELIVERY_RETRY");
             await waitForJobState(queue, await jobIdForRecipient(recipientId), "completed");

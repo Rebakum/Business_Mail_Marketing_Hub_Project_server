@@ -31,13 +31,19 @@ const fixture = readFileSync(
 );
 const receivedAt = new Date(Date.now() - 60_000);
 
-function fakeDeliveryTransaction(suppressionReason: string | null = null) {
+function fakeDeliveryTransaction(options: {
+    suppressionReason?: string | null;
+    acceptedEvidence?: boolean;
+    unresolvedAttempt?: boolean;
+} = {}) {
     const state = {
         deliveryStatus: "UNKNOWN",
         deliveryStatusAt: null as Date | null,
         recipientStatus: "SENT",
         contactStatus: "ACTIVE",
-        suppressionReason,
+        suppressionReason: options.suppressionReason ?? null,
+        acceptedEvidence: options.acceptedEvidence ?? true,
+        unresolvedAttempt: options.unresolvedAttempt ?? false,
         events: [] as Array<Record<string, unknown>>,
         projectionUpdates: 0,
         suppressionUpserts: 0,
@@ -65,8 +71,12 @@ function fakeDeliveryTransaction(suppressionReason: string | null = null) {
                 state.deliveryStatusAt = update.data.deliveryStatusAt;
                 return { count: 1 };
             },
+            findMany: async () => [{
+                id: validCandidate.recipientId,
+            }],
         },
         campaignDeliveryEvent: {
+            findMany: async () => state.acceptedEvidence ? [{ id: "accepted-event-001" }] : [],
             createMany: async (args: unknown) => {
                 const row = (args as { data: Array<Record<string, unknown>> }).data[0];
                 const duplicate = state.events.some((event) =>
@@ -77,6 +87,9 @@ function fakeDeliveryTransaction(suppressionReason: string | null = null) {
                 state.events.push(row);
                 return { count: 1 };
             },
+        },
+        campaignDeliveryAttempt: {
+            findMany: async () => state.unresolvedAttempt ? [{ id: "attempt-001" }] : [],
         },
         suppression: {
             upsert: async (args: unknown) => {
@@ -100,11 +113,17 @@ function fakeDeliveryTransaction(suppressionReason: string | null = null) {
 function makeService(options: {
     source?: Buffer;
     candidates?: CampaignDsnCandidate[];
+    deliveredCandidates?: CampaignDsnCandidate[];
+    acceptedEvidence?: boolean;
+    unresolvedAttempt?: boolean;
     enabled?: boolean;
     listSendingMailboxes?: () => Promise<CampaignDsnMailbox[]>;
     scanInbox?: CampaignDsnIngestionDependencies["scanInbox"];
 } = {}) {
-    const store = fakeDeliveryTransaction();
+    const store = fakeDeliveryTransaction({
+        acceptedEvidence: options.acceptedEvidence,
+        unresolvedAttempt: options.unresolvedAttempt,
+    });
     const logs: Array<{ level: string; message: string; context: Record<string, string> }> = [];
     let writes = 0;
     const service = createCampaignDsnIngestionService({
@@ -116,6 +135,7 @@ function makeService(options: {
             receivedAt,
         }]),
         findCandidates: async () => options.candidates ?? [validCandidate],
+        findDeliveredCandidates: async () => options.deliveredCandidates ?? [validCandidate],
         recordEvent: async (currentMailbox, candidate, event) => {
             writes += 1;
             const result = await recordCampaignDeliveryEvent(store.transaction, {
@@ -130,6 +150,15 @@ function makeService(options: {
         log: (level, message, context) => logs.push({ level, message, context }),
     });
     return { service, store, logs, get writes() { return writes; } };
+}
+
+function deliveredDsn(): Buffer {
+    return Buffer.from(fixture.toString()
+        .replace("Delivery Status Notification (Failure)", "Delivery Status Notification (Success)")
+        .replace("The message could not be delivered.", "The message was delivered.")
+        .replace("Action: failed", "Action: delivered")
+        .replace("Status: 5.0.0", "Status: 2.0.0")
+        .replace(/Diagnostic-Code: smtp;[^\r\n]*\r?\n/, ""));
 }
 
 test("recent completed campaigns and recently sent recipients keep their mailbox eligible", () => {
@@ -188,6 +217,143 @@ test("matching Message-ID, mailbox, organization, and Final-Recipient records a 
     assert.equal(harness.store.state.deliveryStatus, "BOUNCED");
     assert.equal(harness.store.state.recipientStatus, "SENT");
     assert.equal(harness.store.state.suppressionReason, "BOUNCE");
+});
+
+test("a delivered DSN records correlated but unauthenticated delivery evidence", async () => {
+    const harness = makeService({ source: deliveredDsn() });
+    await harness.service.pollOnce();
+
+    assert.equal(harness.writes, 1);
+    assert.equal(harness.store.state.events.length, 1);
+    assert.equal(harness.store.state.events[0].source, "DSN");
+    assert.equal(harness.store.state.events[0].type, "DSN_REPORTED_DELIVERED");
+    assert.equal(harness.store.state.events[0].sourceVerified, false);
+    assert.equal(harness.store.state.events[0].correlationVerified, true);
+    assert.equal(harness.store.state.events[0].originAuthenticated, false);
+    assert.equal(harness.store.state.events[0].messageId, validCandidate.providerMessageId);
+    assert.equal(harness.store.state.events[0].providerMessageId, validCandidate.providerMessageId);
+    assert.equal(harness.store.state.events[0].enhancedStatus, "2.0.0");
+    assert.equal(harness.store.state.deliveryStatus, "DSN_REPORTED_DELIVERED");
+    assert.equal(harness.store.state.suppressionReason, null);
+});
+
+test("a delivered DSN can reconcile one persisted unresolved attempt without an SMTP_ACCEPTED event", async () => {
+    const harness = makeService({
+        source: deliveredDsn(),
+        acceptedEvidence: false,
+        unresolvedAttempt: true,
+    });
+    await harness.service.pollOnce();
+
+    assert.equal(harness.store.state.events.length, 1);
+    assert.equal(harness.store.state.events[0].type, "DSN_REPORTED_DELIVERED");
+    assert.equal(harness.store.state.events[0].correlationVerified, true);
+    assert.equal(harness.store.state.events[0].originAuthenticated, false);
+    assert.equal(harness.store.state.deliveryStatus, "DSN_REPORTED_DELIVERED");
+});
+
+test("a delivered DSN without an accepted event or unresolved attempt is rejected", async () => {
+    const harness = makeService({
+        source: deliveredDsn(),
+        deliveredCandidates: [],
+        acceptedEvidence: false,
+        unresolvedAttempt: false,
+    });
+    await harness.service.pollOnce();
+
+    assert.equal(harness.store.state.events.length, 0);
+    assert.equal(harness.store.state.deliveryStatus, "UNKNOWN");
+    assert.equal(harness.logs[0]?.context.reason, "no_match");
+});
+
+test("a delivered DSN without a stored receipt timestamp is not assigned a fabricated event time", async () => {
+    const harness = makeService({
+        scanInbox: async () => [{ source: deliveredDsn(), receivedAt: null }],
+    });
+    await harness.service.pollOnce();
+
+    assert.equal(harness.store.state.events[0].occurredAt, null);
+    assert.equal(harness.store.state.deliveryStatus, "UNKNOWN");
+    assert.equal(harness.store.state.projectionUpdates, 0);
+});
+
+test("delivered DSNs are idempotent and do not duplicate correlated delivery", async () => {
+    const harness = makeService({ source: deliveredDsn() });
+    await harness.service.pollOnce();
+    await harness.service.pollOnce();
+
+    assert.equal(harness.store.state.events.length, 1);
+    assert.equal(harness.store.state.deliveryStatus, "DSN_REPORTED_DELIVERED");
+    assert.equal(harness.store.state.projectionUpdates, 1);
+});
+
+test("delayed DSNs remain timeline evidence without invoking bounce suppression", async () => {
+    const delayedDsn = Buffer.from(fixture.toString()
+        .replace("Action: failed", "Action: delayed")
+        .replace("Status: 5.0.0", "Status: 4.2.0"));
+    const harness = makeService({ source: delayedDsn });
+    await harness.service.pollOnce();
+
+    assert.equal(harness.store.state.events.length, 1);
+    assert.equal(harness.store.state.events[0].type, "DELAYED");
+    assert.equal(harness.store.state.events[0].sourceVerified, false);
+    assert.equal(harness.store.state.events[0].correlationVerified, true);
+    assert.equal(harness.store.state.events[0].originAuthenticated, false);
+    assert.equal(harness.store.state.deliveryStatus, "DELAYED");
+    assert.equal(harness.store.state.suppressionReason, null);
+    assert.equal(harness.store.state.contactUpdates, 0);
+});
+
+test("delivered action without a positive DSN status is not treated as verified delivery", async () => {
+    const invalidPositiveDsn = Buffer.from(
+        deliveredDsn().toString().replace("Status: 2.0.0", "Status: 5.0.0"),
+    );
+    const harness = makeService({ source: invalidPositiveDsn });
+    await harness.service.pollOnce();
+
+    assert.equal(harness.writes, 0);
+    assert.equal(harness.store.state.events.length, 0);
+    assert.equal(harness.store.state.deliveryStatus, "UNKNOWN");
+    assert.equal(harness.logs[0]?.context.reason, "unsupported_delivery_status");
+});
+
+test("a delivered DSN with an unmatched accepted message is ignored", async () => {
+    const harness = makeService({
+        source: deliveredDsn(),
+        deliveredCandidates: [{
+            ...validCandidate,
+            providerMessageId: "<another-attempt@example.com>",
+        }],
+    });
+    await harness.service.pollOnce();
+
+    assert.equal(harness.writes, 0);
+    assert.equal(harness.store.state.events.length, 0);
+});
+
+test("a delivered DSN with duplicate attempt matches is rejected as ambiguous", async () => {
+    const harness = makeService({
+        source: deliveredDsn(),
+        deliveredCandidates: [validCandidate, validCandidate],
+    });
+    await harness.service.pollOnce();
+
+    assert.equal(harness.writes, 0);
+    assert.equal(harness.store.state.events.length, 0);
+    assert.equal(harness.logs[0]?.context.reason, "ambiguous_match");
+});
+
+test("multiple delivered DSN recipients are matched independently", async () => {
+    const multiRecipientDsn = Buffer.from(deliveredDsn().toString().replace(
+        "--dsn-example-boundary\r\nContent-Type: message/rfc822",
+        "Final-Recipient: rfc822; unmatched@example.com\r\nAction: delivered\r\nStatus: 2.0.0\r\n\r\n--dsn-example-boundary\r\nContent-Type: message/rfc822",
+    ));
+    const harness = makeService({ source: multiRecipientDsn });
+    await harness.service.pollOnce();
+
+    assert.equal(harness.store.state.events.length, 1);
+    assert.equal(harness.store.state.deliveryStatus, "DSN_REPORTED_DELIVERED");
+    assert.equal(harness.logs[0]?.context.reason, "no_match");
 });
 
 test("a missing returned Message-ID causes no database write", async () => {

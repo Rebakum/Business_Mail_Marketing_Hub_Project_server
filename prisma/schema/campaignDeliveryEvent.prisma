@@ -8,6 +8,8 @@ model CampaignDeliveryEvent {
     dedupeKey         String
     type              CampaignDeliveryEventType
     sourceVerified    Boolean                     @default(false)
+    correlationVerified Boolean                   @default(false)
+    originAuthenticated Boolean                   @default(false)
     providerEventId   String?
     messageId         String?
     providerMessageId String?

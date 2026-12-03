@@ -18,6 +18,9 @@ import {
     type MailboxConnectionConfig,
 } from "@/app/lib/mailboxConfig";
 import { prisma } from "@/app/lib/prisma";
+import { classifyCampaignSubmissionResult } from "./campaignSmtpSubmission";
+import type { CampaignEmailResult } from "./campaignEmailProvider";
+import { sanitizeProviderMessage } from "./mailDeliveryError";
 import { recordMailboxVerification } from "./mailbox.service";
 import {
     decodeOutgoingAttachments,
@@ -80,6 +83,7 @@ interface SmtpClient {
         messageId?: string;
         accepted?: unknown[];
         rejected?: unknown[];
+        rejectedErrors?: Array<{ recipient?: string; responseCode?: number; response?: string }>;
     }>;
     close(): void;
 }
@@ -358,6 +362,20 @@ function isValidMessageId(value: string): boolean {
         /^<[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+@[A-Za-z0-9.-]+>$/.test(value);
 }
 
+function explicitSmtpResponseCode(error: unknown): number | null {
+    if (!error || typeof error !== "object") return null;
+    const value = (error as Record<string, unknown>).responseCode;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 400 || value > 599) {
+        return null;
+    }
+    const response = (error as Record<string, unknown>).response;
+    if (typeof response === "string") {
+        const responseCode = response.trim().match(/^(\d{3})(?:\s|$)/)?.[1];
+        if (responseCode && Number(responseCode) !== value) return null;
+    }
+    return value;
+}
+
 function sanitizeSubject(subject: string): string {
     const sanitized = subject.replace(/[\r\n]+/g, " ").trim().slice(0, 998);
     if (!sanitized) throw safeError(status.BAD_REQUEST, "Email subject is invalid.");
@@ -525,14 +543,19 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
         return { connected: true };
     }
 
-    async function send(
+    async function sendInternal(
         organizationId: string,
         mailboxId: string,
         input: SendEmailInput,
-        options: { saveToSent?: boolean } = {},
+        options: { saveToSent?: boolean; messageId?: string; campaignSubmission?: boolean } = {},
     ) {
         const outgoingAttachments = decodeOutgoingAttachments(input.attachments);
-        return withTransport(organizationId, mailboxId, async (transport, mailbox, config) => {
+        if (options.messageId && !isValidMessageId(options.messageId)) {
+            throw safeError(status.BAD_REQUEST, "Campaign message ID is invalid.");
+        }
+        let smtpCallStarted = false;
+        try {
+            return await withTransport(organizationId, mailboxId, async (transport, mailbox, config) => {
             const shouldSaveToSent = options.saveToSent ?? true;
             let to = addressList(input.to);
             let cc = addressList(input.cc);
@@ -671,7 +694,7 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
                 subject: sanitizeSubject(subject),
                 text,
                 html: safeHtml,
-                messageId: messageIdForMailbox(mailbox.email),
+                messageId: options.messageId ?? messageIdForMailbox(mailbox.email),
                 date: new Date(),
                 xMailer: false,
                 ...(inReplyTo ? { inReplyTo } : {}),
@@ -705,13 +728,39 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
                 }
             }
 
-            const result = await withTimeout(
-                transport.sendMail(rawMessage ? { ...mail, raw: rawMessage } : mail),
-                readTimeout(dependencies.getEnvironment()),
-            );
+            let result: Awaited<ReturnType<SmtpClient["sendMail"]>>;
+            try {
+                smtpCallStarted = true;
+                result = await withTimeout(
+                    transport.sendMail(rawMessage ? { ...mail, raw: rawMessage } : mail),
+                    readTimeout(dependencies.getEnvironment()),
+                );
+            } catch (error) {
+                if (!options.campaignSubmission) throw error;
+                logSmtpDiagnostic(dependencies, error, mailboxId, "smtp_operation");
+                const responseCode = explicitSmtpResponseCode(error);
+                const providerMessage = sanitizeProviderMessage(error);
+                const command = error && typeof error === "object" &&
+                    "command" in error && typeof error.command === "string"
+                    ? error.command.trim()
+                    : "";
+                const explicitlyRejected = responseCode !== null &&
+                    /^RCPT\s+TO(?:\s|:|$)/i.test(command) &&
+                    to.length === 1 && cc.length === 0 && bcc.length === 0;
+                return {
+                    messageId: options.messageId ?? null,
+                    acceptedCount: 0,
+                    rejectedCount: explicitlyRejected ? 1 : 0,
+                    acceptedRecipients: [],
+                    rejectedRecipients: explicitlyRejected ? to : [],
+                    outcome: explicitlyRejected ? "rejected" as const : "unknown" as const,
+                    providerResponseCode: responseCode,
+                    providerMessage,
+                };
+            }
             const acceptedRecipients = safeRecipientDetails(result.accepted);
             const rejectedRecipients = safeRecipientDetails(result.rejected);
-            if (acceptedRecipients.length === 0) {
+            if (acceptedRecipients.length === 0 && !options.campaignSubmission) {
                 throw safeError(status.BAD_GATEWAY, "SMTP server rejected all email recipients.");
             }
 
@@ -733,18 +782,109 @@ export function createMailboxEmailService(dependencies: MailboxEmailDependencies
                     logSentCopyFailure(dependencies, "imap_append");
                 }
             }
-            return {
+            const rejectedError = result.rejectedErrors?.find((entry) =>
+                entry.recipient?.trim().toLowerCase() === to[0]?.trim().toLowerCase() &&
+                (Number.isInteger(entry.responseCode) &&
+                    (entry.responseCode ?? 0) >= 400 &&
+                    (entry.responseCode ?? 0) <= 599 ||
+                    typeof entry.response === "string"));
+            const responseCodeValue = rejectedError?.responseCode;
+            const responseCode = typeof responseCodeValue === "number" &&
+                Number.isInteger(responseCodeValue) &&
+                responseCodeValue >= 400 &&
+                responseCodeValue <= 599
+                ? responseCodeValue
+                : null;
+            const providerMessage = typeof rejectedError?.response === "string"
+                ? sanitizeProviderMessage({ response: rejectedError.response })
+                : null;
+            const sendResult = {
                 messageId: result.messageId ?? null,
                 acceptedCount: acceptedRecipients.length,
                 rejectedCount: rejectedRecipients.length,
                 acceptedRecipients,
                 rejectedRecipients,
+                ...(options.campaignSubmission ? {
+                    outcome: classifyCampaignSubmissionResult({
+                        messageId: result.messageId ?? null,
+                        acceptedCount: acceptedRecipients.length,
+                        rejectedCount: rejectedRecipients.length,
+                        acceptedRecipients,
+                        rejectedRecipients,
+                    }, to[0] ?? "", options.messageId ?? ""),
+                    providerResponseCode: responseCode,
+                    providerMessage,
+                } : {}),
                 ...(sentCopySaved === undefined ? {} : { sentCopySaved }),
             };
-        });
+            return sendResult;
+            });
+        } catch (error) {
+            if (options.campaignSubmission && smtpCallStarted) {
+                logSmtpDiagnostic(dependencies, error, mailboxId, "smtp_operation");
+                return {
+                    messageId: options.messageId ?? null,
+                    acceptedCount: 0,
+                    rejectedCount: 0,
+                    acceptedRecipients: [],
+                    rejectedRecipients: [],
+                    outcome: "unknown" as const,
+                    providerResponseCode: null,
+                    providerMessage: sanitizeProviderMessage(error),
+                };
+            }
+            throw error;
+        }
     }
 
-    return { verifyConnection, send };
+    async function send(
+        organizationId: string,
+        mailboxId: string,
+        input: SendEmailInput,
+        options: { saveToSent?: boolean } = {},
+    ) {
+        return sendInternal(organizationId, mailboxId, input, options);
+    }
+
+    async function sendCampaign(
+        organizationId: string,
+        mailboxId: string,
+        input: SendEmailInput,
+        options: { saveToSent?: boolean; messageId: string },
+    ): Promise<CampaignEmailResult> {
+        const result = await sendInternal(organizationId, mailboxId, input, {
+            ...options,
+            campaignSubmission: true,
+        });
+        if (
+            result.outcome === "accepted" ||
+            result.outcome === "rejected" ||
+            result.outcome === "unknown"
+        ) {
+            return {
+                messageId: result.messageId,
+                acceptedCount: result.acceptedCount,
+                rejectedCount: result.rejectedCount,
+                acceptedRecipients: result.acceptedRecipients,
+                rejectedRecipients: result.rejectedRecipients,
+                outcome: result.outcome,
+                providerResponseCode: result.providerResponseCode ?? null,
+                providerMessage: result.providerMessage ?? null,
+            };
+        }
+        return {
+            messageId: options.messageId,
+            acceptedCount: 0,
+            rejectedCount: 0,
+            acceptedRecipients: [],
+            rejectedRecipients: [],
+            outcome: "unknown",
+            providerResponseCode: null,
+            providerMessage: null,
+        };
+    }
+
+    return { verifyConnection, send, sendCampaign };
 }
 
 const prismaMailboxRepository: MailboxRepository = {

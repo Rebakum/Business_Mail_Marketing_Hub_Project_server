@@ -5,6 +5,7 @@ import { recordCampaignDeliveryEvent, type CampaignDeliveryEventInput } from "./
 import { MailboxImapService } from "./mailbox.imap.service";
 import {
     bounceEventFingerprint,
+    deliveryEventFingerprint,
     isDeliveryStatusReport,
     parseBounceDsn,
     sanitizeBounceDiagnostic,
@@ -56,6 +57,12 @@ export interface CampaignDsnIngestionDependencies {
         limit: number,
     ) => Promise<CampaignDsnMessage[]>;
     findCandidates: (
+        organizationId: string,
+        mailboxId: string,
+        providerMessageId: string,
+        finalRecipient: string,
+    ) => Promise<CampaignDsnCandidate[]>;
+    findDeliveredCandidates: (
         organizationId: string,
         mailboxId: string,
         providerMessageId: string,
@@ -145,17 +152,25 @@ export function createCampaignDsnIngestionService(
 
         for (const recipient of dsn.recipients) {
             const finalRecipient = recipient.finalRecipient?.toLowerCase();
-            if (!finalRecipient || !["failed", "delayed"].includes(recipient.action?.toLowerCase() ?? "")) {
+            const action = recipient.action?.trim().toLowerCase();
+            if (!finalRecipient) {
                 warnUnmatched(mailbox, "missing_or_unsupported_final_recipient", summary);
                 continue;
             }
-            const bounceClass = getBounceClass(recipient);
-            if (!bounceClass) {
-                warnUnmatched(mailbox, "unsupported_bounce_status", summary);
+            const isDelivered = action === "delivered";
+            const isDelayed = action === "delayed";
+            if (!isDelivered && action !== "failed" && !isDelayed) {
+                warnUnmatched(mailbox, "missing_or_unsupported_final_recipient", summary);
+                continue;
+            }
+            if (isDelivered && !/^2\.\d+\.\d+$/.test(recipient.status?.trim() ?? "")) {
+                warnUnmatched(mailbox, "unsupported_delivery_status", summary);
                 continue;
             }
 
-            const candidates = await dependencies.findCandidates(
+            const candidates = await (isDelivered
+                ? dependencies.findDeliveredCandidates
+                : dependencies.findCandidates)(
                 mailbox.organizationId,
                 mailbox.mailboxId,
                 originalMessageId,
@@ -172,20 +187,55 @@ export function createCampaignDsnIngestionService(
             }
 
             const candidate = matches[0];
-            const event: CampaignDeliveryEventInput = {
-                source: "DSN",
-                type: "BOUNCED",
-                sourceVerified: true,
-                dedupeKey: bounceEventFingerprint(dsn, recipient),
-                messageId: originalMessageId,
-                providerMessageId: originalMessageId,
-                smtpCode: recipient.smtpCode === null ? null : String(recipient.smtpCode),
-                enhancedStatus: recipient.enhancedStatus,
-                bounceClass,
-                retryable: bounceClass === "SOFT",
-                diagnosticMessage: sanitizeBounceDiagnostic(recipient.diagnosticCode),
-                occurredAt: message.receivedAt ?? dsn.reportingTimestamp ?? now(),
-            };
+            const bounceClass = isDelivered ? null : getBounceClass(recipient);
+            if (!isDelivered && !bounceClass) {
+                warnUnmatched(mailbox, "unsupported_bounce_status", summary);
+                continue;
+            }
+
+            const event: CampaignDeliveryEventInput = isDelivered
+                ? {
+                    source: "DSN",
+                    type: "DSN_REPORTED_DELIVERED",
+                    sourceVerified: false,
+                    correlationVerified: true,
+                    originAuthenticated: false,
+                    dedupeKey: deliveryEventFingerprint(dsn, recipient),
+                    messageId: originalMessageId,
+                    providerMessageId: originalMessageId,
+                    enhancedStatus: recipient.enhancedStatus,
+                    occurredAt: message.receivedAt,
+                }
+                : isDelayed
+                ? {
+                    source: "DSN",
+                    type: "DELAYED",
+                    sourceVerified: false,
+                    correlationVerified: true,
+                    originAuthenticated: false,
+                    dedupeKey: bounceEventFingerprint(dsn, recipient),
+                    messageId: originalMessageId,
+                    providerMessageId: originalMessageId,
+                    smtpCode: recipient.smtpCode === null ? null : String(recipient.smtpCode),
+                    enhancedStatus: recipient.enhancedStatus,
+                    retryable: true,
+                    diagnosticMessage: sanitizeBounceDiagnostic(recipient.diagnosticCode),
+                    occurredAt: message.receivedAt,
+                }
+                : {
+                    source: "DSN",
+                    type: "BOUNCED",
+                    sourceVerified: true,
+                    dedupeKey: bounceEventFingerprint(dsn, recipient),
+                    messageId: originalMessageId,
+                    providerMessageId: originalMessageId,
+                    smtpCode: recipient.smtpCode === null ? null : String(recipient.smtpCode),
+                    enhancedStatus: recipient.enhancedStatus,
+                    bounceClass,
+                    retryable: bounceClass === "SOFT",
+                    diagnosticMessage: sanitizeBounceDiagnostic(recipient.diagnosticCode),
+                    occurredAt: message.receivedAt ?? dsn.reportingTimestamp ?? now(),
+                };
             summary.matched += 1;
             const result = await dependencies.recordEvent(mailbox, candidate, event);
             if (result.alreadyRecorded) {
@@ -316,13 +366,85 @@ export const CampaignDsnIngestionService = createCampaignDsnIngestionService({
                 }]
                 : []);
     },
+    findDeliveredCandidates: async (organizationId, mailboxId, providerMessageId, finalRecipient) => {
+        const [acceptedEvents, unresolvedAttempts] = await Promise.all([
+            prisma.campaignDeliveryEvent.findMany({
+                where: {
+                    organizationId,
+                    source: "SMTP",
+                    sourceVerified: true,
+                    type: "SMTP_ACCEPTED",
+                    OR: [{ messageId: providerMessageId }, { providerMessageId }],
+                    campaign: { organizationId, mailboxId },
+                    recipient: {
+                        contact: { email: { equals: finalRecipient, mode: "insensitive" } },
+                    },
+                },
+                take: 2,
+                select: {
+                    campaignId: true,
+                    recipientId: true,
+                    campaign: { select: { organizationId: true, mailboxId: true } },
+                    recipient: { select: { contact: { select: { email: true } } } },
+                },
+            }),
+            prisma.campaignDeliveryAttempt.findMany({
+                where: {
+                    providerMessage: providerMessageId,
+                    status: { in: ["SUBMITTING", "UNKNOWN"] },
+                    recipient: {
+                        campaign: { organizationId, mailboxId },
+                        contact: { email: { equals: finalRecipient, mode: "insensitive" } },
+                    },
+                },
+                take: 2,
+                select: {
+                    recipientId: true,
+                    recipient: {
+                        select: {
+                            campaignId: true,
+                            campaign: { select: { organizationId: true, mailboxId: true } },
+                            contact: { select: { email: true } },
+                        },
+                    },
+                },
+            }),
+        ]);
+        const candidates = [
+            ...acceptedEvents.flatMap((event) => event.campaign.mailboxId ? [{
+                organizationId: event.campaign.organizationId,
+                mailboxId: event.campaign.mailboxId,
+                campaignId: event.campaignId,
+                recipientId: event.recipientId,
+                email: event.recipient.contact.email,
+                providerMessageId,
+            }] : []),
+            ...unresolvedAttempts.flatMap((attempt) => attempt.recipient.campaign.mailboxId ? [{
+                organizationId: attempt.recipient.campaign.organizationId,
+                mailboxId: attempt.recipient.campaign.mailboxId,
+                campaignId: attempt.recipient.campaignId,
+                recipientId: attempt.recipientId,
+                email: attempt.recipient.contact.email,
+                providerMessageId,
+            }] : []),
+        ];
+        return candidates;
+    },
     recordEvent: (mailbox, candidate, event) =>
         prisma.$transaction(async (transaction) => {
+            const positiveDeliveryEvent =
+                event.type === "DELIVERED" || event.type === "DSN_REPORTED_DELIVERED";
+            const correlatedPositiveDsn =
+                event.type === "DSN_REPORTED_DELIVERED" &&
+                event.source === "DSN" &&
+                event.correlationVerified === true;
             const verifiedRecipient = await transaction.campaignRecipient.findMany({
                 where: {
                     id: candidate.recipientId,
                     campaignId: candidate.campaignId,
-                    providerMessageId: event.providerMessageId,
+                    ...(positiveDeliveryEvent
+                        ? {}
+                        : { providerMessageId: event.providerMessageId }),
                     campaign: {
                         organizationId: mailbox.organizationId,
                         mailboxId: mailbox.mailboxId,
@@ -334,6 +456,42 @@ export const CampaignDsnIngestionService = createCampaignDsnIngestionService({
             });
             if (verifiedRecipient.length !== 1) {
                 return { recorded: false, projected: false, alreadyRecorded: false };
+            }
+            if (positiveDeliveryEvent) {
+                const [acceptedEvents, unresolvedAttempts] = await Promise.all([
+                    transaction.campaignDeliveryEvent.findMany({
+                        where: {
+                            organizationId: mailbox.organizationId,
+                            campaignId: candidate.campaignId,
+                            recipientId: candidate.recipientId,
+                            source: "SMTP",
+                            sourceVerified: true,
+                            type: "SMTP_ACCEPTED",
+                            OR: [
+                                { messageId: event.messageId },
+                                { providerMessageId: event.providerMessageId },
+                            ],
+                        },
+                        take: 2,
+                        select: { id: true },
+                    }),
+                    correlatedPositiveDsn
+                        ? transaction.campaignDeliveryAttempt.findMany({
+                            where: {
+                                recipientId: candidate.recipientId,
+                                campaignId: candidate.campaignId,
+                                providerMessage: event.providerMessageId,
+                                status: { in: ["SUBMITTING", "UNKNOWN"] },
+                            },
+                            take: 2,
+                            select: { id: true },
+                        })
+                        : Promise.resolve([]),
+                ]);
+                const evidenceIsUnique = acceptedEvents.length + unresolvedAttempts.length === 1;
+                if (!evidenceIsUnique) {
+                    return { recorded: false, projected: false, alreadyRecorded: false };
+                }
             }
             const result = await recordCampaignDeliveryEvent(transaction, {
                 organizationId: mailbox.organizationId,

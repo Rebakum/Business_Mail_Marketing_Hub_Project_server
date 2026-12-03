@@ -273,6 +273,19 @@ export function bounceEventFingerprint(dsn: ParsedDsn, recipient: ParsedDsnRecip
     return createHash("sha256").update(payload).digest("hex");
 }
 
+export function deliveryEventFingerprint(dsn: ParsedDsn, recipient: ParsedDsnRecipient): string {
+    const payload = [
+        dsn.returnedMessageId ?? "",
+        recipient.finalRecipient ?? "",
+        recipient.action?.trim().toLowerCase() ?? "",
+        recipient.status?.trim() ?? "",
+        recipient.smtpCode?.toString() ?? "",
+        recipient.enhancedStatus ?? "",
+        sanitizeBounceDiagnostic(recipient.diagnosticCode) ?? "",
+    ].join("|");
+    return createHash("sha256").update(payload).digest("hex");
+}
+
 export function correlateBounceRecipient(
     dsn: ParsedDsn,
     candidates: BounceCorrelationCandidate[],

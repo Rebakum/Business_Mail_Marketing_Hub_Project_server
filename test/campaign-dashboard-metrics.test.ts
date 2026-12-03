@@ -93,13 +93,16 @@ test("campaign analytics count accepted submissions including bounced recipients
     });
 });
 
-test("delivery analytics report all five projection statuses independently", () => {
+test("delivery analytics report all projection statuses independently", () => {
     const counts = campaignDeliveryStatusCounts([
         { status: "UNKNOWN", count: 4 },
         { status: "SMTP_ACCEPTED", count: 3 },
         { status: "DELIVERED", count: 2 },
         { status: "BOUNCED", count: 1 },
         { status: "FAILED", count: 5 },
+        { status: "DSN_REPORTED_DELIVERED", count: 6 },
+        { status: "PROVIDER_VERIFIED_DELIVERED", count: 7 },
+        { status: "DELAYED", count: 8 },
     ]);
 
     assert.deepEqual(counts, {
@@ -108,6 +111,9 @@ test("delivery analytics report all five projection statuses independently", () 
         DELIVERED: 2,
         BOUNCED: 1,
         FAILED: 5,
+        DSN_REPORTED_DELIVERED: 6,
+        PROVIDER_VERIFIED_DELIVERED: 7,
+        DELAYED: 8,
     });
     assert.deepEqual(campaignDeliveryStatusBreakdown(counts), [
         { status: "SMTP_ACCEPTED", count: 3 },
@@ -115,6 +121,9 @@ test("delivery analytics report all five projection statuses independently", () 
         { status: "BOUNCED", count: 1 },
         { status: "FAILED", count: 5 },
         { status: "UNKNOWN", count: 4 },
+        { status: "DSN_REPORTED_DELIVERED", count: 6 },
+        { status: "PROVIDER_VERIFIED_DELIVERED", count: 7 },
+        { status: "DELAYED", count: 8 },
     ]);
 });
 
@@ -133,7 +142,7 @@ test("bounce-adjusted engagement rates exclude hard bounces and return null at z
 
 test("delivery capability flags reflect whether bounce polling is configured", () => {
     assert.deepEqual(campaignDeliveryCapabilities, {
-        confirmedDelivery: false,
+        confirmedDelivery: envVars.MAILHUB_BOUNCE_POLLING_ENABLED,
         bounceClassification: envVars.MAILHUB_BOUNCE_POLLING_ENABLED,
     });
 

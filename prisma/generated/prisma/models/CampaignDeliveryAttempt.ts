@@ -43,6 +43,7 @@ export type CampaignDeliveryAttemptMinAggregateOutputType = {
   errorCode: string | null
   providerResponseCode: string | null
   providerMessage: string | null
+  submittedAt: Date | null
   createdAt: Date | null
 }
 
@@ -55,6 +56,7 @@ export type CampaignDeliveryAttemptMaxAggregateOutputType = {
   errorCode: string | null
   providerResponseCode: string | null
   providerMessage: string | null
+  submittedAt: Date | null
   createdAt: Date | null
 }
 
@@ -67,6 +69,7 @@ export type CampaignDeliveryAttemptCountAggregateOutputType = {
   errorCode: number
   providerResponseCode: number
   providerMessage: number
+  submittedAt: number
   createdAt: number
   _all: number
 }
@@ -89,6 +92,7 @@ export type CampaignDeliveryAttemptMinAggregateInputType = {
   errorCode?: true
   providerResponseCode?: true
   providerMessage?: true
+  submittedAt?: true
   createdAt?: true
 }
 
@@ -101,6 +105,7 @@ export type CampaignDeliveryAttemptMaxAggregateInputType = {
   errorCode?: true
   providerResponseCode?: true
   providerMessage?: true
+  submittedAt?: true
   createdAt?: true
 }
 
@@ -113,6 +118,7 @@ export type CampaignDeliveryAttemptCountAggregateInputType = {
   errorCode?: true
   providerResponseCode?: true
   providerMessage?: true
+  submittedAt?: true
   createdAt?: true
   _all?: true
 }
@@ -212,6 +218,7 @@ export type CampaignDeliveryAttemptGroupByOutputType = {
   errorCode: string | null
   providerResponseCode: string | null
   providerMessage: string | null
+  submittedAt: Date | null
   createdAt: Date
   _count: CampaignDeliveryAttemptCountAggregateOutputType | null
   _avg: CampaignDeliveryAttemptAvgAggregateOutputType | null
@@ -247,6 +254,7 @@ export type CampaignDeliveryAttemptWhereInput = {
   errorCode?: Prisma.StringNullableFilter<"CampaignDeliveryAttempt"> | string | null
   providerResponseCode?: Prisma.StringNullableFilter<"CampaignDeliveryAttempt"> | string | null
   providerMessage?: Prisma.StringNullableFilter<"CampaignDeliveryAttempt"> | string | null
+  submittedAt?: Prisma.DateTimeNullableFilter<"CampaignDeliveryAttempt"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"CampaignDeliveryAttempt"> | Date | string
   campaign?: Prisma.XOR<Prisma.CampaignScalarRelationFilter, Prisma.CampaignWhereInput>
   recipient?: Prisma.XOR<Prisma.CampaignRecipientScalarRelationFilter, Prisma.CampaignRecipientWhereInput>
@@ -261,6 +269,7 @@ export type CampaignDeliveryAttemptOrderByWithRelationInput = {
   errorCode?: Prisma.SortOrderInput | Prisma.SortOrder
   providerResponseCode?: Prisma.SortOrderInput | Prisma.SortOrder
   providerMessage?: Prisma.SortOrderInput | Prisma.SortOrder
+  submittedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   campaign?: Prisma.CampaignOrderByWithRelationInput
   recipient?: Prisma.CampaignRecipientOrderByWithRelationInput
@@ -278,6 +287,7 @@ export type CampaignDeliveryAttemptWhereUniqueInput = Prisma.AtLeast<{
   errorCode?: Prisma.StringNullableFilter<"CampaignDeliveryAttempt"> | string | null
   providerResponseCode?: Prisma.StringNullableFilter<"CampaignDeliveryAttempt"> | string | null
   providerMessage?: Prisma.StringNullableFilter<"CampaignDeliveryAttempt"> | string | null
+  submittedAt?: Prisma.DateTimeNullableFilter<"CampaignDeliveryAttempt"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"CampaignDeliveryAttempt"> | Date | string
   campaign?: Prisma.XOR<Prisma.CampaignScalarRelationFilter, Prisma.CampaignWhereInput>
   recipient?: Prisma.XOR<Prisma.CampaignRecipientScalarRelationFilter, Prisma.CampaignRecipientWhereInput>
@@ -292,6 +302,7 @@ export type CampaignDeliveryAttemptOrderByWithAggregationInput = {
   errorCode?: Prisma.SortOrderInput | Prisma.SortOrder
   providerResponseCode?: Prisma.SortOrderInput | Prisma.SortOrder
   providerMessage?: Prisma.SortOrderInput | Prisma.SortOrder
+  submittedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.CampaignDeliveryAttemptCountOrderByAggregateInput
   _avg?: Prisma.CampaignDeliveryAttemptAvgOrderByAggregateInput
@@ -312,6 +323,7 @@ export type CampaignDeliveryAttemptScalarWhereWithAggregatesInput = {
   errorCode?: Prisma.StringNullableWithAggregatesFilter<"CampaignDeliveryAttempt"> | string | null
   providerResponseCode?: Prisma.StringNullableWithAggregatesFilter<"CampaignDeliveryAttempt"> | string | null
   providerMessage?: Prisma.StringNullableWithAggregatesFilter<"CampaignDeliveryAttempt"> | string | null
+  submittedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"CampaignDeliveryAttempt"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"CampaignDeliveryAttempt"> | Date | string
 }
 
@@ -322,6 +334,7 @@ export type CampaignDeliveryAttemptCreateInput = {
   errorCode?: string | null
   providerResponseCode?: string | null
   providerMessage?: string | null
+  submittedAt?: Date | string | null
   createdAt?: Date | string
   campaign: Prisma.CampaignCreateNestedOneWithoutDeliveryAttemptsInput
   recipient: Prisma.CampaignRecipientCreateNestedOneWithoutDeliveryAttemptsInput
@@ -336,6 +349,7 @@ export type CampaignDeliveryAttemptUncheckedCreateInput = {
   errorCode?: string | null
   providerResponseCode?: string | null
   providerMessage?: string | null
+  submittedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -346,6 +360,7 @@ export type CampaignDeliveryAttemptUpdateInput = {
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerResponseCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  submittedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   campaign?: Prisma.CampaignUpdateOneRequiredWithoutDeliveryAttemptsNestedInput
   recipient?: Prisma.CampaignRecipientUpdateOneRequiredWithoutDeliveryAttemptsNestedInput
@@ -360,6 +375,7 @@ export type CampaignDeliveryAttemptUncheckedUpdateInput = {
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerResponseCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  submittedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -372,6 +388,7 @@ export type CampaignDeliveryAttemptCreateManyInput = {
   errorCode?: string | null
   providerResponseCode?: string | null
   providerMessage?: string | null
+  submittedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -382,6 +399,7 @@ export type CampaignDeliveryAttemptUpdateManyMutationInput = {
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerResponseCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  submittedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -394,6 +412,7 @@ export type CampaignDeliveryAttemptUncheckedUpdateManyInput = {
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerResponseCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  submittedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -416,6 +435,7 @@ export type CampaignDeliveryAttemptCountOrderByAggregateInput = {
   errorCode?: Prisma.SortOrder
   providerResponseCode?: Prisma.SortOrder
   providerMessage?: Prisma.SortOrder
+  submittedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -432,6 +452,7 @@ export type CampaignDeliveryAttemptMaxOrderByAggregateInput = {
   errorCode?: Prisma.SortOrder
   providerResponseCode?: Prisma.SortOrder
   providerMessage?: Prisma.SortOrder
+  submittedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -444,6 +465,7 @@ export type CampaignDeliveryAttemptMinOrderByAggregateInput = {
   errorCode?: Prisma.SortOrder
   providerResponseCode?: Prisma.SortOrder
   providerMessage?: Prisma.SortOrder
+  submittedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -550,6 +572,7 @@ export type CampaignDeliveryAttemptCreateWithoutCampaignInput = {
   errorCode?: string | null
   providerResponseCode?: string | null
   providerMessage?: string | null
+  submittedAt?: Date | string | null
   createdAt?: Date | string
   recipient: Prisma.CampaignRecipientCreateNestedOneWithoutDeliveryAttemptsInput
 }
@@ -562,6 +585,7 @@ export type CampaignDeliveryAttemptUncheckedCreateWithoutCampaignInput = {
   errorCode?: string | null
   providerResponseCode?: string | null
   providerMessage?: string | null
+  submittedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -603,6 +627,7 @@ export type CampaignDeliveryAttemptScalarWhereInput = {
   errorCode?: Prisma.StringNullableFilter<"CampaignDeliveryAttempt"> | string | null
   providerResponseCode?: Prisma.StringNullableFilter<"CampaignDeliveryAttempt"> | string | null
   providerMessage?: Prisma.StringNullableFilter<"CampaignDeliveryAttempt"> | string | null
+  submittedAt?: Prisma.DateTimeNullableFilter<"CampaignDeliveryAttempt"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"CampaignDeliveryAttempt"> | Date | string
 }
 
@@ -613,6 +638,7 @@ export type CampaignDeliveryAttemptCreateWithoutRecipientInput = {
   errorCode?: string | null
   providerResponseCode?: string | null
   providerMessage?: string | null
+  submittedAt?: Date | string | null
   createdAt?: Date | string
   campaign: Prisma.CampaignCreateNestedOneWithoutDeliveryAttemptsInput
 }
@@ -625,6 +651,7 @@ export type CampaignDeliveryAttemptUncheckedCreateWithoutRecipientInput = {
   errorCode?: string | null
   providerResponseCode?: string | null
   providerMessage?: string | null
+  submittedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -662,6 +689,7 @@ export type CampaignDeliveryAttemptCreateManyCampaignInput = {
   errorCode?: string | null
   providerResponseCode?: string | null
   providerMessage?: string | null
+  submittedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -672,6 +700,7 @@ export type CampaignDeliveryAttemptUpdateWithoutCampaignInput = {
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerResponseCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  submittedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   recipient?: Prisma.CampaignRecipientUpdateOneRequiredWithoutDeliveryAttemptsNestedInput
 }
@@ -684,6 +713,7 @@ export type CampaignDeliveryAttemptUncheckedUpdateWithoutCampaignInput = {
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerResponseCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  submittedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -695,6 +725,7 @@ export type CampaignDeliveryAttemptUncheckedUpdateManyWithoutCampaignInput = {
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerResponseCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  submittedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -706,6 +737,7 @@ export type CampaignDeliveryAttemptCreateManyRecipientInput = {
   errorCode?: string | null
   providerResponseCode?: string | null
   providerMessage?: string | null
+  submittedAt?: Date | string | null
   createdAt?: Date | string
 }
 
@@ -716,6 +748,7 @@ export type CampaignDeliveryAttemptUpdateWithoutRecipientInput = {
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerResponseCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  submittedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   campaign?: Prisma.CampaignUpdateOneRequiredWithoutDeliveryAttemptsNestedInput
 }
@@ -728,6 +761,7 @@ export type CampaignDeliveryAttemptUncheckedUpdateWithoutRecipientInput = {
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerResponseCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  submittedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -739,6 +773,7 @@ export type CampaignDeliveryAttemptUncheckedUpdateManyWithoutRecipientInput = {
   errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerResponseCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  submittedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -753,6 +788,7 @@ export type CampaignDeliveryAttemptSelect<ExtArgs extends runtime.Types.Extensio
   errorCode?: boolean
   providerResponseCode?: boolean
   providerMessage?: boolean
+  submittedAt?: boolean
   createdAt?: boolean
   campaign?: boolean | Prisma.CampaignDefaultArgs<ExtArgs>
   recipient?: boolean | Prisma.CampaignRecipientDefaultArgs<ExtArgs>
@@ -767,6 +803,7 @@ export type CampaignDeliveryAttemptSelectCreateManyAndReturn<ExtArgs extends run
   errorCode?: boolean
   providerResponseCode?: boolean
   providerMessage?: boolean
+  submittedAt?: boolean
   createdAt?: boolean
   campaign?: boolean | Prisma.CampaignDefaultArgs<ExtArgs>
   recipient?: boolean | Prisma.CampaignRecipientDefaultArgs<ExtArgs>
@@ -781,6 +818,7 @@ export type CampaignDeliveryAttemptSelectUpdateManyAndReturn<ExtArgs extends run
   errorCode?: boolean
   providerResponseCode?: boolean
   providerMessage?: boolean
+  submittedAt?: boolean
   createdAt?: boolean
   campaign?: boolean | Prisma.CampaignDefaultArgs<ExtArgs>
   recipient?: boolean | Prisma.CampaignRecipientDefaultArgs<ExtArgs>
@@ -795,10 +833,11 @@ export type CampaignDeliveryAttemptSelectScalar = {
   errorCode?: boolean
   providerResponseCode?: boolean
   providerMessage?: boolean
+  submittedAt?: boolean
   createdAt?: boolean
 }
 
-export type CampaignDeliveryAttemptOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "campaignId" | "recipientId" | "attemptNumber" | "status" | "errorCode" | "providerResponseCode" | "providerMessage" | "createdAt", ExtArgs["result"]["campaignDeliveryAttempt"]>
+export type CampaignDeliveryAttemptOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "campaignId" | "recipientId" | "attemptNumber" | "status" | "errorCode" | "providerResponseCode" | "providerMessage" | "submittedAt" | "createdAt", ExtArgs["result"]["campaignDeliveryAttempt"]>
 export type CampaignDeliveryAttemptInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   campaign?: boolean | Prisma.CampaignDefaultArgs<ExtArgs>
   recipient?: boolean | Prisma.CampaignRecipientDefaultArgs<ExtArgs>
@@ -827,6 +866,7 @@ export type $CampaignDeliveryAttemptPayload<ExtArgs extends runtime.Types.Extens
     errorCode: string | null
     providerResponseCode: string | null
     providerMessage: string | null
+    submittedAt: Date | null
     createdAt: Date
   }, ExtArgs["result"]["campaignDeliveryAttempt"]>
   composites: {}
@@ -1261,6 +1301,7 @@ export interface CampaignDeliveryAttemptFieldRefs {
   readonly errorCode: Prisma.FieldRef<"CampaignDeliveryAttempt", 'String'>
   readonly providerResponseCode: Prisma.FieldRef<"CampaignDeliveryAttempt", 'String'>
   readonly providerMessage: Prisma.FieldRef<"CampaignDeliveryAttempt", 'String'>
+  readonly submittedAt: Prisma.FieldRef<"CampaignDeliveryAttempt", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"CampaignDeliveryAttempt", 'DateTime'>
 }
     

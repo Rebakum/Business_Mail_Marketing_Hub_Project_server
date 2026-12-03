@@ -54,7 +54,12 @@ function createFixture(options: {
     appendResult?: boolean | null;
     appendError?: unknown;
     rawBuildError?: unknown;
-    sendResult?: { accepted: unknown[]; rejected: unknown[] };
+    sendResult?: {
+        accepted: unknown[];
+        rejected: unknown[];
+        messageId?: string;
+        rejectedErrors?: Array<{ recipient?: string; responseCode?: number }>;
+    };
     sourceAttachments?: Array<{
         index: number;
         filename: string;
@@ -186,7 +191,7 @@ function createFixture(options: {
                     if (options.sendError) throw options.sendError;
                     if (options.sendResult) {
                         return {
-                            messageId: "<sent@example.invalid>",
+                            messageId: options.sendResult.messageId ?? "<sent@example.invalid>",
                             ...options.sendResult,
                         };
                     }
@@ -755,6 +760,118 @@ test("SMTP partial recipient rejection returns only safe recipient addresses", a
                 { address: "invalid recipient", response: "must not be returned" },
             ],
         },
+    });
+
+    test("campaign SMTP uses the persisted Message-ID and reports explicit acceptance", async () => {
+        const messageId = "<campaign-1@mailhub.invalid>";
+        const { service, calls } = createFixture({
+            sendResult: {
+                messageId,
+                accepted: ["recipient@example.invalid"],
+                rejected: [],
+            },
+        });
+
+        const result = await service.sendCampaign(
+            organizationId,
+            mailboxId,
+            sendEmailSchema.parse({
+                to: ["recipient@example.invalid"],
+                subject: "Campaign submission",
+                text: "Synthetic only",
+            }),
+            { saveToSent: false, messageId },
+        );
+
+        assert.equal(calls.messages[0]?.messageId, messageId);
+        assert.equal(result.outcome, "accepted");
+        assert.equal(result.messageId, messageId);
+        assert.equal(result.acceptedCount, 1);
+    });
+
+    test("campaign SMTP keeps empty and contradictory results unknown", async () => {
+        const messageId = "<campaign-2@mailhub.invalid>";
+        const { service: emptyService } = createFixture({
+            sendResult: { messageId, accepted: [], rejected: [] },
+        });
+        const input = sendEmailSchema.parse({
+            to: ["recipient@example.invalid"],
+            subject: "Campaign submission",
+            text: "Synthetic only",
+        });
+        const emptyResult = await emptyService.sendCampaign(
+            organizationId,
+            mailboxId,
+            input,
+            { saveToSent: false, messageId },
+        );
+        assert.equal(emptyResult.outcome, "unknown");
+
+        const { service: mixedService } = createFixture({
+            sendResult: {
+                messageId,
+                accepted: ["recipient@example.invalid"],
+                rejected: ["recipient@example.invalid"],
+            },
+        });
+        const mixedResult = await mixedService.sendCampaign(
+            organizationId,
+            mailboxId,
+            input,
+            { saveToSent: false, messageId },
+        );
+        assert.equal(mixedResult.outcome, "unknown");
+    });
+
+    test("campaign SMTP timeout remains unknown while explicit rejection is preserved", async () => {
+        const messageId = "<campaign-3@mailhub.invalid>";
+        const input = sendEmailSchema.parse({
+            to: ["recipient@example.invalid"],
+            subject: "Campaign submission",
+            text: "Synthetic only",
+        });
+        const { service: timeoutService } = createFixture({
+            sendError: Object.assign(new Error("socket timed out"), { code: "ETIMEDOUT" }),
+        });
+        const timeoutResult = await timeoutService.sendCampaign(
+            organizationId,
+            mailboxId,
+            input,
+            { saveToSent: false, messageId },
+        );
+        assert.equal(timeoutResult.outcome, "unknown");
+
+        const { service: ambiguousRejectionService } = createFixture({
+            sendError: Object.assign(new Error("550 message rejected"), {
+                responseCode: 550,
+                response: "550 message rejected",
+                command: "DATA",
+            }),
+        });
+        const ambiguousRejection = await ambiguousRejectionService.sendCampaign(
+            organizationId,
+            mailboxId,
+            input,
+            { saveToSent: false, messageId },
+        );
+        assert.equal(ambiguousRejection.outcome, "unknown");
+        assert.deepEqual(ambiguousRejection.rejectedRecipients, []);
+
+        const { service: rejectedService } = createFixture({
+            sendError: Object.assign(new Error("550 recipient rejected"), {
+                responseCode: 550,
+                response: "550 recipient rejected",
+                command: "RCPT TO",
+            }),
+        });
+        const rejectedResult = await rejectedService.sendCampaign(
+            organizationId,
+            mailboxId,
+            input,
+            { saveToSent: false, messageId },
+        );
+        assert.equal(rejectedResult.outcome, "rejected");
+        assert.equal(rejectedResult.providerResponseCode, 550);
     });
 
     const result = await service.send(organizationId, mailboxId, sendEmailSchema.parse({

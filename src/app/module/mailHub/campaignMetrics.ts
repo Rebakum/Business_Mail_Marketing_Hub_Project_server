@@ -1,7 +1,16 @@
 const QUEUED_RECIPIENT_STATUSES = ["PENDING", "QUEUED", "PROCESSING", "RETRYING"] as const;
 const SUBMITTED_RECIPIENT_STATUSES = ["SENT", "OPENED", "CLICKED", "REPLIED"] as const;
 const FAILED_RECIPIENT_STATUSES = ["FAILED", "BOUNCED"] as const;
-const DELIVERY_STATUS_ORDER = ["SMTP_ACCEPTED", "DELIVERED", "BOUNCED", "FAILED", "UNKNOWN"] as const;
+const DELIVERY_STATUS_ORDER = [
+    "SMTP_ACCEPTED",
+    "DELIVERED",
+    "BOUNCED",
+    "FAILED",
+    "UNKNOWN",
+    "DSN_REPORTED_DELIVERED",
+    "PROVIDER_VERIFIED_DELIVERED",
+    "DELAYED",
+] as const;
 
 export type CampaignWorkerStatus = "available" | "offline" | "unavailable";
 
@@ -126,6 +135,9 @@ export function campaignDeliveryStatusCounts(
         DELIVERED: counts.get("DELIVERED") ?? 0,
         BOUNCED: counts.get("BOUNCED") ?? 0,
         FAILED: counts.get("FAILED") ?? 0,
+        DSN_REPORTED_DELIVERED: counts.get("DSN_REPORTED_DELIVERED") ?? 0,
+        PROVIDER_VERIFIED_DELIVERED: counts.get("PROVIDER_VERIFIED_DELIVERED") ?? 0,
+        DELAYED: counts.get("DELAYED") ?? 0,
     };
 }
 

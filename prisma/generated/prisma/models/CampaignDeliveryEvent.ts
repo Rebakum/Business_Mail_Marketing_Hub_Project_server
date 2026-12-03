@@ -34,6 +34,8 @@ export type CampaignDeliveryEventMinAggregateOutputType = {
   dedupeKey: string | null
   type: $Enums.CampaignDeliveryEventType | null
   sourceVerified: boolean | null
+  correlationVerified: boolean | null
+  originAuthenticated: boolean | null
   providerEventId: string | null
   messageId: string | null
   providerMessageId: string | null
@@ -57,6 +59,8 @@ export type CampaignDeliveryEventMaxAggregateOutputType = {
   dedupeKey: string | null
   type: $Enums.CampaignDeliveryEventType | null
   sourceVerified: boolean | null
+  correlationVerified: boolean | null
+  originAuthenticated: boolean | null
   providerEventId: string | null
   messageId: string | null
   providerMessageId: string | null
@@ -80,6 +84,8 @@ export type CampaignDeliveryEventCountAggregateOutputType = {
   dedupeKey: number
   type: number
   sourceVerified: number
+  correlationVerified: number
+  originAuthenticated: number
   providerEventId: number
   messageId: number
   providerMessageId: number
@@ -105,6 +111,8 @@ export type CampaignDeliveryEventMinAggregateInputType = {
   dedupeKey?: true
   type?: true
   sourceVerified?: true
+  correlationVerified?: true
+  originAuthenticated?: true
   providerEventId?: true
   messageId?: true
   providerMessageId?: true
@@ -128,6 +136,8 @@ export type CampaignDeliveryEventMaxAggregateInputType = {
   dedupeKey?: true
   type?: true
   sourceVerified?: true
+  correlationVerified?: true
+  originAuthenticated?: true
   providerEventId?: true
   messageId?: true
   providerMessageId?: true
@@ -151,6 +161,8 @@ export type CampaignDeliveryEventCountAggregateInputType = {
   dedupeKey?: true
   type?: true
   sourceVerified?: true
+  correlationVerified?: true
+  originAuthenticated?: true
   providerEventId?: true
   messageId?: true
   providerMessageId?: true
@@ -247,6 +259,8 @@ export type CampaignDeliveryEventGroupByOutputType = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified: boolean
+  correlationVerified: boolean
+  originAuthenticated: boolean
   providerEventId: string | null
   messageId: string | null
   providerMessageId: string | null
@@ -291,6 +305,8 @@ export type CampaignDeliveryEventWhereInput = {
   dedupeKey?: Prisma.StringFilter<"CampaignDeliveryEvent"> | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFilter<"CampaignDeliveryEvent"> | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFilter<"CampaignDeliveryEvent"> | boolean
+  correlationVerified?: Prisma.BoolFilter<"CampaignDeliveryEvent"> | boolean
+  originAuthenticated?: Prisma.BoolFilter<"CampaignDeliveryEvent"> | boolean
   providerEventId?: Prisma.StringNullableFilter<"CampaignDeliveryEvent"> | string | null
   messageId?: Prisma.StringNullableFilter<"CampaignDeliveryEvent"> | string | null
   providerMessageId?: Prisma.StringNullableFilter<"CampaignDeliveryEvent"> | string | null
@@ -317,6 +333,8 @@ export type CampaignDeliveryEventOrderByWithRelationInput = {
   dedupeKey?: Prisma.SortOrder
   type?: Prisma.SortOrder
   sourceVerified?: Prisma.SortOrder
+  correlationVerified?: Prisma.SortOrder
+  originAuthenticated?: Prisma.SortOrder
   providerEventId?: Prisma.SortOrderInput | Prisma.SortOrder
   messageId?: Prisma.SortOrderInput | Prisma.SortOrder
   providerMessageId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -347,6 +365,8 @@ export type CampaignDeliveryEventWhereUniqueInput = Prisma.AtLeast<{
   dedupeKey?: Prisma.StringFilter<"CampaignDeliveryEvent"> | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFilter<"CampaignDeliveryEvent"> | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFilter<"CampaignDeliveryEvent"> | boolean
+  correlationVerified?: Prisma.BoolFilter<"CampaignDeliveryEvent"> | boolean
+  originAuthenticated?: Prisma.BoolFilter<"CampaignDeliveryEvent"> | boolean
   providerEventId?: Prisma.StringNullableFilter<"CampaignDeliveryEvent"> | string | null
   messageId?: Prisma.StringNullableFilter<"CampaignDeliveryEvent"> | string | null
   providerMessageId?: Prisma.StringNullableFilter<"CampaignDeliveryEvent"> | string | null
@@ -373,6 +393,8 @@ export type CampaignDeliveryEventOrderByWithAggregationInput = {
   dedupeKey?: Prisma.SortOrder
   type?: Prisma.SortOrder
   sourceVerified?: Prisma.SortOrder
+  correlationVerified?: Prisma.SortOrder
+  originAuthenticated?: Prisma.SortOrder
   providerEventId?: Prisma.SortOrderInput | Prisma.SortOrder
   messageId?: Prisma.SortOrderInput | Prisma.SortOrder
   providerMessageId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -402,6 +424,8 @@ export type CampaignDeliveryEventScalarWhereWithAggregatesInput = {
   dedupeKey?: Prisma.StringWithAggregatesFilter<"CampaignDeliveryEvent"> | string
   type?: Prisma.EnumCampaignDeliveryEventTypeWithAggregatesFilter<"CampaignDeliveryEvent"> | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolWithAggregatesFilter<"CampaignDeliveryEvent"> | boolean
+  correlationVerified?: Prisma.BoolWithAggregatesFilter<"CampaignDeliveryEvent"> | boolean
+  originAuthenticated?: Prisma.BoolWithAggregatesFilter<"CampaignDeliveryEvent"> | boolean
   providerEventId?: Prisma.StringNullableWithAggregatesFilter<"CampaignDeliveryEvent"> | string | null
   messageId?: Prisma.StringNullableWithAggregatesFilter<"CampaignDeliveryEvent"> | string | null
   providerMessageId?: Prisma.StringNullableWithAggregatesFilter<"CampaignDeliveryEvent"> | string | null
@@ -422,6 +446,8 @@ export type CampaignDeliveryEventCreateInput = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: string | null
   messageId?: string | null
   providerMessageId?: string | null
@@ -448,6 +474,8 @@ export type CampaignDeliveryEventUncheckedCreateInput = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: string | null
   messageId?: string | null
   providerMessageId?: string | null
@@ -468,6 +496,8 @@ export type CampaignDeliveryEventUpdateInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -494,6 +524,8 @@ export type CampaignDeliveryEventUncheckedUpdateInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -517,6 +549,8 @@ export type CampaignDeliveryEventCreateManyInput = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: string | null
   messageId?: string | null
   providerMessageId?: string | null
@@ -537,6 +571,8 @@ export type CampaignDeliveryEventUpdateManyMutationInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -560,6 +596,8 @@ export type CampaignDeliveryEventUncheckedUpdateManyInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -599,6 +637,8 @@ export type CampaignDeliveryEventCountOrderByAggregateInput = {
   dedupeKey?: Prisma.SortOrder
   type?: Prisma.SortOrder
   sourceVerified?: Prisma.SortOrder
+  correlationVerified?: Prisma.SortOrder
+  originAuthenticated?: Prisma.SortOrder
   providerEventId?: Prisma.SortOrder
   messageId?: Prisma.SortOrder
   providerMessageId?: Prisma.SortOrder
@@ -622,6 +662,8 @@ export type CampaignDeliveryEventMaxOrderByAggregateInput = {
   dedupeKey?: Prisma.SortOrder
   type?: Prisma.SortOrder
   sourceVerified?: Prisma.SortOrder
+  correlationVerified?: Prisma.SortOrder
+  originAuthenticated?: Prisma.SortOrder
   providerEventId?: Prisma.SortOrder
   messageId?: Prisma.SortOrder
   providerMessageId?: Prisma.SortOrder
@@ -645,6 +687,8 @@ export type CampaignDeliveryEventMinOrderByAggregateInput = {
   dedupeKey?: Prisma.SortOrder
   type?: Prisma.SortOrder
   sourceVerified?: Prisma.SortOrder
+  correlationVerified?: Prisma.SortOrder
+  originAuthenticated?: Prisma.SortOrder
   providerEventId?: Prisma.SortOrder
   messageId?: Prisma.SortOrder
   providerMessageId?: Prisma.SortOrder
@@ -807,6 +851,8 @@ export type CampaignDeliveryEventCreateWithoutCampaignInput = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: string | null
   messageId?: string | null
   providerMessageId?: string | null
@@ -830,6 +876,8 @@ export type CampaignDeliveryEventUncheckedCreateWithoutCampaignInput = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: string | null
   messageId?: string | null
   providerMessageId?: string | null
@@ -882,6 +930,8 @@ export type CampaignDeliveryEventScalarWhereInput = {
   dedupeKey?: Prisma.StringFilter<"CampaignDeliveryEvent"> | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFilter<"CampaignDeliveryEvent"> | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFilter<"CampaignDeliveryEvent"> | boolean
+  correlationVerified?: Prisma.BoolFilter<"CampaignDeliveryEvent"> | boolean
+  originAuthenticated?: Prisma.BoolFilter<"CampaignDeliveryEvent"> | boolean
   providerEventId?: Prisma.StringNullableFilter<"CampaignDeliveryEvent"> | string | null
   messageId?: Prisma.StringNullableFilter<"CampaignDeliveryEvent"> | string | null
   providerMessageId?: Prisma.StringNullableFilter<"CampaignDeliveryEvent"> | string | null
@@ -902,6 +952,8 @@ export type CampaignDeliveryEventCreateWithoutRecipientInput = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: string | null
   messageId?: string | null
   providerMessageId?: string | null
@@ -925,6 +977,8 @@ export type CampaignDeliveryEventUncheckedCreateWithoutRecipientInput = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: string | null
   messageId?: string | null
   providerMessageId?: string | null
@@ -971,6 +1025,8 @@ export type CampaignDeliveryEventCreateWithoutOrganizationInput = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: string | null
   messageId?: string | null
   providerMessageId?: string | null
@@ -995,6 +1051,8 @@ export type CampaignDeliveryEventUncheckedCreateWithoutOrganizationInput = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: string | null
   messageId?: string | null
   providerMessageId?: string | null
@@ -1042,6 +1100,8 @@ export type CampaignDeliveryEventCreateManyCampaignInput = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: string | null
   messageId?: string | null
   providerMessageId?: string | null
@@ -1062,6 +1122,8 @@ export type CampaignDeliveryEventUpdateWithoutCampaignInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1085,6 +1147,8 @@ export type CampaignDeliveryEventUncheckedUpdateWithoutCampaignInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1106,6 +1170,8 @@ export type CampaignDeliveryEventUncheckedUpdateManyWithoutCampaignInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1127,6 +1193,8 @@ export type CampaignDeliveryEventCreateManyRecipientInput = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: string | null
   messageId?: string | null
   providerMessageId?: string | null
@@ -1147,6 +1215,8 @@ export type CampaignDeliveryEventUpdateWithoutRecipientInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1170,6 +1240,8 @@ export type CampaignDeliveryEventUncheckedUpdateWithoutRecipientInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1191,6 +1263,8 @@ export type CampaignDeliveryEventUncheckedUpdateManyWithoutRecipientInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1213,6 +1287,8 @@ export type CampaignDeliveryEventCreateManyOrganizationInput = {
   dedupeKey: string
   type: $Enums.CampaignDeliveryEventType
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: string | null
   messageId?: string | null
   providerMessageId?: string | null
@@ -1233,6 +1309,8 @@ export type CampaignDeliveryEventUpdateWithoutOrganizationInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1257,6 +1335,8 @@ export type CampaignDeliveryEventUncheckedUpdateWithoutOrganizationInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1279,6 +1359,8 @@ export type CampaignDeliveryEventUncheckedUpdateManyWithoutOrganizationInput = {
   dedupeKey?: Prisma.StringFieldUpdateOperationsInput | string
   type?: Prisma.EnumCampaignDeliveryEventTypeFieldUpdateOperationsInput | $Enums.CampaignDeliveryEventType
   sourceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  correlationVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  originAuthenticated?: Prisma.BoolFieldUpdateOperationsInput | boolean
   providerEventId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   messageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   providerMessageId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1304,6 +1386,8 @@ export type CampaignDeliveryEventSelect<ExtArgs extends runtime.Types.Extensions
   dedupeKey?: boolean
   type?: boolean
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: boolean
   messageId?: boolean
   providerMessageId?: boolean
@@ -1330,6 +1414,8 @@ export type CampaignDeliveryEventSelectCreateManyAndReturn<ExtArgs extends runti
   dedupeKey?: boolean
   type?: boolean
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: boolean
   messageId?: boolean
   providerMessageId?: boolean
@@ -1356,6 +1442,8 @@ export type CampaignDeliveryEventSelectUpdateManyAndReturn<ExtArgs extends runti
   dedupeKey?: boolean
   type?: boolean
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: boolean
   messageId?: boolean
   providerMessageId?: boolean
@@ -1382,6 +1470,8 @@ export type CampaignDeliveryEventSelectScalar = {
   dedupeKey?: boolean
   type?: boolean
   sourceVerified?: boolean
+  correlationVerified?: boolean
+  originAuthenticated?: boolean
   providerEventId?: boolean
   messageId?: boolean
   providerMessageId?: boolean
@@ -1395,7 +1485,7 @@ export type CampaignDeliveryEventSelectScalar = {
   receivedAt?: boolean
 }
 
-export type CampaignDeliveryEventOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "campaignId" | "recipientId" | "source" | "sourceKey" | "dedupeKey" | "type" | "sourceVerified" | "providerEventId" | "messageId" | "providerMessageId" | "smtpCode" | "enhancedStatus" | "bounceClass" | "retryable" | "diagnosticCode" | "diagnosticMessage" | "occurredAt" | "receivedAt", ExtArgs["result"]["campaignDeliveryEvent"]>
+export type CampaignDeliveryEventOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "campaignId" | "recipientId" | "source" | "sourceKey" | "dedupeKey" | "type" | "sourceVerified" | "correlationVerified" | "originAuthenticated" | "providerEventId" | "messageId" | "providerMessageId" | "smtpCode" | "enhancedStatus" | "bounceClass" | "retryable" | "diagnosticCode" | "diagnosticMessage" | "occurredAt" | "receivedAt", ExtArgs["result"]["campaignDeliveryEvent"]>
 export type CampaignDeliveryEventInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   organization?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   campaign?: boolean | Prisma.CampaignDefaultArgs<ExtArgs>
@@ -1429,6 +1519,8 @@ export type $CampaignDeliveryEventPayload<ExtArgs extends runtime.Types.Extensio
     dedupeKey: string
     type: $Enums.CampaignDeliveryEventType
     sourceVerified: boolean
+    correlationVerified: boolean
+    originAuthenticated: boolean
     providerEventId: string | null
     messageId: string | null
     providerMessageId: string | null
@@ -1875,6 +1967,8 @@ export interface CampaignDeliveryEventFieldRefs {
   readonly dedupeKey: Prisma.FieldRef<"CampaignDeliveryEvent", 'String'>
   readonly type: Prisma.FieldRef<"CampaignDeliveryEvent", 'CampaignDeliveryEventType'>
   readonly sourceVerified: Prisma.FieldRef<"CampaignDeliveryEvent", 'Boolean'>
+  readonly correlationVerified: Prisma.FieldRef<"CampaignDeliveryEvent", 'Boolean'>
+  readonly originAuthenticated: Prisma.FieldRef<"CampaignDeliveryEvent", 'Boolean'>
   readonly providerEventId: Prisma.FieldRef<"CampaignDeliveryEvent", 'String'>
   readonly messageId: Prisma.FieldRef<"CampaignDeliveryEvent", 'String'>
   readonly providerMessageId: Prisma.FieldRef<"CampaignDeliveryEvent", 'String'>

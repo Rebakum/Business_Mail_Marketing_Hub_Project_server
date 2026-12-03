@@ -39,6 +39,7 @@ function createStore(
 ) {
     const requeued: Array<{ id: string; availableAt: Date }> = [];
     const created: CampaignDispatchRecoveryOutbox[] = [];
+    const quarantined: Array<{ outboxId: string; recipientId: string; attemptNumber: number }> = [];
     const store: CampaignDispatchRecoveryStore = {
         async findDueCampaigns() {
             return campaigns;
@@ -63,8 +64,11 @@ function createStore(
             requeued.push({ id, availableAt });
             return true;
         },
+        async quarantineSubmissionAttempt(outboxId, recipientId, attemptNumber) {
+            quarantined.push({ outboxId, recipientId, attemptNumber });
+        },
     };
-    return { store, requeued, created };
+    return { store, requeued, created, quarantined };
 }
 
 test("recovery resets a due outbox when its BullMQ job is missing", async () => {
@@ -160,6 +164,28 @@ test("recovery republishes a pending retry for a RUNNING campaign without redisp
     assert.deepEqual(created, []);
 });
 
+test("recovery preserves a future known-failure retry schedule when its job is missing", async () => {
+    const retryAt = new Date(now.getTime() + 60_000);
+    const retryOutbox: CampaignDispatchRecoveryOutbox = {
+        id: "future-retry-outbox",
+        type: "SEND_RECIPIENT",
+        status: "PUBLISHED",
+        recipientId: "future-retry-recipient",
+        availableAt: retryAt,
+        recipientStatus: "RETRYING",
+        recipientStartedAt: null,
+    };
+    const { store, requeued } = createStore([runningCampaign], [retryOutbox]);
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob() {
+            return null;
+        },
+    }, now);
+
+    assert.equal(recovered, 0);
+    assert.deepEqual(requeued, []);
+});
+
 test("recovery requeues stale PROCESSING recipients but leaves recent claims alone", async () => {
     const staleOutbox: CampaignDispatchRecoveryOutbox = {
         id: "stale-recipient-outbox",
@@ -187,6 +213,120 @@ test("recovery requeues stale PROCESSING recipients but leaves recent claims alo
         },
     }, now), 0);
     assert.deepEqual(recentState.requeued, []);
+});
+
+test("recovery quarantines stale SUBMITTING attempts when no outcome journal remains", async () => {
+    const staleOutbox: CampaignDispatchRecoveryOutbox = {
+        id: "uncertain-outbox",
+        type: "SEND_RECIPIENT",
+        status: "PUBLISHED",
+        recipientId: "uncertain-recipient",
+        recipientAttemptCount: 2,
+        recipientAttemptStatus: "SUBMITTING",
+        recipientStatus: "PROCESSING",
+        recipientStartedAt: new Date(now.getTime() - 6 * 60_000),
+    };
+    const { store, requeued, quarantined } = createStore([runningCampaign], [staleOutbox]);
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob() {
+            return null;
+        },
+    }, now);
+
+    assert.equal(recovered, 0);
+    assert.deepEqual(requeued, []);
+    assert.deepEqual(quarantined, [{
+        outboxId: "uncertain-outbox",
+        recipientId: "uncertain-recipient",
+        attemptNumber: 2,
+    }]);
+});
+
+test("recovery never republishes an UNKNOWN attempt after job loss", async () => {
+    const unknownOutbox: CampaignDispatchRecoveryOutbox = {
+        id: "unknown-outbox",
+        type: "SEND_RECIPIENT",
+        status: "PUBLISHED",
+        recipientId: "unknown-recipient",
+        recipientAttemptCount: 3,
+        recipientAttemptStatus: "UNKNOWN",
+        recipientStatus: "FAILED",
+        recipientStartedAt: null,
+    };
+    const { store, requeued, quarantined } = createStore([runningCampaign], [unknownOutbox]);
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob() {
+            return null;
+        },
+    }, now);
+
+    assert.equal(recovered, 0);
+    assert.deepEqual(requeued, []);
+    assert.deepEqual(quarantined, [{
+        outboxId: "unknown-outbox",
+        recipientId: "unknown-recipient",
+        attemptNumber: 3,
+    }]);
+});
+
+test("recovery retries a journaled job for database finalization without removing its data", async () => {
+    const submittingOutbox: CampaignDispatchRecoveryOutbox = {
+        id: "journaled-outbox",
+        type: "SEND_RECIPIENT",
+        status: "PUBLISHED",
+        recipientId: "journaled-recipient",
+        recipientAttemptCount: 1,
+        recipientAttemptStatus: "SUBMITTING",
+        recipientStatus: "PROCESSING",
+        recipientStartedAt: new Date(now.getTime() - 6 * 60_000),
+    };
+    const { store, requeued, quarantined } = createStore([runningCampaign], [submittingOutbox]);
+    const calls: string[] = [];
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob() {
+            return {
+                data: { submissionJournal: { attemptNumber: 1, outcome: "accepted" } },
+                async getState() { return "failed"; },
+                async retry(state) { calls.push(`retry:${state}`); },
+                async remove() { calls.push("remove"); },
+            };
+        },
+    }, now);
+
+    assert.equal(recovered, 1);
+    assert.deepEqual(calls, ["retry:failed"]);
+    assert.deepEqual(requeued, []);
+    assert.deepEqual(quarantined, []);
+});
+
+test("recovery preserves a journal-bearing stalled job while BullMQ returns it to waiting", async () => {
+    const submittingOutbox: CampaignDispatchRecoveryOutbox = {
+        id: "stalled-journal-outbox",
+        type: "SEND_RECIPIENT",
+        status: "PUBLISHED",
+        recipientId: "stalled-journal-recipient",
+        recipientAttemptCount: 1,
+        recipientAttemptStatus: "SUBMITTING",
+        recipientStatus: "PROCESSING",
+        recipientStartedAt: new Date(now.getTime() - 6 * 60_000),
+    };
+    const { store, requeued, quarantined } = createStore([runningCampaign], [submittingOutbox]);
+    const calls: string[] = [];
+    const recovered = await recoverMissingCampaignJobs(store, {
+        async getJob() {
+            return {
+                data: { submissionJournal: { attemptNumber: 1, outcome: "accepted" } },
+                async getState() { return "waiting"; },
+                async retry() { calls.push("retry"); },
+                async remove() { calls.push("remove"); },
+            };
+        },
+    }, now);
+
+    assert.equal(recovered, 0);
+    assert.deepEqual(calls, []);
+    assert.deepEqual(requeued, []);
+    assert.deepEqual(quarantined, []);
 });
 
 test("recovery never requeues a recipient already sent", async () => {

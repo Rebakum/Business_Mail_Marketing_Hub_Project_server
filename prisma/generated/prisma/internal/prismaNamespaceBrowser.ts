@@ -210,6 +210,7 @@ export const CampaignDeliveryAttemptScalarFieldEnum = {
   errorCode: 'errorCode',
   providerResponseCode: 'providerResponseCode',
   providerMessage: 'providerMessage',
+  submittedAt: 'submittedAt',
   createdAt: 'createdAt'
 } as const
 
@@ -226,6 +227,8 @@ export const CampaignDeliveryEventScalarFieldEnum = {
   dedupeKey: 'dedupeKey',
   type: 'type',
   sourceVerified: 'sourceVerified',
+  correlationVerified: 'correlationVerified',
+  originAuthenticated: 'originAuthenticated',
   providerEventId: 'providerEventId',
   messageId: 'messageId',
   providerMessageId: 'providerMessageId',

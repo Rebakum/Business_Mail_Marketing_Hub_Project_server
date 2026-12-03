@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import type { NextFunction, Request, Response } from "express";
+import { Prisma } from "../prisma/generated/prisma/client";
 import { AppError } from "../src/app/errorHelpers/AppError";
 import { signCursor } from "../src/app/lib/signedCursor";
+import { errorHandler } from "../src/app/middleware/globalHandlers";
 import {
     createRetryFailedCampaignService,
     createCampaignRecipientPage,
+    campaignRecipientQueryFailure,
     campaignBounceReason,
     isManualRetryEligible,
     mapCampaignRecipientStatus,
@@ -18,6 +23,7 @@ import {
 import { campaignRecipientsQuerySchema } from "../src/app/module/mailHub/mailMarketing.validation";
 import { MAX_CAMPAIGN_RECIPIENT_ATTEMPTS } from "../src/app/module/mailHub/mailMarketing.limits";
 import { campaignDeliveryCapabilities } from "../src/app/module/mailHub/mailMarketing.service";
+import { campaignDeliveryEvidenceCountsQuery } from "../src/app/module/mailHub/campaignTrackingAnalytics";
 
 const orgA = "00000000-0000-4000-8000-000000000001";
 const orgB = "00000000-0000-4000-8000-000000000002";
@@ -97,6 +103,119 @@ test("recipient pagination returns a signed next cursor only when another row ex
     assert.equal(createCampaignRecipientPage(records.slice(0, 2), 2, context, signingKey).nextCursor, null);
 });
 
+test("campaign delivery evidence counts deduplicate signals and keep reached separate from waiting", async () => {
+    const query = campaignDeliveryEvidenceCountsQuery({
+        organizationId: orgA,
+        campaignId: campaignA,
+    });
+    const compactQuery = query.sql.replace(/\s+/g, " ");
+    assert.match(compactQuery, /COUNT\(DISTINCT "id"\) FILTER \( WHERE "everAccepted" \)/);
+    assert.match(compactQuery, /COUNT\(DISTINCT "id"\) FILTER \( WHERE "bucket" = 'REACHED' \)/);
+    assert.match(compactQuery, /tracking_event\."type" IN \('OPEN', 'CLICK'\)/);
+    assert.match(compactQuery, /tracking_event\."isSuspectedBot" = false/);
+    assert.match(compactQuery, /bounce_event\."type" = 'BOUNCED'.*bounce_event\."sourceVerified" = true/);
+    assert.match(compactQuery, /failed_event\."type" = 'FAILED'/);
+    assert.match(compactQuery, /CASE WHEN "hasVerifiedBounce" OR "hasFailedEvent".*THEN 'BOUNCED_FAILED' WHEN "hasReachedSignal" THEN 'REACHED'/);
+    assert.match(compactQuery, /recipient\."sentAt" IS NOT NULL OR EXISTS .*accepted_event\."type" = 'SMTP_ACCEPTED'/);
+
+    const service = await readFile(
+        new URL("../src/app/module/mailHub/campaignDetails.service.ts", import.meta.url),
+        "utf8",
+    );
+    assert.match(
+        service,
+        /AND NOT EXISTS \(\s*SELECT 1\s+FROM "campaign_tracking_event" AS tracking_event[\s\S]*?tracking_event\."type" IN \('OPEN', 'CLICK'\)[\s\S]*?tracking_event\."isSuspectedBot" = false\s*\)/,
+    );
+    assert.match(
+        service,
+        /recipient\."status" NOT IN \('FAILED', 'BOUNCED'\)[\s\S]*?delivery_event\."type" = 'FAILED'[\s\S]*?delivery_event\."type" = 'BOUNCED'/,
+    );
+    assert.match(service, /WHERE recipient\."sentAt" <=/);
+    assert.match(service, /WHERE recipient\."sentAt" >/);
+    assert.match(
+        service,
+        /deliveryStatus: "FAILED",[\s\S]*?deliveryEvents: \{\s*none: \{ type: "BOUNCED", sourceVerified: true \}/,
+    );
+    assert.match(service, /deliveryStatuses\.FAILED = failedWithoutBounceCount/);
+});
+
+test("recipient query failures log safe Prisma metadata, retain the cause, and keep the generic API error", () => {
+    const originalError = new Prisma.PrismaClientKnownRequestError(
+        "recipient@example.invalid password=private-value cookie=private-cookie",
+        {
+            code: "P2022",
+            clientVersion: "test",
+            meta: { modelName: "CampaignRecipient", column: "submittedAt" },
+        },
+    );
+    const logEntries: Array<{ message: string; metadata: Record<string, unknown> }> = [];
+    const failure = campaignRecipientQueryFailure(originalError, {
+        requestId: "00000000-0000-4000-8000-000000000010",
+        organizationId: orgA,
+        campaignId: campaignA,
+        operation: "campaignRecipient.findMany",
+    }, (message, metadata) => {
+        logEntries.push({ message, metadata });
+    });
+
+    assert.equal(failure.statusCode, 500);
+    assert.equal(failure.message, "Campaign recipients could not be retrieved.");
+    assert.equal(failure.cause, originalError);
+    assert.deepEqual(logEntries, [{
+        message: "Campaign recipients could not be retrieved.",
+        metadata: {
+            requestId: "00000000-0000-4000-8000-000000000010",
+            organizationId: orgA,
+            campaignId: campaignA,
+            prismaErrorCode: "P2022",
+            model: "CampaignRecipient",
+            column: "submittedAt",
+            operation: "campaignRecipient.findMany",
+        },
+    }]);
+    assert.doesNotMatch(JSON.stringify(logEntries), /recipient@example\.invalid|private-value|private-cookie|password|cookie/);
+
+    let responseStatus = 0;
+    let responseBody: unknown;
+    const request = {
+        requestId: "00000000-0000-4000-8000-000000000010",
+        method: "GET",
+        originalUrl: `/api/v1/mail-hub/organizations/${orgA}/campaigns/${campaignA}/recipients?limit=50`,
+        path: `/api/v1/mail-hub/organizations/${orgA}/campaigns/${campaignA}/recipients`,
+        mailHubBaseUrl: "/api/v1/mail-hub",
+        baseUrl: "/api/v1/mail-hub",
+        route: { path: "/organizations/:organizationId/campaigns/:campaignId/recipients" },
+    } as unknown as Request;
+    const response = {
+        headersSent: false,
+        status(code: number) {
+            responseStatus = code;
+            return response;
+        },
+        json(body: unknown) {
+            responseBody = body;
+            return response;
+        },
+    } as unknown as Response;
+    const originalConsoleError = console.error;
+    console.error = () => undefined;
+    try {
+        errorHandler(failure, request, response, (() => undefined) as NextFunction);
+    } finally {
+        console.error = originalConsoleError;
+    }
+
+    assert.equal(responseStatus, 500);
+    assert.deepEqual(
+        (responseBody as { success: boolean; error: { code: string; message: string } }).error,
+        {
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Campaign recipients could not be retrieved.",
+        },
+    );
+    assert.doesNotMatch(JSON.stringify(responseBody), /P2022|private-value|private-cookie|recipient@example\.invalid/);
+});
+
 test("public recipient projection includes no tokens, credentials, or raw provider response", () => {
     const result = toPublicCampaignRecipient({
         id: "recipient-id",
@@ -121,16 +240,19 @@ test("public recipient projection includes no tokens, credentials, or raw provid
             errorCode: "DELIVERY_FAILED",
             providerResponseCode: null,
             providerMessage: "Delivery attempt failed.",
-            createdAt: new Date("2026-11-14T00:00:00.000Z"),
+            createdAt: new Date("2026-11-14T00:02:00.000Z"),
         }],
-    }, new Date("2026-11-14T01:00:00.000Z"));
+    }, new Date("2026-11-14T00:00:01.000Z"));
     assert.deepEqual(Object.keys(result).sort(), [
         "attemptCount",
         "deliveryAttempts",
         "deliveryStatus",
         "deliveryStatusAt",
+        "deliveryTimeline",
         "eligibleForManualRetry",
         "email",
+        "emailFormatValid",
+        "emailOwnershipVerifiedAt",
         "id",
         "lastErrorCode",
         "latestDeliveryEvent",
@@ -141,13 +263,20 @@ test("public recipient projection includes no tokens, credentials, or raw provid
         "status",
     ]);
     assert.equal(result.status, "submitted");
+    assert.equal(result.emailFormatValid, true);
+    assert.equal(result.emailOwnershipVerifiedAt, null);
     assert.equal(result.deliveryStatus, "SMTP_ACCEPTED");
     assert.equal(result.deliveryStatusAt, "2026-11-14T00:00:00.000Z");
     assert.deepEqual(result.latestDeliveryEvent, {
         type: "SMTP_ACCEPTED",
         summary: "SMTP server accepted the message.",
         occurredAt: "2026-11-14T00:00:00.000Z",
+        source: null,
+        sourceVerified: true,
+        correlationVerified: false,
+        originAuthenticated: false,
     });
+    assert.deepEqual(result.deliveryTimeline.map(({ type }) => type), ["SMTP_ACCEPTED", "FAILED"]);
     assert.equal(result.openedAt, "2026-11-14T00:05:00.000Z");
     assert.deepEqual(result.deliveryAttempts, [{
         attemptNumber: 2,
@@ -155,10 +284,217 @@ test("public recipient projection includes no tokens, credentials, or raw provid
         errorCode: "DELIVERY_FAILED",
         providerResponseCode: null,
         providerMessage: "Delivery attempt failed.",
-        createdAt: "2026-11-14T00:00:00.000Z",
+        createdAt: "2026-11-14T00:02:00.000Z",
+        submittedAt: null,
     }]);
     assert.equal(result.nextRetryAt, null);
     assert.equal(result.eligibleForManualRetry, false);
+});
+
+test("public recipient projection reports syntax and persisted ownership verification separately", () => {
+    const verifiedAt = new Date("2026-11-14T00:03:00.000Z");
+    const verified = toPublicCampaignRecipient({
+        id: "verified-contact",
+        status: "PENDING",
+        deliveryStatus: "UNKNOWN",
+        deliveryStatusAt: null,
+        attemptCount: 0,
+        lastErrorCode: null,
+        sentAt: null,
+        openedAt: null,
+        providerMessageId: null,
+        contact: {
+            email: "person@example.invalid",
+            emailVerifiedAt: verifiedAt,
+        },
+    });
+    const invalid = toPublicCampaignRecipient({
+        id: "invalid-contact",
+        status: "PENDING",
+        deliveryStatus: "UNKNOWN",
+        deliveryStatusAt: null,
+        attemptCount: 0,
+        lastErrorCode: "INVALID_EMAIL",
+        sentAt: null,
+        openedAt: null,
+        providerMessageId: null,
+        contact: { email: "not-an-email" },
+    });
+
+    assert.equal(verified.emailFormatValid, true);
+    assert.equal(verified.emailOwnershipVerifiedAt, verifiedAt.toISOString());
+    assert.equal(invalid.emailFormatValid, false);
+    assert.equal(invalid.emailOwnershipVerifiedAt, null);
+});
+
+test("legacy delivered events do not claim authenticated DSN origin", () => {
+    const result = toPublicCampaignRecipient({
+        id: "recipient-id",
+        status: "SENT",
+        deliveryStatus: "DELIVERED",
+        deliveryStatusAt: new Date("2026-11-14T00:02:00.000Z"),
+        attemptCount: 1,
+        lastErrorCode: null,
+        sentAt: new Date("2026-11-14T00:00:00.000Z"),
+        openedAt: null,
+        providerMessageId: "accepted-message-id",
+        contact: { email: "person@example.invalid" },
+        deliveryEvents: [{
+            type: "DELIVERED",
+            source: "DSN",
+            sourceVerified: true,
+            bounceClass: null,
+            enhancedStatus: "2.0.0",
+            occurredAt: new Date("2026-11-14T00:02:00.000Z"),
+        }],
+    });
+
+    assert.equal(result.deliveryStatus, "DELIVERED");
+    assert.deepEqual(result.latestDeliveryEvent, {
+        type: "DELIVERED",
+        summary: "Delivery event recorded; origin authentication is not established.",
+        occurredAt: "2026-11-14T00:02:00.000Z",
+        source: "DSN",
+        sourceVerified: true,
+        correlationVerified: false,
+        originAuthenticated: false,
+    });
+});
+
+test("DSN-reported delivery is distinguished from provider-authenticated delivery", () => {
+    const result = toPublicCampaignRecipient({
+        id: "recipient-id",
+        status: "SENT",
+        deliveryStatus: "DSN_REPORTED_DELIVERED",
+        deliveryStatusAt: new Date("2026-11-14T00:02:00.000Z"),
+        attemptCount: 1,
+        lastErrorCode: null,
+        sentAt: new Date("2026-11-14T00:00:00.000Z"),
+        openedAt: null,
+        providerMessageId: "accepted-message-id",
+        contact: { email: "person@example.invalid" },
+        deliveryEvents: [{
+            id: "dsn-delivered",
+            type: "DSN_REPORTED_DELIVERED",
+            source: "DSN",
+            sourceVerified: false,
+            correlationVerified: true,
+            originAuthenticated: false,
+            bounceClass: null,
+            enhancedStatus: "2.0.0",
+            occurredAt: new Date("2026-11-14T00:02:00.000Z"),
+        }],
+    });
+
+    assert.equal(result.deliveryStatus, "DSN_REPORTED_DELIVERED");
+    assert.equal(result.latestDeliveryEvent?.summary, "Delivery reported by DSN; report origin is not authenticated.");
+    assert.equal(result.latestDeliveryEvent?.correlationVerified, true);
+    assert.equal(result.latestDeliveryEvent?.originAuthenticated, false);
+    assert.deepEqual(result.deliveryTimeline.map(({ type }) => type), ["DSN_REPORTED_DELIVERED"]);
+});
+
+test("recipient timeline orders only persisted events with actual timestamps", () => {
+    const submittedAt = new Date("2026-11-14T00:00:00.000Z");
+    const result = toPublicCampaignRecipient({
+        id: "recipient-id",
+        status: "SENT",
+        deliveryStatus: "DSN_REPORTED_DELIVERED",
+        deliveryStatusAt: new Date("2026-11-14T00:04:00.000Z"),
+        attemptCount: 1,
+        lastErrorCode: null,
+        sentAt: submittedAt,
+        openedAt: new Date("2026-11-14T00:02:00.000Z"),
+        providerMessageId: "accepted-message-id",
+        contact: { email: "person@example.invalid" },
+        deliveryAttempts: [{
+            id: "attempt-1",
+            attemptNumber: 1,
+            status: "SENT",
+            errorCode: null,
+            providerResponseCode: null,
+            providerMessage: null,
+            createdAt: new Date("2026-11-14T00:01:00.000Z"),
+            submittedAt,
+        }],
+        deliveryEvents: [
+            {
+                id: "delivery-unknown-time",
+                type: "DELIVERED",
+                source: "DSN",
+                sourceVerified: true,
+                bounceClass: null,
+                occurredAt: null,
+            },
+            {
+                id: "delivery-reported",
+                type: "DSN_REPORTED_DELIVERED",
+                source: "DSN",
+                sourceVerified: false,
+                correlationVerified: true,
+                originAuthenticated: false,
+                bounceClass: null,
+                occurredAt: new Date("2026-11-14T00:04:00.000Z"),
+            },
+            {
+                id: "smtp-accepted",
+                type: "SMTP_ACCEPTED",
+                source: "SMTP",
+                sourceVerified: true,
+                bounceClass: null,
+                occurredAt: new Date("2026-11-14T00:01:00.000Z"),
+            },
+        ],
+        trackingEvents: [
+            {
+                id: "open-1",
+                type: "OPEN",
+                occurredAt: new Date("2026-11-14T00:02:00.000Z"),
+                isSuspectedBot: false,
+            },
+            {
+                id: "click-1",
+                type: "CLICK",
+                occurredAt: new Date("2026-11-14T00:03:00.000Z"),
+                isSuspectedBot: true,
+            },
+        ],
+    });
+
+    assert.deepEqual(result.deliveryTimeline.map(({ type }) => type), [
+        "SUBMITTED",
+        "SMTP_ACCEPTED",
+        "OPENED",
+        "CLICKED",
+        "DSN_REPORTED_DELIVERED",
+    ]);
+    assert.equal(result.deliveryTimeline[4].correlationVerified, true);
+    assert.equal(result.deliveryTimeline[4].originAuthenticated, false);
+    assert.equal(result.deliveryTimeline[3].isSuspectedBot, true);
+});
+
+test("missing event types do not create synthetic timeline entries", () => {
+    const result = toPublicCampaignRecipient({
+        id: "recipient-id",
+        status: "SENT",
+        deliveryStatus: "SMTP_ACCEPTED",
+        deliveryStatusAt: null,
+        attemptCount: 1,
+        lastErrorCode: null,
+        sentAt: new Date("2026-11-14T00:00:00.000Z"),
+        openedAt: new Date("2026-11-14T00:05:00.000Z"),
+        providerMessageId: "accepted-message-id",
+        contact: { email: "person@example.invalid" },
+        deliveryEvents: [{
+            id: "smtp-event",
+            type: "SMTP_ACCEPTED",
+            source: "SMTP",
+            sourceVerified: true,
+            bounceClass: null,
+            occurredAt: new Date("2026-11-14T00:00:00.000Z"),
+        }],
+    });
+
+    assert.deepEqual(result.deliveryTimeline.map(({ type }) => type), ["SMTP_ACCEPTED"]);
 });
 
 test("public recipient projection preserves null open timestamps and existing status", () => {

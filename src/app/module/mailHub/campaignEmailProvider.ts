@@ -9,6 +9,9 @@ export interface CampaignEmailResult {
     rejectedCount: number;
     acceptedRecipients: string[];
     rejectedRecipients: string[];
+    outcome?: "accepted" | "rejected" | "unknown";
+    providerResponseCode?: number | null;
+    providerMessage?: string | null;
 }
 
 export interface CampaignEmailProvider {
@@ -16,7 +19,7 @@ export interface CampaignEmailProvider {
         organizationId: string,
         mailboxId: string,
         input: SendEmailInput,
-        options?: { saveToSent?: boolean },
+        options?: { saveToSent?: boolean; messageId?: string },
     ): Promise<CampaignEmailResult>;
 }
 
@@ -48,7 +51,7 @@ export function assertCampaignEmailProviderAllowed(config: CampaignEmailProvider
 
 export function createMockCampaignEmailProvider(): CampaignEmailProvider {
     return {
-        async send(_organizationId, _mailboxId, input) {
+        async send(_organizationId, _mailboxId, input, options) {
             const recipients = input.to ?? [];
             if (recipients.length === 0 || recipients.some((email) =>
                 !email.trim().toLowerCase().endsWith(".invalid"))) {
@@ -76,13 +79,21 @@ export function createMockCampaignEmailProvider(): CampaignEmailProvider {
             const rejectedSet = new Set(rejectedRecipients);
             const acceptedRecipients = recipients.filter((email) => !rejectedSet.has(email));
             return {
-                messageId: acceptedRecipients.length > 0
-                    ? `mock-${randomUUID()}@mailhub.invalid`
-                    : null,
+                messageId: options?.messageId ??
+                    (acceptedRecipients.length > 0 ? `mock-${randomUUID()}@mailhub.invalid` : null),
                 acceptedCount: acceptedRecipients.length,
                 rejectedCount: rejectedRecipients.length,
                 acceptedRecipients,
                 rejectedRecipients,
+                outcome: acceptedRecipients.length === recipients.length
+                    ? "accepted"
+                    : rejectedRecipients.length === recipients.length
+                        ? "rejected"
+                        : "unknown",
+                providerResponseCode: rejectedRecipients.length > 0 ? 550 : null,
+                providerMessage: rejectedRecipients.length > 0
+                    ? "550 Simulated recipient rejection."
+                    : null,
             };
         },
     };

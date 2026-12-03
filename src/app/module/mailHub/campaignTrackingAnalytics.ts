@@ -18,6 +18,91 @@ export interface CampaignTrackingAnalyticsScope {
     campaignStatus?: string;
 }
 
+export interface CampaignDeliveryEvidenceScope {
+    organizationId: string;
+    campaignId: string;
+}
+
+export function campaignDeliveryEvidenceCountsQuery(
+    scope: CampaignDeliveryEvidenceScope,
+) {
+    return Prisma.sql`
+        WITH recipient_evidence AS (
+            SELECT
+                recipient."id",
+                recipient."sentAt",
+                recipient."status",
+                recipient."deliveryStatus",
+                (
+                    recipient."sentAt" IS NOT NULL
+                    OR EXISTS (
+                        SELECT 1
+                        FROM "campaign_delivery_event" AS accepted_event
+                        WHERE accepted_event."organizationId" = ${scope.organizationId}
+                            AND accepted_event."campaignId" = ${scope.campaignId}
+                            AND accepted_event."recipientId" = recipient."id"
+                            AND accepted_event."type" = 'SMTP_ACCEPTED'
+                            AND accepted_event."source" = 'SMTP'
+                            AND accepted_event."sourceVerified" = true
+                    )
+                ) AS "everAccepted",
+                EXISTS (
+                    SELECT 1
+                    FROM "campaign_tracking_event" AS tracking_event
+                    WHERE tracking_event."organizationId" = ${scope.organizationId}
+                        AND tracking_event."campaignId" = ${scope.campaignId}
+                        AND tracking_event."recipientId" = recipient."id"
+                        AND tracking_event."type" IN ('OPEN', 'CLICK')
+                        AND tracking_event."isSuspectedBot" = false
+                ) AS "hasReachedSignal",
+                EXISTS (
+                    SELECT 1
+                    FROM "campaign_delivery_event" AS bounce_event
+                    WHERE bounce_event."organizationId" = ${scope.organizationId}
+                        AND bounce_event."campaignId" = ${scope.campaignId}
+                        AND bounce_event."recipientId" = recipient."id"
+                        AND bounce_event."type" = 'BOUNCED'
+                        AND bounce_event."sourceVerified" = true
+                ) AS "hasVerifiedBounce",
+                EXISTS (
+                    SELECT 1
+                    FROM "campaign_delivery_event" AS failed_event
+                    WHERE failed_event."organizationId" = ${scope.organizationId}
+                        AND failed_event."campaignId" = ${scope.campaignId}
+                        AND failed_event."recipientId" = recipient."id"
+                        AND failed_event."type" = 'FAILED'
+                ) AS "hasFailedEvent"
+            FROM "campaign_recipient" AS recipient
+            INNER JOIN "campaign" AS campaign
+                ON campaign."id" = recipient."campaignId"
+                AND campaign."organizationId" = ${scope.organizationId}
+            WHERE recipient."campaignId" = ${scope.campaignId}
+        ),
+        recipient_buckets AS (
+            SELECT
+                *,
+                CASE
+                    WHEN "hasVerifiedBounce"
+                        OR "hasFailedEvent"
+                        OR "status" IN ('FAILED', 'BOUNCED')
+                        OR "deliveryStatus" IN ('FAILED', 'BOUNCED')
+                        THEN 'BOUNCED_FAILED'
+                    WHEN "hasReachedSignal" THEN 'REACHED'
+                    ELSE 'OTHER'
+                END AS "bucket"
+            FROM recipient_evidence
+        )
+        SELECT
+            COUNT(DISTINCT "id") FILTER (
+                WHERE "everAccepted"
+            )::bigint AS "sentTotal",
+            COUNT(DISTINCT "id") FILTER (
+                WHERE "bucket" = 'REACHED'
+            )::bigint AS "reached"
+        FROM recipient_buckets
+    `;
+}
+
 export interface CampaignTrackingAnalyticsSummary {
     opens: { total: number; unique: number; suspectedBot: number };
     clicks: { total: number; unique: number; suspectedBot: number };

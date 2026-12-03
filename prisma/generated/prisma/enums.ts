@@ -117,6 +117,9 @@ export const CampaignDeliveryStatus = {
   UNKNOWN: 'UNKNOWN',
   SMTP_ACCEPTED: 'SMTP_ACCEPTED',
   DELIVERED: 'DELIVERED',
+  DSN_REPORTED_DELIVERED: 'DSN_REPORTED_DELIVERED',
+  PROVIDER_VERIFIED_DELIVERED: 'PROVIDER_VERIFIED_DELIVERED',
+  DELAYED: 'DELAYED',
   BOUNCED: 'BOUNCED',
   FAILED: 'FAILED'
 } as const
@@ -127,6 +130,7 @@ export type CampaignDeliveryStatus = (typeof CampaignDeliveryStatus)[keyof typeo
 export const CampaignDeliveryEventSource = {
   SMTP: 'SMTP',
   WEBHOOK: 'WEBHOOK',
+  PROVIDER_API: 'PROVIDER_API',
   DSN: 'DSN',
   IMAP: 'IMAP'
 } as const
@@ -137,6 +141,9 @@ export type CampaignDeliveryEventSource = (typeof CampaignDeliveryEventSource)[k
 export const CampaignDeliveryEventType = {
   SMTP_ACCEPTED: 'SMTP_ACCEPTED',
   DELIVERED: 'DELIVERED',
+  DSN_REPORTED_DELIVERED: 'DSN_REPORTED_DELIVERED',
+  PROVIDER_VERIFIED_DELIVERED: 'PROVIDER_VERIFIED_DELIVERED',
+  DELAYED: 'DELAYED',
   BOUNCED: 'BOUNCED',
   FAILED: 'FAILED',
   UNKNOWN: 'UNKNOWN'

@@ -16,6 +16,8 @@ export interface CampaignDeliveryEventInput {
     source: CampaignDeliveryEventSource;
     type: CampaignDeliveryEventType;
     sourceVerified: boolean;
+    correlationVerified?: boolean;
+    originAuthenticated?: boolean;
     dedupeKey: string;
     providerEventId?: string | null;
     messageId?: string | null;
@@ -36,6 +38,8 @@ export interface CampaignDeliveryTrustedScope {
 }
 
 interface NormalizedCampaignDeliveryEvent extends CampaignDeliveryEventInput {
+    correlationVerified: boolean;
+    originAuthenticated: boolean;
     sourceKey: string;
     dedupeKey: string;
     providerEventId: string | null;
@@ -50,8 +54,17 @@ interface NormalizedCampaignDeliveryEvent extends CampaignDeliveryEventInput {
     diagnosticMessage: string | null;
 }
 
-const EVENT_SOURCES = new Set(["SMTP", "WEBHOOK", "DSN", "IMAP"]);
-const EVENT_TYPES = new Set(["SMTP_ACCEPTED", "DELIVERED", "BOUNCED", "FAILED", "UNKNOWN"]);
+const EVENT_SOURCES = new Set(["SMTP", "WEBHOOK", "DSN", "IMAP", "PROVIDER_API"]);
+const EVENT_TYPES = new Set([
+    "SMTP_ACCEPTED",
+    "DELIVERED",
+    "DSN_REPORTED_DELIVERED",
+    "PROVIDER_VERIFIED_DELIVERED",
+    "DELAYED",
+    "BOUNCED",
+    "FAILED",
+    "UNKNOWN",
+]);
 const BOUNCE_CLASSES = new Set(["HARD", "SOFT", "UNKNOWN"]);
 
 function hash(value: string): string {
@@ -96,7 +109,14 @@ function safeDiagnosticMessage(
         return "Bounce reason is unclassified.";
     }
     if (type === "FAILED") return "SMTP submission failed.";
-    if (type === "DELIVERED") return "Recipient delivery confirmed by a verified source.";
+    if (type === "DELIVERED") return "Delivery event recorded; origin authentication is not established.";
+    if (type === "DSN_REPORTED_DELIVERED") {
+        return "Delivery reported by DSN; report origin is not authenticated.";
+    }
+    if (type === "PROVIDER_VERIFIED_DELIVERED") {
+        return "Delivery verified by an authenticated provider.";
+    }
+    if (type === "DELAYED") return "Delivery delayed according to DSN.";
     if (type === "SMTP_ACCEPTED") return "SMTP server accepted the message.";
     return null;
 }
@@ -115,7 +135,41 @@ function normalizeEvent(
     if (!EVENT_SOURCES.has(input.source) || !EVENT_TYPES.has(input.type)) {
         throw new Error("Campaign delivery event type is invalid.");
     }
-    if (!input.sourceVerified && input.type !== "UNKNOWN" && input.type !== "BOUNCED") {
+    const correlationVerified = input.correlationVerified ?? false;
+    const originAuthenticated = input.originAuthenticated ?? false;
+    if (
+        input.type === "DSN_REPORTED_DELIVERED" &&
+        (
+            input.source !== "DSN" ||
+            input.sourceVerified ||
+            !correlationVerified ||
+            originAuthenticated
+        )
+    ) {
+        throw new Error("DSN-reported delivery requires correlation evidence without origin authentication.");
+    }
+    if (
+        input.type === "DELAYED" &&
+        (input.source !== "DSN" || !correlationVerified || originAuthenticated)
+    ) {
+        throw new Error("Delayed delivery events require correlated DSN evidence.");
+    }
+    if (input.type === "PROVIDER_VERIFIED_DELIVERED" || input.source === "PROVIDER_API") {
+        throw new Error("Provider-verified delivery is unsupported without an authenticated provider integration.");
+    }
+    if (originAuthenticated) {
+        throw new Error("Origin authentication cannot be asserted without a supported authentication mechanism.");
+    }
+    const correlatedDsnEvent =
+        (input.type === "DSN_REPORTED_DELIVERED" || input.type === "DELAYED") &&
+        input.source === "DSN" &&
+        correlationVerified;
+    if (
+        !input.sourceVerified &&
+        input.type !== "UNKNOWN" &&
+        input.type !== "BOUNCED" &&
+        !correlatedDsnEvent
+    ) {
         throw new Error("Unverified delivery sources may only report UNKNOWN or BOUNCED events.");
     }
     if (input.bounceClass != null && !BOUNCE_CLASSES.has(input.bounceClass)) {
@@ -147,6 +201,8 @@ function normalizeEvent(
 
     return {
         ...input,
+        correlationVerified,
+        originAuthenticated,
         sourceKey: scope.sourceKey.trim(),
         dedupeKey: hash(providerEventId ?? input.dedupeKey),
         providerEventId,
@@ -167,20 +223,53 @@ function normalizeEvent(
 export function campaignDeliveryEventSummary(input: {
     type: CampaignDeliveryEventType;
     sourceVerified: boolean;
+    correlationVerified?: boolean;
+    originAuthenticated?: boolean;
     bounceClass: CampaignBounceClass | null;
 }): string {
+    if (input.type === "PROVIDER_VERIFIED_DELIVERED") {
+        return input.originAuthenticated === true
+            ? safeDiagnosticMessage(input.type, input.bounceClass)!
+            : "Provider delivery authentication is unavailable.";
+    }
+    if (
+        input.type === "DSN_REPORTED_DELIVERED" &&
+        input.correlationVerified === true &&
+        input.originAuthenticated !== true
+    ) return safeDiagnosticMessage(input.type, input.bounceClass)!;
+    if (input.type === "DELAYED" && input.correlationVerified === true) {
+        return safeDiagnosticMessage(input.type, input.bounceClass)!;
+    }
     if (!input.sourceVerified) return "Unverified delivery event; status was not changed.";
     return safeDiagnosticMessage(input.type, input.bounceClass) ?? "Delivery status is unknown.";
 }
 
 export function shouldProjectCampaignDeliveryEvent(input: {
     type: CampaignDeliveryEventType;
+    source?: CampaignDeliveryEventSource;
     sourceVerified: boolean;
+    correlationVerified?: boolean;
+    originAuthenticated?: boolean;
     retryable: boolean | null;
     occurredAt: Date | null;
     currentStatusAt: Date | null;
 }): boolean {
-    if (!input.sourceVerified || input.type === "UNKNOWN" || !input.occurredAt) return false;
+    if (input.type === "UNKNOWN" || !input.occurredAt) return false;
+    if (input.type === "PROVIDER_VERIFIED_DELIVERED") return false;
+    const correlatedDsnEvidence =
+        input.source === "DSN" &&
+        input.correlationVerified === true &&
+        input.originAuthenticated !== true;
+    if (
+        input.type === "DSN_REPORTED_DELIVERED" &&
+        !correlatedDsnEvidence
+    ) return false;
+    if (input.type === "DELAYED" && !correlatedDsnEvidence) return false;
+    if (
+        input.type !== "DSN_REPORTED_DELIVERED" &&
+        input.type !== "DELAYED" &&
+        !input.sourceVerified
+    ) return false;
     if (input.type === "BOUNCED" && input.retryable === true) return false;
     if (input.type === "FAILED" && input.retryable === true) return false;
     return input.currentStatusAt === null ||
@@ -281,6 +370,8 @@ export async function recordCampaignDeliveryEvent(
             dedupeKey: event.dedupeKey,
             type: event.type,
             sourceVerified: event.sourceVerified,
+            correlationVerified: event.correlationVerified,
+            originAuthenticated: event.originAuthenticated,
             providerEventId: event.providerEventId,
             messageId: event.messageId,
             providerMessageId: event.providerMessageId,
@@ -298,7 +389,10 @@ export async function recordCampaignDeliveryEvent(
 
     if (!shouldProjectCampaignDeliveryEvent({
         type: event.type,
+        source: event.source,
         sourceVerified: event.sourceVerified,
+        correlationVerified: event.correlationVerified,
+        originAuthenticated: event.originAuthenticated,
         retryable: event.retryable,
         occurredAt: event.occurredAt,
         currentStatusAt: recipient.deliveryStatusAt,

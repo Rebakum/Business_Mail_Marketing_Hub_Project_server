@@ -20,15 +20,24 @@ export interface CampaignDispatchRecoveryOutbox {
     type: string;
     status: string;
     recipientId: string | null;
+    availableAt?: Date;
     idempotencyKey?: string;
     recipientAttemptCount?: number;
+    recipientAttemptStatus?: string | null;
     recipientStatus: string | null;
     recipientStartedAt: Date | null;
 }
 
+export interface CampaignDispatchRecoveryJournal {
+    attemptNumber: number;
+    outcome: string;
+}
+
 export interface CampaignDispatchRecoveryJob {
+    data?: { submissionJournal?: CampaignDispatchRecoveryJournal | null };
     getState(): Promise<string>;
     remove(): Promise<void>;
+    retry?(state: "failed" | "completed"): Promise<void>;
 }
 
 export interface CampaignDispatchRecoveryStore {
@@ -39,6 +48,11 @@ export interface CampaignDispatchRecoveryStore {
         now: Date,
     ): Promise<CampaignDispatchRecoveryOutbox>;
     requeueOutbox(outboxId: string, availableAt: Date): Promise<boolean>;
+    quarantineSubmissionAttempt(
+        outboxId: string,
+        recipientId: string,
+        attemptNumber: number,
+    ): Promise<void>;
 }
 
 export interface CampaignDispatchRecoveryQueue {
@@ -82,6 +96,7 @@ function isCampaignRecoveryEligible(
 }
 
 function isRecoverableOutbox(outbox: CampaignDispatchRecoveryOutbox, now: Date): boolean {
+    if (outbox.availableAt && outbox.availableAt.getTime() > now.getTime()) return false;
     if (outbox.status === "PROCESSING") return false;
     if (outbox.type === "DISPATCH_CAMPAIGN") return true;
     if (outbox.type !== "SEND_RECIPIENT") return false;
@@ -91,6 +106,24 @@ function isRecoverableOutbox(outbox: CampaignDispatchRecoveryOutbox, now: Date):
     return outbox.recipientStatus === "PROCESSING" &&
         outbox.recipientStartedAt !== null &&
         outbox.recipientStartedAt.getTime() < now.getTime() - STALE_PROCESSING_MS;
+}
+
+function hasUnresolvedSubmission(outbox: CampaignDispatchRecoveryOutbox): boolean {
+    return outbox.type === "SEND_RECIPIENT" &&
+        (outbox.recipientAttemptStatus === "SUBMITTING" ||
+            outbox.recipientAttemptStatus === "UNKNOWN");
+}
+
+function hasMatchingSubmissionJournal(
+    outbox: CampaignDispatchRecoveryOutbox,
+    job: CampaignDispatchRecoveryJob,
+): boolean {
+    const journal = job.data?.submissionJournal;
+    return Boolean(
+        journal &&
+        journal.attemptNumber === outbox.recipientAttemptCount &&
+        ["accepted", "rejected", "unknown"].includes(journal.outcome),
+    );
 }
 
 export async function recoverMissingCampaignJobs(
@@ -112,9 +145,14 @@ export async function recoverMissingCampaignJobs(
 
         for (const outbox of outboxes) {
             if (!dispatchDue && outbox.type === "DISPATCH_CAMPAIGN") continue;
-            if (!isRecoverableOutbox(outbox, now)) continue;
+            const unresolvedSubmission = hasUnresolvedSubmission(outbox) &&
+                (outbox.recipientStatus !== "PROCESSING" ||
+                    (outbox.recipientStartedAt !== null &&
+                        outbox.recipientStartedAt.getTime() < now.getTime() - STALE_PROCESSING_MS));
+            if (!unresolvedSubmission && !isRecoverableOutbox(outbox, now)) continue;
 
             let liveJob = false;
+            let journalReplayed = false;
             for (const jobId of campaignQueueCandidateJobIds(outbox)) {
                 const job = await queue.getJob(jobId);
                 if (!job) continue;
@@ -123,9 +161,33 @@ export async function recoverMissingCampaignJobs(
                     liveJob = true;
                     break;
                 }
+                if (
+                    unresolvedSubmission &&
+                    hasMatchingSubmissionJournal(outbox, job) &&
+                    (state === "failed" || state === "completed") &&
+                    job.retry
+                ) {
+                    await job.retry(state);
+                    liveJob = true;
+                    journalReplayed = true;
+                    recoveredCount += 1;
+                    break;
+                }
                 await job.remove();
             }
             if (liveJob) continue;
+            if (journalReplayed) continue;
+
+            if (unresolvedSubmission) {
+                if (outbox.recipientId && outbox.recipientAttemptCount) {
+                    await store.quarantineSubmissionAttempt(
+                        outbox.id,
+                        outbox.recipientId,
+                        outbox.recipientAttemptCount,
+                    );
+                }
+                continue;
+            }
 
             if (await store.requeueOutbox(outbox.id, now)) recoveredCount += 1;
         }

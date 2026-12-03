@@ -73,6 +73,9 @@ enum CampaignDeliveryStatus {
     DELIVERED
     BOUNCED
     FAILED
+    DSN_REPORTED_DELIVERED
+    PROVIDER_VERIFIED_DELIVERED
+    DELAYED
 }
 
 enum CampaignDeliveryEventSource {
@@ -80,6 +83,7 @@ enum CampaignDeliveryEventSource {
     WEBHOOK
     DSN
     IMAP
+    PROVIDER_API
 }
 
 enum CampaignDeliveryEventType {
@@ -88,6 +92,9 @@ enum CampaignDeliveryEventType {
     BOUNCED
     FAILED
     UNKNOWN
+    DSN_REPORTED_DELIVERED
+    PROVIDER_VERIFIED_DELIVERED
+    DELAYED
 }
 
 enum CampaignBounceClass {

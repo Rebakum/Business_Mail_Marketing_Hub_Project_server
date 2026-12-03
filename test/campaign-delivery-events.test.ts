@@ -538,3 +538,89 @@ test("unverified event summaries never expose provider-supplied diagnostic conte
         bounceClass: "HARD",
     }), "Permanent recipient rejection.");
 });
+
+test("correlated DSN delivery projects without claiming source verification or origin authentication", async () => {
+    const { transaction, state } = fakeDeliveryTransaction();
+    const result = await recordCampaignDeliveryEvent(transaction, {
+        organizationId: organizationA,
+        sourceKey: "dsn:mailbox-1",
+        campaignId,
+        recipientId,
+    }, {
+        source: "DSN",
+        type: "DSN_REPORTED_DELIVERED",
+        sourceVerified: false,
+        correlationVerified: true,
+        originAuthenticated: false,
+        dedupeKey: "dsn-delivered-1",
+        messageId: "message-id@example.invalid",
+        providerMessageId: "message-id@example.invalid",
+        occurredAt: new Date("2026-11-28T12:02:00.000Z"),
+    }, new Date("2026-11-28T12:03:00.000Z"));
+
+    assert.deepEqual(result, { recorded: true, projected: true });
+    assert.equal(state.deliveryStatus, "DSN_REPORTED_DELIVERED");
+    assert.equal(state.events[0].sourceVerified, false);
+    assert.equal(state.events[0].correlationVerified, true);
+    assert.equal(state.events[0].originAuthenticated, false);
+});
+
+test("DSN and provider delivery types reject insufficient or unsupported evidence", async () => {
+    const { transaction, state } = fakeDeliveryTransaction();
+    const scope = {
+        organizationId: organizationA,
+        sourceKey: "dsn:mailbox-1",
+        campaignId,
+        recipientId,
+    };
+    const positiveDsn = {
+        source: "DSN" as const,
+        type: "DSN_REPORTED_DELIVERED" as const,
+        sourceVerified: false,
+        correlationVerified: true,
+        originAuthenticated: false,
+        dedupeKey: "dsn-delivered-2",
+        occurredAt: new Date("2026-11-28T12:02:00.000Z"),
+    };
+
+    await assert.rejects(recordCampaignDeliveryEvent(transaction, scope, {
+        ...positiveDsn,
+        correlationVerified: false,
+    }), /correlation evidence/);
+    await assert.rejects(recordCampaignDeliveryEvent(transaction, scope, {
+        ...positiveDsn,
+        source: "WEBHOOK",
+    }), /correlation evidence/);
+    await assert.rejects(recordCampaignDeliveryEvent(transaction, scope, {
+        ...positiveDsn,
+        type: "PROVIDER_VERIFIED_DELIVERED",
+        source: "PROVIDER_API",
+        sourceVerified: true,
+        correlationVerified: true,
+        originAuthenticated: true,
+    }), /unsupported without an authenticated provider integration/);
+    assert.equal(state.events.length, 0);
+});
+
+test("delayed DSN evidence may project DELAYED without triggering bounce suppression", async () => {
+    const { transaction, state } = fakeDeliveryTransaction();
+    const result = await recordCampaignDeliveryEvent(transaction, {
+        organizationId: organizationA,
+        sourceKey: "dsn:mailbox-1",
+        campaignId,
+        recipientId,
+    }, {
+        source: "DSN",
+        type: "DELAYED",
+        sourceVerified: false,
+        correlationVerified: true,
+        originAuthenticated: false,
+        dedupeKey: "dsn-delayed-1",
+        occurredAt: new Date("2026-11-28T12:02:00.000Z"),
+    }, new Date("2026-11-28T12:03:00.000Z"));
+
+    assert.deepEqual(result, { recorded: true, projected: true });
+    assert.equal(state.deliveryStatus, "DELAYED");
+    assert.equal(state.suppressionReason, null);
+    assert.equal(state.contactStatus, "ACTIVE");
+});
