@@ -25,12 +25,35 @@ export interface CampaignTrackingAnalyticsScope {
 
 export interface CampaignDeliveryEvidenceScope {
     organizationId: string;
-    campaignId: string;
+    campaignId?: string;
+    createdAt?: {
+        start: Date;
+        endExclusive: Date;
+    };
+    campaignStatus?: string;
 }
 
 export function campaignDeliveryEvidenceCountsQuery(
     scope: CampaignDeliveryEvidenceScope,
 ) {
+    let campaignFilters = Prisma.sql`campaign."organizationId" = ${scope.organizationId}`;
+    if (scope.campaignId) {
+        campaignFilters = Prisma.sql`${campaignFilters}
+            AND campaign."id" = ${scope.campaignId}
+        `;
+    }
+    if (scope.createdAt) {
+        campaignFilters = Prisma.sql`${campaignFilters}
+            AND campaign."createdAt" >= ${scope.createdAt.start}
+            AND campaign."createdAt" < ${scope.createdAt.endExclusive}
+        `;
+    }
+    if (scope.campaignStatus) {
+        campaignFilters = Prisma.sql`${campaignFilters}
+            AND campaign."status" = ${scope.campaignStatus}
+        `;
+    }
+
     return Prisma.sql`
         WITH recipient_evidence AS (
             SELECT
@@ -43,8 +66,8 @@ export function campaignDeliveryEvidenceCountsQuery(
                     OR EXISTS (
                         SELECT 1
                         FROM "campaign_delivery_event" AS accepted_event
-                        WHERE accepted_event."organizationId" = ${scope.organizationId}
-                            AND accepted_event."campaignId" = ${scope.campaignId}
+                        WHERE accepted_event."organizationId" = campaign."organizationId"
+                                AND accepted_event."campaignId" = campaign."id"
                             AND accepted_event."recipientId" = recipient."id"
                             AND accepted_event."type" = 'SMTP_ACCEPTED'
                             AND accepted_event."source" = 'SMTP'
@@ -54,8 +77,8 @@ export function campaignDeliveryEvidenceCountsQuery(
                 EXISTS (
                     SELECT 1
                     FROM "campaign_tracking_event" AS tracking_event
-                    WHERE tracking_event."organizationId" = ${scope.organizationId}
-                        AND tracking_event."campaignId" = ${scope.campaignId}
+                    WHERE tracking_event."organizationId" = campaign."organizationId"
+                        AND tracking_event."campaignId" = campaign."id"
                         AND tracking_event."recipientId" = recipient."id"
                         AND tracking_event."type" IN ('OPEN', 'CLICK')
                         AND tracking_event."isSuspectedBot" = false
@@ -63,8 +86,8 @@ export function campaignDeliveryEvidenceCountsQuery(
                 EXISTS (
                     SELECT 1
                     FROM "campaign_delivery_event" AS bounce_event
-                    WHERE bounce_event."organizationId" = ${scope.organizationId}
-                        AND bounce_event."campaignId" = ${scope.campaignId}
+                    WHERE bounce_event."organizationId" = campaign."organizationId"
+                        AND bounce_event."campaignId" = campaign."id"
                         AND bounce_event."recipientId" = recipient."id"
                         AND bounce_event."type" = 'BOUNCED'
                         AND bounce_event."sourceVerified" = true
@@ -72,16 +95,15 @@ export function campaignDeliveryEvidenceCountsQuery(
                 EXISTS (
                     SELECT 1
                     FROM "campaign_delivery_event" AS failed_event
-                    WHERE failed_event."organizationId" = ${scope.organizationId}
-                        AND failed_event."campaignId" = ${scope.campaignId}
+                    WHERE failed_event."organizationId" = campaign."organizationId"
+                        AND failed_event."campaignId" = campaign."id"
                         AND failed_event."recipientId" = recipient."id"
                         AND failed_event."type" = 'FAILED'
                 ) AS "hasFailedEvent"
             FROM "campaign_recipient" AS recipient
             INNER JOIN "campaign" AS campaign
                 ON campaign."id" = recipient."campaignId"
-                AND campaign."organizationId" = ${scope.organizationId}
-            WHERE recipient."campaignId" = ${scope.campaignId}
+            WHERE ${campaignFilters}
         ),
         recipient_buckets AS (
             SELECT

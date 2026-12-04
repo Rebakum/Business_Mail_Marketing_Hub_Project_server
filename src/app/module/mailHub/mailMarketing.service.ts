@@ -22,6 +22,7 @@ import {
     type CampaignSnapshotTransaction,
 } from "./campaignSnapshot";
 import {
+    campaignDeliveryEvidenceCountsQuery,
     campaignTrackingAnalyticsQuery,
     summarizeCampaignTrackingAnalytics,
     type CampaignTrackingAnalyticsRow,
@@ -1376,7 +1377,7 @@ export async function getCampaignAnalytics(
     const likelyDeliveredCutoff = new Date(
         Date.now() - envVars.MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES * 60_000,
     );
-    const [campaignGroups, recipientGroups, deliveryStatusGroups, likelyDeliveryRows, trackingRows, unsubscribeCount, acceptedSubmissions, retryAttempts, activityRows] = await Promise.all([
+    const [campaignGroups, recipientGroups, deliveryStatusGroups, likelyDeliveryRows, deliveryEvidenceRows, trackingRows, unsubscribeCount, acceptedSubmissions, retryAttempts, activityRows] = await Promise.all([
         databaseOperation(() => prisma.campaign.groupBy({
             by: ["status"],
             where: campaignWhere,
@@ -1407,6 +1408,7 @@ export async function getCampaignAnalytics(
                 WHERE campaign."organizationId" = ${organizationId}
                     AND campaign."createdAt" >= ${start}
                     AND campaign."createdAt" < ${endExclusive}
+                    ${input.status ? Prisma.sql`AND campaign."status" = ${input.status}` : Prisma.empty}
                     AND recipient."deliveryStatus" = 'SMTP_ACCEPTED'
                     AND recipient."sentAt" IS NOT NULL
                     AND recipient."status" NOT IN ('FAILED', 'BOUNCED')
@@ -1421,8 +1423,24 @@ export async function getCampaignAnalytics(
                                 OR (delivery_event."type" = 'BOUNCED' AND delivery_event."sourceVerified" = true)
                             )
                     )
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM "campaign_tracking_event" AS tracking_event
+                        WHERE tracking_event."organizationId" = campaign."organizationId"
+                            AND tracking_event."campaignId" = campaign."id"
+                            AND tracking_event."recipientId" = recipient."id"
+                            AND tracking_event."type" IN ('OPEN', 'CLICK')
+                            AND tracking_event."isSuspectedBot" = false
+                    )
             `)
             : Promise.resolve([{ likelyDelivered: 0n, pending: 0n }])),
+        databaseOperation(() => prisma.$queryRaw<Array<{ sentTotal: bigint; reached: bigint }>>(
+            campaignDeliveryEvidenceCountsQuery({
+                organizationId,
+                createdAt: { start, endExclusive },
+                campaignStatus: input.status,
+            }),
+        )),
         databaseOperation(() => prisma.$queryRaw<CampaignTrackingAnalyticsRow[]>(
             campaignTrackingAnalyticsQuery(
                 {
@@ -1527,6 +1545,7 @@ export async function getCampaignAnalytics(
         })),
     );
     const likelyDeliveryCounts = likelyDeliveryRows[0] ?? { likelyDelivered: 0n, pending: 0n };
+    const deliveryEvidence = deliveryEvidenceRows[0] ?? { sentTotal: 0n, reached: 0n };
     const tracking = {
         ...summarizeCampaignTrackingAnalytics(trackingRows),
         unsubscribes: unsubscribeCount,
@@ -1565,6 +1584,8 @@ export async function getCampaignAnalytics(
         campaignStatusCounts,
         recipientStatusCounts,
         deliveryStatusCounts,
+        sentTotal: Number(deliveryEvidence.sentTotal),
+        reached: Number(deliveryEvidence.reached),
         likelyDeliveryCounts: {
             likelyDelivered: Number(likelyDeliveryCounts.likelyDelivered),
             pending: Number(likelyDeliveryCounts.pending),

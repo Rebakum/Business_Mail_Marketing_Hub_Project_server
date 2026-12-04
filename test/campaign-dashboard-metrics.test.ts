@@ -23,6 +23,7 @@ import {
 import { campaignDeliveryCapabilities } from "../src/app/module/mailHub/mailMarketing.service";
 import { envVars } from "../src/app/config/env";
 import {
+    campaignDeliveryEvidenceCountsQuery,
     campaignTrackingAnalyticsQuery,
     summarizeCampaignTrackingAnalytics,
 } from "../src/app/module/mailHub/campaignTrackingAnalytics";
@@ -163,7 +164,7 @@ test("platform tracking aggregation accepts a global occurrence-time window", ()
     assert.match(query.sql, /active_organization\."isDeleted" = false/);
 });
 
-test("campaign analytics uses one aggregate query for likely-delivered counts", async () => {
+test("likely-delivered and pending counts exclude confirmed reached recipients", async () => {
     const source = await import("node:fs/promises");
     const implementation = await source.readFile(
         new URL("../src/app/module/mailHub/mailMarketing.service.ts", import.meta.url),
@@ -175,7 +176,32 @@ test("campaign analytics uses one aggregate query for likely-delivered counts", 
     assert.match(implementation, /recipient\."status" NOT IN \('FAILED', 'BOUNCED'\)/);
     assert.match(implementation, /delivery_event\."type" = 'FAILED'/);
     assert.match(implementation, /delivery_event\."type" = 'BOUNCED'/);
+    assert.match(implementation, /tracking_event\."type" IN \('OPEN', 'CLICK'\)/);
+    assert.match(implementation, /tracking_event\."isSuspectedBot" = false/);
+    assert.match(implementation, /AND NOT EXISTS \([\s\S]*FROM "campaign_tracking_event" AS tracking_event[\s\S]*tracking_event\."isSuspectedBot" = false/);
     assert.match(implementation, /campaignDeliveryCapabilities\.bounceClassification\s*\?\s*prisma\.\$queryRaw/);
+});
+
+test("reached ignores bot-only events and verified-bounced or failed recipients", () => {
+    const query = campaignDeliveryEvidenceCountsQuery({
+        organizationId: "organization-id",
+        createdAt: {
+            start: new Date("2026-03-01T00:00:00.000Z"),
+            endExclusive: new Date("2026-04-01T00:00:00.000Z"),
+        },
+        campaignStatus: "COMPLETED",
+    });
+
+    assert.match(query.sql, /COUNT\(DISTINCT "id"\) FILTER/);
+    assert.match(query.sql, /"sentAt" IS NOT NULL/);
+    assert.match(query.sql, /"type" IN \('OPEN', 'CLICK'\)/);
+    assert.match(query.sql, /"isSuspectedBot" = false/);
+    assert.match(query.sql, /bounce_event\."sourceVerified" = true/);
+    assert.match(query.sql, /failed_event\."type" = 'FAILED'/);
+    assert.match(query.sql, /campaign\."createdAt" >=/);
+    assert.match(query.sql, /campaign\."createdAt" </);
+    assert.match(query.sql, /campaign\."status" =/);
+    assert.match(query.sql, /"bucket" = 'REACHED'/);
 });
 
 test("dashboard tracking totals equal the sum of the same campaign-details aggregates", () => {
