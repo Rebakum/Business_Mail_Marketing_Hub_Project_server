@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import type { Request, Response } from "express";
 import { AccountType, OrgRole, PlatformRole, UserStatus } from "../prisma/generated/prisma/enums";
@@ -9,7 +10,10 @@ import {
     createRequireMailHubAccess,
     createRequireMailHubOrganization,
 } from "../src/app/middleware/mailHubAccess";
-import { requirePlatformRole } from "../src/app/middleware/requirePlatformRole";
+import {
+    requirePlatformRole,
+    requireSuperAdmin,
+} from "../src/app/middleware/requirePlatformRole";
 import type { IAuthenticatedUser } from "../src/app/interface/authenticatedUser";
 import { createToken, vefiryToken } from "../src/app/utils/jwt";
 
@@ -213,6 +217,40 @@ test("platform RBAC permits intended staff roles and denies other roles and acco
         },
     );
     assert.equal((customerDenied.nextError as AppError).statusCode, 403);
+});
+
+test("platform overview is a GET-only Super Admin route and denies other account roles", async () => {
+    const routeSource = await readFile(
+        new URL("../src/app/module/mailHub/mailHub.route.ts", import.meta.url),
+        "utf8",
+    );
+    assert.match(
+        routeSource,
+        /router\.get\("\/admin\/platform-overview",\s*requireSuperAdmin,\s*MailHubOperationsController\.getPlatformOverview\)/,
+    );
+    assert.doesNotMatch(routeSource, /router\.(post|put|patch|delete)\("\/admin\/platform-overview"/);
+
+    const deniedUsers: Array<[string, IAuthenticatedUser]> = [
+        ["customer", {
+            userId: "customer",
+            email: "customer@example.invalid",
+            emailVerified: true,
+            accountType: AccountType.CUSTOMER,
+            platformRole: null,
+        }],
+        ["employee", {
+            userId: "employee",
+            email: "employee@example.invalid",
+            emailVerified: true,
+            accountType: AccountType.STAFF,
+            platformRole: PlatformRole.EMPLOYEE,
+        }],
+    ];
+
+    for (const [label, user] of deniedUsers) {
+        const result = await runMiddleware(requireSuperAdmin, { user });
+        assert.equal((result.nextError as AppError).statusCode, 403, label);
+    }
 });
 
 test("Mail Hub access requires a verified customer or preserves Super Admin access", async () => {

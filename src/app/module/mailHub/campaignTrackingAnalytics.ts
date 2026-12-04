@@ -9,13 +9,18 @@ export interface CampaignTrackingAnalyticsRow {
 }
 
 export interface CampaignTrackingAnalyticsScope {
-    organizationId: string;
+    organizationId?: string;
     campaignId?: string;
     createdAt?: {
         start: Date;
         endExclusive: Date;
     };
+    occurredAt?: {
+        start: Date;
+        endExclusive: Date;
+    };
     campaignStatus?: string;
+    activeOrganizationsOnly?: boolean;
 }
 
 export interface CampaignDeliveryEvidenceScope {
@@ -113,10 +118,13 @@ export function campaignTrackingAnalyticsQuery(
     scope: CampaignTrackingAnalyticsScope,
     bounceClassification: boolean,
 ) {
-    let filters = Prisma.sql`
-        tracking_event."organizationId" = ${scope.organizationId}
-        AND campaign."organizationId" = ${scope.organizationId}
-    `;
+    let filters = Prisma.sql`TRUE`;
+    if (scope.organizationId) {
+        filters = Prisma.sql`${filters}
+            AND tracking_event."organizationId" = ${scope.organizationId}
+            AND campaign."organizationId" = ${scope.organizationId}
+        `;
+    }
     if (scope.campaignId) {
         filters = Prisma.sql`${filters}
             AND tracking_event."campaignId" = ${scope.campaignId}
@@ -128,9 +136,25 @@ export function campaignTrackingAnalyticsQuery(
             AND campaign."createdAt" < ${scope.createdAt.endExclusive}
         `;
     }
+    if (scope.occurredAt) {
+        filters = Prisma.sql`${filters}
+            AND tracking_event."occurredAt" >= ${scope.occurredAt.start}
+            AND tracking_event."occurredAt" < ${scope.occurredAt.endExclusive}
+        `;
+    }
     if (scope.campaignStatus) {
         filters = Prisma.sql`${filters}
             AND campaign."status" = ${scope.campaignStatus}
+        `;
+    }
+    if (scope.activeOrganizationsOnly) {
+        filters = Prisma.sql`${filters}
+            AND EXISTS (
+                SELECT 1
+                FROM "organization" AS active_organization
+                WHERE active_organization."id" = campaign."organizationId"
+                    AND active_organization."isDeleted" = false
+            )
         `;
     }
 

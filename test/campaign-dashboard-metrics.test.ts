@@ -145,64 +145,80 @@ test("delivery capability flags reflect whether bounce polling is configured", (
         confirmedDelivery: envVars.MAILHUB_BOUNCE_POLLING_ENABLED,
         bounceClassification: envVars.MAILHUB_BOUNCE_POLLING_ENABLED,
     });
+});
 
-    test("campaign analytics uses one aggregate query for likely-delivered counts", async () => {
-        const source = await import("node:fs/promises");
-        const implementation = await source.readFile(
-            new URL("../src/app/module/mailHub/mailMarketing.service.ts", import.meta.url),
-            "utf8",
-        );
-        assert.match(implementation, /COUNT\(\*\) FILTER\s*\(\s*WHERE recipient\."sentAt" <=/);
-        assert.match(implementation, /COUNT\(\*\) FILTER\s*\(\s*WHERE recipient\."sentAt" >/);
-        assert.match(implementation, /recipient\."deliveryStatus" = 'SMTP_ACCEPTED'/);
-        assert.match(implementation, /recipient\."status" NOT IN \('FAILED', 'BOUNCED'\)/);
-        assert.match(implementation, /delivery_event\."type" = 'FAILED'/);
-        assert.match(implementation, /delivery_event\."type" = 'BOUNCED'/);
-        assert.match(implementation, /campaignDeliveryCapabilities\.bounceClassification\s*\?\s*prisma\.\$queryRaw/);
+test("platform tracking aggregation accepts a global occurrence-time window", () => {
+    const query = campaignTrackingAnalyticsQuery({
+        occurredAt: {
+            start: new Date("2026-03-01T00:00:00.000Z"),
+            endExclusive: new Date("2026-03-08T00:00:00.000Z"),
+        },
+        activeOrganizationsOnly: true,
+    }, false);
+
+    assert.match(query.sql, /tracking_event\."occurredAt" >=/);
+    assert.match(query.sql, /tracking_event\."occurredAt" </);
+    assert.doesNotMatch(query.sql, /tracking_event\."organizationId" =/);
+    assert.match(query.sql, /tracking_event\."isSuspectedBot"/);
+    assert.match(query.sql, /active_organization\."isDeleted" = false/);
+});
+
+test("campaign analytics uses one aggregate query for likely-delivered counts", async () => {
+    const source = await import("node:fs/promises");
+    const implementation = await source.readFile(
+        new URL("../src/app/module/mailHub/mailMarketing.service.ts", import.meta.url),
+        "utf8",
+    );
+    assert.match(implementation, /COUNT\(\*\) FILTER\s*\(\s*WHERE recipient\."sentAt" <=/);
+    assert.match(implementation, /COUNT\(\*\) FILTER\s*\(\s*WHERE recipient\."sentAt" >/);
+    assert.match(implementation, /recipient\."deliveryStatus" = 'SMTP_ACCEPTED'/);
+    assert.match(implementation, /recipient\."status" NOT IN \('FAILED', 'BOUNCED'\)/);
+    assert.match(implementation, /delivery_event\."type" = 'FAILED'/);
+    assert.match(implementation, /delivery_event\."type" = 'BOUNCED'/);
+    assert.match(implementation, /campaignDeliveryCapabilities\.bounceClassification\s*\?\s*prisma\.\$queryRaw/);
+});
+
+test("dashboard tracking totals equal the sum of the same campaign-details aggregates", () => {
+    const campaignOneRows = [
+        { type: "OPEN" as const, total: 3n, uniqueRecipients: 2n, suspectedBotEvents: 1n, eventsFromBouncedRecipients: 1n },
+        { type: "CLICK" as const, total: 2n, uniqueRecipients: 1n, suspectedBotEvents: 1n, eventsFromBouncedRecipients: 0n },
+    ];
+    const campaignTwoRows = [
+        { type: "OPEN" as const, total: 4n, uniqueRecipients: 3n, suspectedBotEvents: 0n, eventsFromBouncedRecipients: 0n },
+        { type: "CLICK" as const, total: 5n, uniqueRecipients: 2n, suspectedBotEvents: 2n, eventsFromBouncedRecipients: 1n },
+    ];
+    const firstCampaign = summarizeCampaignTrackingAnalytics(campaignOneRows);
+    const secondCampaign = summarizeCampaignTrackingAnalytics(campaignTwoRows);
+    const dashboard = summarizeCampaignTrackingAnalytics([...campaignOneRows, ...campaignTwoRows]);
+
+    assert.deepEqual(dashboard, {
+        opens: {
+            total: firstCampaign.opens.total + secondCampaign.opens.total,
+            unique: firstCampaign.opens.unique + secondCampaign.opens.unique,
+            suspectedBot: firstCampaign.opens.suspectedBot + secondCampaign.opens.suspectedBot,
+        },
+        clicks: {
+            total: firstCampaign.clicks.total + secondCampaign.clicks.total,
+            unique: firstCampaign.clicks.unique + secondCampaign.clicks.unique,
+            suspectedBot: firstCampaign.clicks.suspectedBot + secondCampaign.clicks.suspectedBot,
+        },
+        eventsFromBouncedRecipients:
+            (firstCampaign.eventsFromBouncedRecipients ?? 0) +
+            (secondCampaign.eventsFromBouncedRecipients ?? 0),
     });
 
-    test("dashboard tracking totals equal the sum of the same campaign-details aggregates", () => {
-        const campaignOneRows = [
-            { type: "OPEN" as const, total: 3n, uniqueRecipients: 2n, suspectedBotEvents: 1n, eventsFromBouncedRecipients: 1n },
-            { type: "CLICK" as const, total: 2n, uniqueRecipients: 1n, suspectedBotEvents: 1n, eventsFromBouncedRecipients: 0n },
-        ];
-        const campaignTwoRows = [
-            { type: "OPEN" as const, total: 4n, uniqueRecipients: 3n, suspectedBotEvents: 0n, eventsFromBouncedRecipients: 0n },
-            { type: "CLICK" as const, total: 5n, uniqueRecipients: 2n, suspectedBotEvents: 2n, eventsFromBouncedRecipients: 1n },
-        ];
-        const firstCampaign = summarizeCampaignTrackingAnalytics(campaignOneRows);
-        const secondCampaign = summarizeCampaignTrackingAnalytics(campaignTwoRows);
-        const dashboard = summarizeCampaignTrackingAnalytics([...campaignOneRows, ...campaignTwoRows]);
-
-        assert.deepEqual(dashboard, {
-            opens: {
-                total: firstCampaign.opens.total + secondCampaign.opens.total,
-                unique: firstCampaign.opens.unique + secondCampaign.opens.unique,
-                suspectedBot: firstCampaign.opens.suspectedBot + secondCampaign.opens.suspectedBot,
-            },
-            clicks: {
-                total: firstCampaign.clicks.total + secondCampaign.clicks.total,
-                unique: firstCampaign.clicks.unique + secondCampaign.clicks.unique,
-                suspectedBot: firstCampaign.clicks.suspectedBot + secondCampaign.clicks.suspectedBot,
-            },
-            eventsFromBouncedRecipients:
-                (firstCampaign.eventsFromBouncedRecipients ?? 0) +
-                (secondCampaign.eventsFromBouncedRecipients ?? 0),
-        });
-
-        const query = campaignTrackingAnalyticsQuery({
-            organizationId: "organization-id",
-            createdAt: {
-                start: new Date("2026-03-01T00:00:00.000Z"),
-                endExclusive: new Date("2026-04-01T00:00:00.000Z"),
-            },
-            campaignStatus: "COMPLETED",
-        }, true);
-        assert.match(query.sql, /campaign_tracking_event/);
-        assert.match(query.sql, /campaign\."createdAt"/);
-        assert.match(query.sql, /campaign\."status"/);
-        assert.match(query.sql, /COUNT\(DISTINCT "recipientId"\)/);
-    });
+    const query = campaignTrackingAnalyticsQuery({
+        organizationId: "organization-id",
+        createdAt: {
+            start: new Date("2026-03-01T00:00:00.000Z"),
+            endExclusive: new Date("2026-04-01T00:00:00.000Z"),
+        },
+        campaignStatus: "COMPLETED",
+    }, true);
+    assert.match(query.sql, /campaign_tracking_event/);
+    assert.match(query.sql, /campaign\."createdAt"/);
+    assert.match(query.sql, /campaign\."status"/);
+    assert.match(query.sql, /COUNT\(DISTINCT "recipientId"\)/);
 });
 
 test("campaign activity fills UTC date gaps without treating acceptance as delivery", () => {

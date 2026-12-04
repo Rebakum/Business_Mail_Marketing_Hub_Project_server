@@ -1582,6 +1582,151 @@ export async function getCampaignAnalytics(
     };
 }
 
+interface PlatformOverviewDeliveryRow {
+    sent: bigint;
+    delivered: bigint;
+    likelyDelivered: bigint;
+    bounced: bigint;
+}
+
+interface PlatformOverviewWorkspaceRow {
+    name: string;
+    sent: bigint;
+}
+
+export async function getPlatformOverview() {
+    const now = new Date();
+    const last7DaysStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const last30DaysStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const likelyDeliveredCutoff = new Date(
+        now.getTime() - envVars.MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES * 60_000,
+    );
+
+    const getPeriod = async (start: Date) => {
+        const [deliveryRows, trackingRows] = await Promise.all([
+            databaseOperation(() => prisma.$queryRaw<PlatformOverviewDeliveryRow[]>(Prisma.sql`
+                WITH sent_recipients AS (
+                    SELECT
+                        recipient."id",
+                        recipient."campaignId",
+                        campaign."organizationId",
+                        recipient."status",
+                        recipient."deliveryStatus",
+                        recipient."sentAt"
+                    FROM "campaign_recipient" AS recipient
+                    INNER JOIN "campaign" AS campaign
+                        ON campaign."id" = recipient."campaignId"
+                    INNER JOIN "organization" AS organization
+                        ON organization."id" = campaign."organizationId"
+                    WHERE organization."isDeleted" = false
+                        AND recipient."sentAt" >= ${start}
+                        AND recipient."sentAt" < ${now}
+                ),
+                recipient_flags AS (
+                    SELECT
+                        sent_recipients.*,
+                        EXISTS (
+                            SELECT 1
+                            FROM "campaign_tracking_event" AS tracking_event
+                            WHERE tracking_event."organizationId" = sent_recipients."organizationId"
+                                AND tracking_event."campaignId" = sent_recipients."campaignId"
+                                AND tracking_event."recipientId" = sent_recipients."id"
+                                AND tracking_event."type" IN ('OPEN', 'CLICK')
+                                AND tracking_event."isSuspectedBot" = false
+                        ) AS "hasConfirmedSignal",
+                        EXISTS (
+                            SELECT 1
+                            FROM "campaign_delivery_event" AS delivery_event
+                            WHERE delivery_event."organizationId" = sent_recipients."organizationId"
+                                AND delivery_event."campaignId" = sent_recipients."campaignId"
+                                AND delivery_event."recipientId" = sent_recipients."id"
+                                AND delivery_event."type" = 'BOUNCED'
+                                AND delivery_event."sourceVerified" = true
+                        ) AS "hasVerifiedBounce",
+                        EXISTS (
+                            SELECT 1
+                            FROM "campaign_delivery_event" AS delivery_event
+                            WHERE delivery_event."organizationId" = sent_recipients."organizationId"
+                                AND delivery_event."campaignId" = sent_recipients."campaignId"
+                                AND delivery_event."recipientId" = sent_recipients."id"
+                                AND delivery_event."type" = 'FAILED'
+                        ) AS "hasFailure"
+                    FROM sent_recipients
+                )
+                SELECT
+                    COUNT(*)::bigint AS "sent",
+                    COUNT(*) FILTER (
+                        WHERE "hasConfirmedSignal" AND NOT "hasVerifiedBounce"
+                    )::bigint AS "delivered",
+                    COUNT(*) FILTER (
+                        WHERE "hasVerifiedBounce"
+                    )::bigint AS "bounced",
+                    COUNT(*) FILTER (
+                        WHERE "deliveryStatus" = 'SMTP_ACCEPTED'
+                            AND "sentAt" <= ${likelyDeliveredCutoff}
+                            AND "status" NOT IN ('FAILED', 'BOUNCED')
+                            AND NOT "hasConfirmedSignal"
+                            AND NOT "hasVerifiedBounce"
+                            AND NOT "hasFailure"
+                    )::bigint AS "likelyDelivered"
+                FROM recipient_flags
+            `)),
+            databaseOperation(() => prisma.$queryRaw<CampaignTrackingAnalyticsRow[]>(
+                campaignTrackingAnalyticsQuery({
+                    occurredAt: { start, endExclusive: now },
+                    activeOrganizationsOnly: true,
+                }, false),
+            )),
+        ]);
+        const delivery = deliveryRows[0] ?? {
+            sent: 0n,
+            delivered: 0n,
+            likelyDelivered: 0n,
+            bounced: 0n,
+        };
+        const tracking = summarizeCampaignTrackingAnalytics(trackingRows);
+
+        return {
+            sent: Number(delivery.sent),
+            clicks: Math.max(tracking.clicks.total - tracking.clicks.suspectedBot, 0),
+            ...(campaignDeliveryCapabilities.bounceClassification
+                ? {
+                    delivered: Number(delivery.delivered),
+                    likelyDelivered: Number(delivery.likelyDelivered),
+                    bounced: Number(delivery.bounced),
+                }
+                : {}),
+        };
+    };
+
+    const [last7Days, last30Days, workspaceRows] = await Promise.all([
+        getPeriod(last7DaysStart),
+        getPeriod(last30DaysStart),
+        databaseOperation(() => prisma.$queryRaw<PlatformOverviewWorkspaceRow[]>(Prisma.sql`
+            SELECT organization."name", COUNT(*)::bigint AS "sent"
+            FROM "campaign_recipient" AS recipient
+            INNER JOIN "campaign" AS campaign
+                ON campaign."id" = recipient."campaignId"
+            INNER JOIN "organization" AS organization
+                ON organization."id" = campaign."organizationId"
+            WHERE organization."isDeleted" = false
+                AND recipient."sentAt" >= ${last30DaysStart}
+                AND recipient."sentAt" < ${now}
+            GROUP BY organization."id", organization."name"
+            ORDER BY "sent" DESC, organization."name" ASC
+            LIMIT 5
+        `)),
+    ]);
+
+    return {
+        periods: { last7Days, last30Days },
+        topWorkspaces: workspaceRows.map(({ name, sent }) => ({
+            name,
+            sent: Number(sent),
+        })),
+    };
+}
+
 export async function getDashboardData(
     organizationId: string,
     options: { userId?: string; isCustomerWorkspace?: boolean } = {},

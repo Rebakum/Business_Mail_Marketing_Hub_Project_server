@@ -81,6 +81,7 @@ router.post(
 );
 router.use(authenticate, requireMailHubAccess, mailHubRateLimit);
 router.get("/admin/campaign-queue", requireSuperAdmin, MailHubOperationsController.getCampaignQueue);
+router.get("/admin/platform-overview", requireSuperAdmin, MailHubOperationsController.getPlatformOverview);
 router.post("/admin/campaign-queue/pause", requireSuperAdmin, MailHubOperationsController.pauseCampaignQueue);
 router.post("/admin/campaign-queue/resume", requireSuperAdmin, MailHubOperationsController.resumeCampaignQueue);
 router.get("/notifications", NotificationController.list);
