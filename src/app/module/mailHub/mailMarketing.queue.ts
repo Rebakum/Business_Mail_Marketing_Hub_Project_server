@@ -1097,7 +1097,12 @@ async function sendRecipient(
                 where: {
                     organizationId: campaign.organizationId,
                     removedAt: null,
-                    user: { accountType: "CUSTOMER" },
+                    user: {
+                        OR: [
+                            { accountType: "CUSTOMER" },
+                            { accountType: "STAFF", platformRole: "SUPER_ADMIN" },
+                        ],
+                    },
                 },
                 select: { id: true },
             });
@@ -1746,12 +1751,17 @@ export async function runIsolatedCampaigns(
         where: {
             organizationId: options.organizationId,
             removedAt: null,
-            user: { accountType: "CUSTOMER" },
+            user: {
+                OR: [
+                    { accountType: "CUSTOMER" },
+                    { accountType: "STAFF", platformRole: "SUPER_ADMIN" },
+                ],
+            },
         },
         select: { id: true },
     });
     if (!customerMembership) {
-        throw new AppError(status.FORBIDDEN, "Isolated campaign sending is restricted to a customer workspace.");
+        throw new AppError(status.FORBIDDEN, "Isolated campaign sending is restricted to a customer or Super Admin workspace.");
     }
 
     const settings = await prisma.mailHubSettings.findUnique({
@@ -1759,11 +1769,11 @@ export async function runIsolatedCampaigns(
         select: { dailySendLimit: true, ratePerMinute: true },
     });
     const sendLimits = resolveCampaignSendLimits(settings, true, {
-        customerDailySendLimit: Math.min(envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT, 100),
-        customerRatePerMinute: Math.min(envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE, 5),
+        customerDailySendLimit: envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT,
+        customerRatePerMinute: envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE,
         staffRatePerMinute: 5,
     });
-    const dailySendLimit = sendLimits.dailySendLimit ?? 100;
+    const dailySendLimit = sendLimits.dailySendLimit ?? envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT;
     const currentUtcDayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     const nextUtcDayStart = new Date(currentUtcDayStart.getTime() + 24 * 60 * 60 * 1000);
     const alreadySubmittedToday = await prisma.campaignRecipient.count({
@@ -1791,7 +1801,7 @@ export async function runIsolatedCampaigns(
         recipientIds,
         recipientEmails,
         dailySendLimit,
-        ratePerMinute: Math.min(sendLimits.ratePerMinute ?? 5, 5),
+        ratePerMinute: sendLimits.ratePerMinute ?? envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE,
     };
     const emailProvider = createCampaignEmailProvider(envVars, {
         send: (organizationId, mailboxId, input, options) => {

@@ -82,15 +82,48 @@ export const MailHubOperationsController = {
         );
     }),
 
-    getPlatformOverview: catchAsync(async (_req: Request, res: Response) => {
+    getPlatformOverview: catchAsync(async (req: Request, res: Response) => {
+        const requestedDays = req.query.days;
+        if (requestedDays !== undefined && requestedDays !== "7" && requestedDays !== "30") {
+            throw new AppError(status.BAD_REQUEST, "Overview period must be 7 or 30 days.");
+        }
+        const days = requestedDays === "30" ? 30 : 7;
         const [analytics, queue] = await Promise.all([
-            MarketingService.getPlatformOverview(),
+            MarketingService.getPlatformOverview(days),
             getPlatformQueueOverview(),
         ]);
         respond(
             res,
             { ...analytics, queue },
             "Platform overview retrieved successfully.",
+        );
+    }),
+
+    getPlatformWorkspaces: catchAsync(async (_req: Request, res: Response) => {
+        respond(
+            res,
+            await MarketingService.getPlatformWorkspaces(),
+            "Workspaces retrieved successfully.",
+        );
+    }),
+
+    getPlatformWorkspace: catchAsync(async (req: Request, res: Response) => {
+        const workspaceId = req.params.workspaceId;
+        if (typeof workspaceId !== "string") {
+            throw new AppError(status.BAD_REQUEST, "Workspace ID is invalid.");
+        }
+        respond(
+            res,
+            await MarketingService.getPlatformWorkspaceDetail(workspaceId),
+            "Workspace retrieved successfully.",
+        );
+    }),
+
+    getPlatformDeliverability: catchAsync(async (_req: Request, res: Response) => {
+        respond(
+            res,
+            await MarketingService.getPlatformDeliverability(),
+            "Deliverability retrieved successfully.",
         );
     }),
 

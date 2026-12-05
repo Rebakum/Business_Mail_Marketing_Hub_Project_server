@@ -31,6 +31,8 @@ import {
 import * as MarketingService from "./mailMarketing.service";
 import { mailHubSettingsInputSchema } from "./mailHubSettings.validation";
 import { MailHubSettingsService } from "./mailHubSettings.service";
+import { isCustomerMailHubLimitInputAllowed } from "./mailHubSettings.validation";
+import { usesCustomerMailHubLimits } from "./mailHubSendLimits";
 import { CampaignTestEmailService } from "./campaignTestEmail";
 import { CampaignDetailsService } from "./campaignDetails.service";
 import { recordAudit } from "./auditLog";
@@ -79,7 +81,7 @@ export const MailMarketingController = {
 
     getSettings: catchAsync(async (req: Request, res: Response) => {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
-        const customerDefaults = req.user?.accountType === "CUSTOMER"
+        const customerDefaults = usesCustomerMailHubLimits(req.user)
             ? {
                 dailySendLimit: envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT,
                 ratePerMinute: envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE,
@@ -96,13 +98,11 @@ export const MailMarketingController = {
         const organizationId = getPathId(req.params.organizationId, "Organization ID");
         const input = mailHubSettingsInputSchema.parse(req.body);
         if (
-            req.user?.accountType === "CUSTOMER" &&
-            (
-                input.dailySendLimit === null ||
-                input.ratePerMinute === null ||
-                input.dailySendLimit > envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT ||
-                input.ratePerMinute > envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE
-            )
+            usesCustomerMailHubLimits(req.user) &&
+            !isCustomerMailHubLimitInputAllowed(input, {
+                dailySendLimit: envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT,
+                ratePerMinute: envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE,
+            })
         ) {
             throw new AppError(
                 status.BAD_REQUEST,
@@ -120,7 +120,7 @@ export const MailMarketingController = {
             res,
             await MarketingService.getDashboardData(organizationId, {
                 userId: req.user!.userId,
-                isCustomerWorkspace: req.user!.accountType === "CUSTOMER",
+                isCustomerWorkspace: usesCustomerMailHubLimits(req.user),
             }),
             "Mail Hub dashboard retrieved successfully.",
         );

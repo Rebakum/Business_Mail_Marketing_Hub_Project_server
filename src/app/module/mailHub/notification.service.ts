@@ -95,8 +95,10 @@ export async function createWorkspaceNotification(input: NotificationWrite): Pro
                 user: {
                     isDeleted: false,
                     status: "ACTIVE",
-                    accountType: "CUSTOMER",
-                    platformRole: null,
+                    OR: [
+                        { accountType: "CUSTOMER", platformRole: null },
+                        { accountType: "STAFF", platformRole: "SUPER_ADMIN" },
+                    ],
                 },
             },
             select: { id: true },

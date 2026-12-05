@@ -28,6 +28,8 @@ import {
     reserveDirectMailboxSend,
 } from "./mailHubUsage.service";
 import { createWorkspaceNotification } from "./notification.service";
+import { AuthService } from "../auth/auth.service";
+import { usesCustomerMailHubLimits } from "./mailHubSendLimits";
 
 function getPathId(value: string | string[] | undefined, fieldName: string): string {
     if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
@@ -78,9 +80,16 @@ async function notifyMailboxVerification(
 
 export const MailboxController = {
     listOrganizations: catchAsync(async (req: Request, res: Response) => {
-        const result = await MailboxService.listOrganizations(
-            req.user?.accountType === "CUSTOMER" ? req.user.userId : undefined,
-        );
+        const user = req.user!;
+        let result = await MailboxService.listOrganizations(user.userId);
+        if (
+            user.accountType === "STAFF" &&
+            user.platformRole === "SUPER_ADMIN" &&
+            result.length === 0
+        ) {
+            await AuthService.ensureSuperAdminPersonalWorkspace(user.userId);
+            result = await MailboxService.listOrganizations(user.userId);
+        }
         sendResponse(res, {
             httpStatusCode: status.OK,
             success: true,
@@ -486,7 +495,7 @@ export const MailboxController = {
         const mailboxId = getPathId(req.params.mailboxId, "Mailbox ID");
         const input = sendEmailSchema.parse(req.body);
         const user = req.user!;
-        const reservation = user.accountType === "CUSTOMER"
+        const reservation = usesCustomerMailHubLimits(user)
             ? await reserveDirectMailboxSend(user.userId, organizationId, mailboxId)
             : null;
         let result;

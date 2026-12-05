@@ -14,6 +14,13 @@ import {
     requirePlatformRole,
     requireSuperAdmin,
 } from "../src/app/middleware/requirePlatformRole";
+import {
+    getUserManagementBlockReason,
+    listUsersQuerySchema,
+    createPlanSchema,
+    updatePlanSchema,
+    workspaceSubscriptionSchema,
+} from "../src/app/module/admin/admin.validation";
 import type { IAuthenticatedUser } from "../src/app/interface/authenticatedUser";
 import { createToken, vefiryToken } from "../src/app/utils/jwt";
 
@@ -107,6 +114,72 @@ test("authentication rejects missing, invalid, and expired tokens", async () => 
         findSessionById: async () => ({ id: "session-a", expiresAt: new Date(Date.now() + 60_000) }),
     });
 
+    test("Super Admin is restricted to their own workspace while personal notifications remain available", async () => {
+        const orgA = "00000000-0000-4000-8000-000000000001";
+        const orgB = "00000000-0000-4000-8000-000000000002";
+        const middleware = createRequireMailHubOrganization(async (userId, organizationId) =>
+            userId === "staff-user" && organizationId === orgA,
+        );
+        const admin = {
+            userId: "staff-user",
+            email: "staff@example.invalid",
+            emailVerified: true,
+            accountType: AccountType.STAFF,
+            platformRole: PlatformRole.SUPER_ADMIN,
+        } satisfies IAuthenticatedUser;
+
+        for (const resource of ["inbox messages", "contacts", "campaign recipients", "mailboxes"]) {
+            const denied = await runMailHubOrganizationParam(middleware, {
+                user: admin,
+                params: { organizationId: orgB },
+            } as Partial<Request>, orgB);
+            assert.equal((denied.nextError as AppError).statusCode, 403, resource);
+        }
+        const ownWorkspace = await runMailHubOrganizationParam(middleware, {
+            user: admin,
+            params: { organizationId: orgA },
+        } as Partial<Request>, orgA);
+        assert.equal(ownWorkspace.nextError, undefined);
+
+        const mailboxController = await readFile(
+            new URL("../src/app/module/mailHub/mailbox.controller.ts", import.meta.url),
+            "utf8",
+        );
+        assert.match(mailboxController, /user\.accountType === "STAFF" &&\s*user\.platformRole === "SUPER_ADMIN" &&\s*result\.length === 0/);
+        assert.match(mailboxController, /AuthService\.ensureSuperAdminPersonalWorkspace\(user\.userId\)/);
+
+        const mailHubRoutes = await readFile(
+            new URL("../src/app/module/mailHub/mailHub.route.ts", import.meta.url),
+            "utf8",
+        );
+        const organizationGuardIndex = mailHubRoutes.indexOf(
+            'router.param("organizationId", requireMailHubOrganization);',
+        );
+        assert.notEqual(organizationGuardIndex, -1);
+        for (const route of [
+            "/contacts/import",
+            "/contacts/export",
+            "/campaigns",
+            "/mailboxes",
+            "/folders/:folder/messages",
+        ]) {
+            assert.ok(mailHubRoutes.indexOf(route, organizationGuardIndex) > organizationGuardIndex, route);
+        }
+
+        for (const route of [
+            /router\.get\("\/notifications",\s*NotificationController\.list\)/,
+            /router\.get\("\/notifications\/unread-count",\s*NotificationController\.unreadCount\)/,
+            /router\.patch\("\/notifications\/read-all",\s*NotificationController\.markAllRead\)/,
+            /router\.patch\("\/notifications\/:notificationId\/read",\s*NotificationController\.markRead\)/,
+            /router\.delete\("\/notifications\/:notificationId",\s*NotificationController\.remove\)/,
+            /router\.delete\("\/notifications",\s*NotificationController\.clear\)/,
+        ]) {
+            assert.match(mailHubRoutes, route);
+        }
+        assert.doesNotMatch(mailHubRoutes, /denySuperAdminPersonalMailHubData/);
+        assert.doesNotMatch(mailHubRoutes, /router\.put\("\/admin\/workspaces\/:workspaceId\/settings"/);
+    });
+
     const missing = await runMiddleware(middleware, { cookies: {} } as Partial<Request>);
     assert.equal((missing.nextError as AppError).statusCode, 401);
 
@@ -116,6 +189,41 @@ test("authentication rejects missing, invalid, and expired tokens", async () => 
     }
 
     assert.equal(lookups, 0);
+});
+
+test("billing inputs validate BDT plans and subscription state without accepting extra fields", () => {
+    assert.equal(createPlanSchema.safeParse({
+        name: "Starter",
+        code: "starter",
+        priceBdt: 1200,
+        interval: "MONTHLY",
+        seatLimit: 5,
+        campaignLimit: 100,
+        contactLimit: 500,
+    }).success, true);
+    assert.equal(createPlanSchema.safeParse({
+        name: "Bad",
+        code: "bad",
+        priceBdt: -1,
+        interval: "MONTHLY",
+        seatLimit: null,
+        campaignLimit: null,
+        contactLimit: null,
+    }).success, false);
+    assert.equal(updatePlanSchema.safeParse({ name: "Renamed" }).success, true);
+    assert.equal(updatePlanSchema.safeParse({ stripeSubscriptionId: "secret" }).success, false);
+    assert.equal(workspaceSubscriptionSchema.safeParse({
+        planId: "00000000-0000-4000-8000-000000000001",
+        status: "ACTIVE",
+        trialEndsAt: null,
+        currentPeriodEnd: "2027-01-01T00:00:00.000Z",
+    }).success, true);
+    assert.equal(workspaceSubscriptionSchema.safeParse({
+        planId: "00000000-0000-4000-8000-000000000001",
+        status: "PAID",
+        trialEndsAt: null,
+        currentPeriodEnd: null,
+    }).success, false);
 });
 
 test("authentication rejects deleted and inactive accounts", async () => {
@@ -251,6 +359,141 @@ test("platform overview is a GET-only Super Admin route and denies other account
         const result = await runMiddleware(requireSuperAdmin, { user });
         assert.equal((result.nextError as AppError).statusCode, 403, label);
     }
+});
+
+test("platform admin API routes are Super Admin-only", async () => {
+    const adminRoutes = await readFile(
+        new URL("../src/app/module/admin/admin.route.ts", import.meta.url),
+        "utf8",
+    );
+    const mailHubRoutes = await readFile(
+        new URL("../src/app/module/mailHub/mailHub.route.ts", import.meta.url),
+        "utf8",
+    );
+    for (const route of [
+        /router\.post\([\s\S]*?"\/executive-admins"[\s\S]*?requireSuperAdmin/,
+        /router\.post\([\s\S]*?"\/employees"[\s\S]*?requireSuperAdmin/,
+        /router\.get\([\s\S]*?"\/users"[\s\S]*?requireSuperAdmin/,
+        /router\.get\([\s\S]*?"\/employees"[\s\S]*?requireSuperAdmin/,
+        /router\.delete\([\s\S]*?"\/users\/:userId"[\s\S]*?requireSuperAdmin/,
+        /router\.patch\([\s\S]*?"\/users\/:userId\/suspend"[\s\S]*?requireSuperAdmin/,
+        /router\.patch\([\s\S]*?"\/users\/:userId\/reinstate"[\s\S]*?requireSuperAdmin/,
+        /router\.get\([\s\S]*?"\/billing"[\s\S]*?requireSuperAdmin/,
+        /router\.post\([\s\S]*?"\/billing\/plans"[\s\S]*?requireSuperAdmin/,
+        /router\.patch\([\s\S]*?"\/billing\/plans\/:planId"[\s\S]*?requireSuperAdmin/,
+        /router\.put\([\s\S]*?"\/billing\/subscriptions\/:organizationId"[\s\S]*?requireSuperAdmin/,
+    ]) {
+        assert.match(adminRoutes, route);
+    }
+    for (const route of [
+        /router\.get\("\/admin\/platform-overview",\s*requireSuperAdmin/,
+        /router\.get\("\/admin\/workspaces",\s*requireSuperAdmin/,
+        /router\.get\("\/admin\/workspaces\/:workspaceId",\s*requireSuperAdmin/,
+        /router\.get\("\/admin\/deliverability",\s*requireSuperAdmin/,
+    ]) {
+        assert.match(mailHubRoutes, route);
+    }
+    assert.doesNotMatch(mailHubRoutes, /router\.put\("\/admin\/workspaces\/:workspaceId\/settings"/);
+
+    const users: Array<[string, IAuthenticatedUser]> = [
+        ["super admin", { ...activeStaff, userId: activeStaff.id } as IAuthenticatedUser],
+        ["employee", { ...activeStaff, userId: "employee", platformRole: PlatformRole.EMPLOYEE } as IAuthenticatedUser],
+        ["executive admin", { ...activeStaff, userId: "exec", platformRole: PlatformRole.EXECUTIVE_ADMIN } as IAuthenticatedUser],
+        ["customer", {
+            userId: "customer",
+            email: "customer@example.invalid",
+            emailVerified: true,
+            accountType: AccountType.CUSTOMER,
+            platformRole: null,
+        }],
+    ];
+    for (const [label, user] of users) {
+        const result = await runMiddleware(requireSuperAdmin, { user });
+        if (label === "super admin") {
+            assert.equal(result.nextError, undefined, label);
+            assert.equal(result.nextCalls, 1, label);
+        } else {
+            assert.equal((result.nextError as AppError).statusCode, 403, label);
+        }
+    }
+});
+
+test("user administration blocks self-actions and the last Super Admin", () => {
+    assert.equal(getUserManagementBlockReason({
+        requesterId: "self",
+        targetUserId: "self",
+        targetPlatformRole: "SUPER_ADMIN",
+        targetStatus: "ACTIVE",
+        operation: "suspend",
+        activeSuperAdminCount: 1,
+        totalSuperAdminCount: 1,
+    }), "self");
+    assert.equal(getUserManagementBlockReason({
+        requesterId: "other",
+        targetUserId: "last-admin",
+        targetPlatformRole: "SUPER_ADMIN",
+        targetStatus: "ACTIVE",
+        operation: "suspend",
+        activeSuperAdminCount: 1,
+        totalSuperAdminCount: 1,
+    }), "last-super-admin");
+    assert.equal(getUserManagementBlockReason({
+        requesterId: "other",
+        targetUserId: "last-admin",
+        targetPlatformRole: "SUPER_ADMIN",
+        targetStatus: "ACTIVE",
+        operation: "delete",
+        activeSuperAdminCount: 1,
+        totalSuperAdminCount: 1,
+    }), "last-super-admin");
+    assert.equal(getUserManagementBlockReason({
+        requesterId: "other",
+        targetUserId: "other-user",
+        targetPlatformRole: "EMPLOYEE",
+        targetStatus: "ACTIVE",
+        operation: "suspend",
+        activeSuperAdminCount: 1,
+        totalSuperAdminCount: 1,
+    }), null);
+    assert.equal(getUserManagementBlockReason({
+        requesterId: "other",
+        targetUserId: "other-admin",
+        targetPlatformRole: "SUPER_ADMIN",
+        targetStatus: "ACTIVE",
+        operation: "suspend",
+        activeSuperAdminCount: 2,
+        totalSuperAdminCount: 2,
+    }), null);
+});
+
+test("user list filters validate supported roles, statuses, and pagination", () => {
+    assert.deepEqual(listUsersQuerySchema.parse({
+        page: "2",
+        limit: "25",
+        search: "Taylor",
+        accountType: "STAFF",
+        role: "EXECUTIVE_ADMIN",
+        status: "SUSPENDED",
+    }), {
+        page: 2,
+        limit: 25,
+        search: "Taylor",
+        accountType: "STAFF",
+        role: "EXECUTIVE_ADMIN",
+        status: "SUSPENDED",
+        sortBy: "sent30",
+        sortOrder: "desc",
+    });
+    assert.deepEqual(listUsersQuerySchema.parse({}), {
+        page: 1,
+        limit: 20,
+        sortBy: "sent30",
+        sortOrder: "desc",
+    });
+    assert.equal(listUsersQuerySchema.safeParse({ role: "UNKNOWN" }).success, false);
+    assert.equal(listUsersQuerySchema.safeParse({ accountType: "UNKNOWN" }).success, false);
+    assert.equal(listUsersQuerySchema.safeParse({ limit: "101" }).success, false);
+    assert.equal(listUsersQuerySchema.safeParse({ sortBy: "email" }).success, false);
 });
 
 test("Mail Hub access requires a verified customer or preserves Super Admin access", async () => {

@@ -1603,95 +1603,202 @@ export async function getCampaignAnalytics(
     };
 }
 
-interface PlatformOverviewDeliveryRow {
-    sent: bigint;
-    delivered: bigint;
-    likelyDelivered: bigint;
-    bounced: bigint;
-}
-
 interface PlatformOverviewWorkspaceRow {
     name: string;
     sent: bigint;
 }
 
-export async function getPlatformOverview() {
+interface PlatformAdminDeliveryRow {
+    organizationId: string;
+    organizationName: string;
+    date: string;
+    sent: bigint;
+    delivered: bigint;
+    likelyDelivered: bigint;
+    waiting: bigint;
+    bounced: bigint;
+    failed: bigint;
+}
+
+interface PlatformAdminDeliveryScope {
+    start: Date;
+    endExclusive: Date;
+    organizationId?: string;
+}
+
+interface PlatformCreationRow {
+    date: string;
+    count: bigint;
+}
+
+async function getPlatformAdminDeliveryRows(
+    scope: PlatformAdminDeliveryScope,
+): Promise<PlatformAdminDeliveryRow[]> {
+    const organizationFilter = scope.organizationId
+        ? Prisma.sql`AND campaign."organizationId" = ${scope.organizationId}`
+        : Prisma.empty;
+    const likelyDeliveredCutoff = new Date(
+        scope.endExclusive.getTime() - envVars.MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES * 60_000,
+    );
+
+    return databaseOperation(() => prisma.$queryRaw<PlatformAdminDeliveryRow[]>(Prisma.sql`
+        WITH recipient_evidence AS (
+            SELECT
+                recipient."id",
+                recipient."status",
+                recipient."deliveryStatus",
+                recipient."sentAt",
+                campaign."organizationId",
+                organization."name" AS "organizationName",
+                EXISTS (
+                    SELECT 1
+                    FROM "campaign_tracking_event" AS tracking_event
+                    WHERE tracking_event."organizationId" = campaign."organizationId"
+                        AND tracking_event."campaignId" = campaign."id"
+                        AND tracking_event."recipientId" = recipient."id"
+                        AND tracking_event."type" IN ('OPEN', 'CLICK')
+                        AND tracking_event."isSuspectedBot" = false
+                ) AS "hasConfirmedSignal",
+                EXISTS (
+                    SELECT 1
+                    FROM "campaign_delivery_event" AS delivery_event
+                    WHERE delivery_event."organizationId" = campaign."organizationId"
+                        AND delivery_event."campaignId" = campaign."id"
+                        AND delivery_event."recipientId" = recipient."id"
+                        AND delivery_event."type" = 'BOUNCED'
+                        AND delivery_event."sourceVerified" = true
+                ) AS "hasVerifiedBounce",
+                EXISTS (
+                    SELECT 1
+                    FROM "campaign_delivery_event" AS delivery_event
+                    WHERE delivery_event."organizationId" = campaign."organizationId"
+                        AND delivery_event."campaignId" = campaign."id"
+                        AND delivery_event."recipientId" = recipient."id"
+                        AND delivery_event."type" = 'FAILED'
+                ) AS "hasFailure"
+            FROM "campaign_recipient" AS recipient
+            INNER JOIN "campaign" AS campaign
+                ON campaign."id" = recipient."campaignId"
+            INNER JOIN "organization" AS organization
+                ON organization."id" = campaign."organizationId"
+            WHERE organization."isDeleted" = false
+                AND recipient."sentAt" >= ${scope.start}
+                AND recipient."sentAt" < ${scope.endExclusive}
+                ${organizationFilter}
+        ),
+        recipient_buckets AS (
+            SELECT
+                *,
+                CASE
+                    WHEN "hasVerifiedBounce" THEN 'bounced'
+                    WHEN "hasConfirmedSignal" THEN 'delivered'
+                    WHEN "hasFailure"
+                        OR "status" IN ('FAILED', 'BOUNCED')
+                        OR "deliveryStatus" IN ('FAILED', 'BOUNCED')
+                        THEN 'failed'
+                    WHEN "deliveryStatus" = 'SMTP_ACCEPTED'
+                        AND "sentAt" <= ${likelyDeliveredCutoff}
+                        AND NOT "hasConfirmedSignal"
+                        AND NOT "hasVerifiedBounce"
+                        AND NOT "hasFailure"
+                        THEN 'likelyDelivered'
+                    ELSE 'waiting'
+                END AS "bucket"
+            FROM recipient_evidence
+        )
+        SELECT
+            "organizationId",
+            "organizationName",
+            to_char(date_trunc('day', "sentAt" AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS "date",
+            COUNT(*)::bigint AS "sent",
+            COUNT(*) FILTER (WHERE "bucket" = 'delivered')::bigint AS "delivered",
+            COUNT(*) FILTER (WHERE "bucket" = 'likelyDelivered')::bigint AS "likelyDelivered",
+            COUNT(*) FILTER (WHERE "bucket" = 'waiting')::bigint AS "waiting",
+            COUNT(*) FILTER (WHERE "bucket" = 'bounced')::bigint AS "bounced",
+            COUNT(*) FILTER (WHERE "bucket" = 'failed')::bigint AS "failed"
+        FROM recipient_buckets
+        GROUP BY "organizationId", "organizationName", "date"
+        ORDER BY "date" ASC, "organizationName" ASC
+    `));
+}
+
+function sumPlatformAdminDeliveryRows(rows: PlatformAdminDeliveryRow[]) {
+    return rows.reduce(
+        (total, row) => ({
+            sent: total.sent + Number(row.sent),
+            delivered: total.delivered + Number(row.delivered),
+            likelyDelivered: total.likelyDelivered + Number(row.likelyDelivered),
+            waiting: total.waiting + Number(row.waiting),
+            bounced: total.bounced + Number(row.bounced),
+            failed: total.failed + Number(row.failed),
+        }),
+        { sent: 0, delivered: 0, likelyDelivered: 0, waiting: 0, bounced: 0, failed: 0 },
+    );
+}
+
+function buildPlatformAdminDailySeries(
+    rows: PlatformAdminDeliveryRow[],
+    start: Date,
+    days: number,
+) {
+    const byDate = new Map<string, { sent: number; delivered: number }>();
+    for (const row of rows) {
+        const point = byDate.get(row.date) ?? { sent: 0, delivered: 0 };
+        point.sent += Number(row.sent);
+        point.delivered += Number(row.delivered);
+        byDate.set(row.date, point);
+    }
+
+    return Array.from({ length: days }, (_, index) => {
+        const date = new Date(start);
+        date.setUTCDate(date.getUTCDate() + index);
+        const key = date.toISOString().slice(0, 10);
+        return { date: key, ...(byDate.get(key) ?? { sent: 0, delivered: 0 }) };
+    });
+}
+
+export function buildPlatformCreationDailySeries(
+    rows: Array<{ date: string; count: bigint | number }>,
+    start: Date,
+    days: number,
+) {
+    const byDate = new Map<string, number>();
+    for (const row of rows) {
+        byDate.set(row.date, (byDate.get(row.date) ?? 0) + Number(row.count));
+    }
+
+    return Array.from({ length: days }, (_, index) => {
+        const date = new Date(start);
+        date.setUTCDate(date.getUTCDate() + index);
+        const key = date.toISOString().slice(0, 10);
+        return { date: key, count: byDate.get(key) ?? 0 };
+    });
+}
+
+function getPlatformAdminTopWorkspaces(rows: PlatformAdminDeliveryRow[]) {
+    const workspaces = new Map<string, { id: string; name: string; sent: number }>();
+    for (const row of rows) {
+        const workspace = workspaces.get(row.organizationId) ?? {
+            id: row.organizationId,
+            name: row.organizationName,
+            sent: 0,
+        };
+        workspace.sent += Number(row.sent);
+        workspaces.set(row.organizationId, workspace);
+    }
+    return [...workspaces.values()]
+        .sort((left, right) => right.sent - left.sent || left.name.localeCompare(right.name))
+        .slice(0, 5);
+}
+
+export async function getPlatformOverview(days: 7 | 30 = 7) {
     const now = new Date();
     const last7DaysStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const last30DaysStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const likelyDeliveredCutoff = new Date(
-        now.getTime() - envVars.MAILHUB_LIKELY_DELIVERED_AFTER_MINUTES * 60_000,
-    );
 
     const getPeriod = async (start: Date) => {
         const [deliveryRows, trackingRows] = await Promise.all([
-            databaseOperation(() => prisma.$queryRaw<PlatformOverviewDeliveryRow[]>(Prisma.sql`
-                WITH sent_recipients AS (
-                    SELECT
-                        recipient."id",
-                        recipient."campaignId",
-                        campaign."organizationId",
-                        recipient."status",
-                        recipient."deliveryStatus",
-                        recipient."sentAt"
-                    FROM "campaign_recipient" AS recipient
-                    INNER JOIN "campaign" AS campaign
-                        ON campaign."id" = recipient."campaignId"
-                    INNER JOIN "organization" AS organization
-                        ON organization."id" = campaign."organizationId"
-                    WHERE organization."isDeleted" = false
-                        AND recipient."sentAt" >= ${start}
-                        AND recipient."sentAt" < ${now}
-                ),
-                recipient_flags AS (
-                    SELECT
-                        sent_recipients.*,
-                        EXISTS (
-                            SELECT 1
-                            FROM "campaign_tracking_event" AS tracking_event
-                            WHERE tracking_event."organizationId" = sent_recipients."organizationId"
-                                AND tracking_event."campaignId" = sent_recipients."campaignId"
-                                AND tracking_event."recipientId" = sent_recipients."id"
-                                AND tracking_event."type" IN ('OPEN', 'CLICK')
-                                AND tracking_event."isSuspectedBot" = false
-                        ) AS "hasConfirmedSignal",
-                        EXISTS (
-                            SELECT 1
-                            FROM "campaign_delivery_event" AS delivery_event
-                            WHERE delivery_event."organizationId" = sent_recipients."organizationId"
-                                AND delivery_event."campaignId" = sent_recipients."campaignId"
-                                AND delivery_event."recipientId" = sent_recipients."id"
-                                AND delivery_event."type" = 'BOUNCED'
-                                AND delivery_event."sourceVerified" = true
-                        ) AS "hasVerifiedBounce",
-                        EXISTS (
-                            SELECT 1
-                            FROM "campaign_delivery_event" AS delivery_event
-                            WHERE delivery_event."organizationId" = sent_recipients."organizationId"
-                                AND delivery_event."campaignId" = sent_recipients."campaignId"
-                                AND delivery_event."recipientId" = sent_recipients."id"
-                                AND delivery_event."type" = 'FAILED'
-                        ) AS "hasFailure"
-                    FROM sent_recipients
-                )
-                SELECT
-                    COUNT(*)::bigint AS "sent",
-                    COUNT(*) FILTER (
-                        WHERE "hasConfirmedSignal" AND NOT "hasVerifiedBounce"
-                    )::bigint AS "delivered",
-                    COUNT(*) FILTER (
-                        WHERE "hasVerifiedBounce"
-                    )::bigint AS "bounced",
-                    COUNT(*) FILTER (
-                        WHERE "deliveryStatus" = 'SMTP_ACCEPTED'
-                            AND "sentAt" <= ${likelyDeliveredCutoff}
-                            AND "status" NOT IN ('FAILED', 'BOUNCED')
-                            AND NOT "hasConfirmedSignal"
-                            AND NOT "hasVerifiedBounce"
-                            AND NOT "hasFailure"
-                    )::bigint AS "likelyDelivered"
-                FROM recipient_flags
-            `)),
+            getPlatformAdminDeliveryRows({ start, endExclusive: now }),
             databaseOperation(() => prisma.$queryRaw<CampaignTrackingAnalyticsRow[]>(
                 campaignTrackingAnalyticsQuery({
                     occurredAt: { start, endExclusive: now },
@@ -1699,28 +1806,36 @@ export async function getPlatformOverview() {
                 }, false),
             )),
         ]);
-        const delivery = deliveryRows[0] ?? {
-            sent: 0n,
-            delivered: 0n,
-            likelyDelivered: 0n,
-            bounced: 0n,
-        };
+        const delivery = sumPlatformAdminDeliveryRows(deliveryRows);
         const tracking = summarizeCampaignTrackingAnalytics(trackingRows);
 
         return {
-            sent: Number(delivery.sent),
+            sent: delivery.sent,
             clicks: Math.max(tracking.clicks.total - tracking.clicks.suspectedBot, 0),
             ...(campaignDeliveryCapabilities.bounceClassification
                 ? {
-                    delivered: Number(delivery.delivered),
-                    likelyDelivered: Number(delivery.likelyDelivered),
-                    bounced: Number(delivery.bounced),
+                    delivered: delivery.delivered,
+                    likelyDelivered: delivery.likelyDelivered,
+                    bounced: delivery.bounced,
                 }
                 : {}),
         };
     };
 
-    const [last7Days, last30Days, workspaceRows] = await Promise.all([
+    const selectedPeriodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    selectedPeriodStart.setUTCDate(selectedPeriodStart.getUTCDate() - days + 1);
+    const [
+        last7Days,
+        last30Days,
+        workspaceRows,
+        selectedDeliveryRows,
+        userRoleRows,
+        totalUsers,
+        totalWorkspaces,
+        activeUsers,
+        userCreationRows,
+        workspaceCreationRows,
+    ] = await Promise.all([
         getPeriod(last7DaysStart),
         getPeriod(last30DaysStart),
         databaseOperation(() => prisma.$queryRaw<PlatformOverviewWorkspaceRow[]>(Prisma.sql`
@@ -1737,7 +1852,44 @@ export async function getPlatformOverview() {
             ORDER BY "sent" DESC, organization."name" ASC
             LIMIT 5
         `)),
+        getPlatformAdminDeliveryRows({ start: selectedPeriodStart, endExclusive: now }),
+        prisma.user.groupBy({
+            by: ["accountType", "platformRole"],
+            where: { isDeleted: false },
+            _count: { _all: true },
+        }),
+        prisma.user.count({ where: { isDeleted: false } }),
+        prisma.organization.count({ where: { isDeleted: false } }),
+        prisma.user.count({ where: { isDeleted: false, status: "ACTIVE" } }),
+        databaseOperation(() => prisma.$queryRaw<PlatformCreationRow[]>(Prisma.sql`
+            SELECT
+                to_char(date_trunc('day', "createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS "date",
+                COUNT(*)::bigint AS "count"
+            FROM "user"
+            WHERE "isDeleted" = false
+                AND "createdAt" >= ${selectedPeriodStart}
+                AND "createdAt" < ${now}
+            GROUP BY 1
+            ORDER BY 1 ASC
+        `)),
+        databaseOperation(() => prisma.$queryRaw<PlatformCreationRow[]>(Prisma.sql`
+            SELECT
+                to_char(date_trunc('day', "createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS "date",
+                COUNT(*)::bigint AS "count"
+            FROM "organization"
+            WHERE "isDeleted" = false
+                AND "createdAt" >= ${selectedPeriodStart}
+                AND "createdAt" < ${now}
+            GROUP BY 1
+            ORDER BY 1 ASC
+        `)),
     ]);
+    const selectedSummary = sumPlatformAdminDeliveryRows(selectedDeliveryRows);
+    const userRoles = new Map<string, number>();
+    for (const row of userRoleRows) {
+        const role = row.platformRole ?? (row.accountType === "CUSTOMER" ? "CUSTOMER" : "STAFF");
+        userRoles.set(role, (userRoles.get(role) ?? 0) + row._count._all);
+    }
 
     return {
         periods: { last7Days, last30Days },
@@ -1745,7 +1897,160 @@ export async function getPlatformOverview() {
             name,
             sent: Number(sent),
         })),
+        admin: {
+            days,
+            counts: { users: totalUsers, activeUsers, workspaces: totalWorkspaces },
+            bouncePollingEnabled: campaignDeliveryCapabilities.bounceClassification,
+            growth: {
+                users: buildPlatformCreationDailySeries(userCreationRows, selectedPeriodStart, days),
+                workspaces: buildPlatformCreationDailySeries(workspaceCreationRows, selectedPeriodStart, days),
+            },
+            delivery: {
+                ...selectedSummary,
+                bounceRate: selectedSummary.sent === 0
+                    ? 0
+                    : Math.round((selectedSummary.bounced / selectedSummary.sent) * 10_000) / 100,
+            },
+            daily: buildPlatformAdminDailySeries(selectedDeliveryRows, selectedPeriodStart, days),
+            topWorkspaces: getPlatformAdminTopWorkspaces(selectedDeliveryRows),
+            userRoles: [...userRoles.entries()].map(([role, count]) => ({ role, count })),
+        },
     };
+}
+
+function platformWorkspaceSendLimits(
+    settings: { dailySendLimit: number | null; ratePerMinute: number | null } | null,
+    isCustomerWorkspace: boolean,
+) {
+    return resolveCampaignSendLimits(settings, isCustomerWorkspace, {
+        customerDailySendLimit: envVars.MAILHUB_DEFAULT_DAILY_SEND_LIMIT,
+        customerRatePerMinute: envVars.MAILHUB_DEFAULT_RATE_PER_MINUTE,
+        staffRatePerMinute: envVars.MAILHUB_CAMPAIGN_RATE_PER_MINUTE ?? 60,
+    });
+}
+
+export async function getPlatformWorkspaces() {
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const [organizations, memberCounts, ownerRows, customerRows, monthlyRows] = await Promise.all([
+        prisma.organization.findMany({
+            where: { isDeleted: false },
+            select: {
+                id: true,
+                name: true,
+                createdAt: true,
+                mailHubSettings: { select: { dailySendLimit: true, ratePerMinute: true } },
+                subscription: {
+                    select: {
+                        status: true,
+                        plan: {
+                            select: {
+                                id: true,
+                                name: true,
+                                code: true,
+                            },
+                        },
+                    },
+                },
+            },
+            orderBy: { name: "asc" },
+        }),
+        prisma.membership.groupBy({
+            by: ["organizationId"],
+            where: { removedAt: null },
+            _count: { _all: true },
+        }),
+        prisma.membership.findMany({
+            where: { removedAt: null, role: "OWNER" },
+            select: { organizationId: true, user: { select: { name: true } } },
+            orderBy: { createdAt: "asc" },
+        }),
+        prisma.membership.findMany({
+            where: { removedAt: null, user: { accountType: "CUSTOMER" } },
+            select: { organizationId: true },
+        }),
+        getPlatformAdminDeliveryRows({ start: monthStart, endExclusive: now }),
+    ]);
+    const memberCountByWorkspace = new Map(memberCounts.map((row) => [row.organizationId, row._count._all]));
+    const ownerByWorkspace = new Map<string, string>();
+    for (const row of ownerRows) {
+        if (!ownerByWorkspace.has(row.organizationId)) ownerByWorkspace.set(row.organizationId, row.user.name);
+    }
+    const customerWorkspaceIds = new Set(customerRows.map((row) => row.organizationId));
+    const monthlySentByWorkspace = new Map<string, number>();
+    for (const row of monthlyRows) {
+        monthlySentByWorkspace.set(
+            row.organizationId,
+            (monthlySentByWorkspace.get(row.organizationId) ?? 0) + Number(row.sent),
+        );
+    }
+
+    return organizations.map((organization) => ({
+        id: organization.id,
+        name: organization.name,
+        createdAt: organization.createdAt.toISOString(),
+        ownerName: ownerByWorkspace.get(organization.id) ?? "—",
+        memberCount: memberCountByWorkspace.get(organization.id) ?? 0,
+        sentThisMonth: monthlySentByWorkspace.get(organization.id) ?? 0,
+        subscriptionStatus: organization.subscription?.status ?? null,
+        planName: organization.subscription?.plan.name ?? null,
+        planCode: organization.subscription?.plan.code ?? null,
+        ...platformWorkspaceSendLimits(
+            organization.mailHubSettings,
+            customerWorkspaceIds.has(organization.id),
+        ),
+    }));
+}
+
+export async function getPlatformWorkspaceDetail(organizationId: string) {
+    const workspaces = await getPlatformWorkspaces();
+    const workspace = workspaces.find((item) => item.id === organizationId);
+    if (!workspace) throw appError(status.NOT_FOUND, "Workspace not found.");
+
+    const now = new Date();
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    start.setUTCDate(start.getUTCDate() - 6);
+    const rows = await getPlatformAdminDeliveryRows({
+        start,
+        endExclusive: now,
+        organizationId,
+    });
+    return {
+        ...workspace,
+        daily: buildPlatformAdminDailySeries(rows, start, 7),
+    };
+}
+
+export async function getPlatformDeliverability() {
+    const now = new Date();
+    const start = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const [organizations, rows] = await Promise.all([
+        prisma.organization.findMany({
+            where: { isDeleted: false },
+            select: { id: true, name: true },
+            orderBy: { name: "asc" },
+        }),
+        getPlatformAdminDeliveryRows({ start, endExclusive: now }),
+    ]);
+    const totalsByWorkspace = new Map<string, { sent: number; bounced: number }>();
+    for (const row of rows) {
+        const total = totalsByWorkspace.get(row.organizationId) ?? { sent: 0, bounced: 0 };
+        total.sent += Number(row.sent);
+        total.bounced += Number(row.bounced);
+        totalsByWorkspace.set(row.organizationId, total);
+    }
+    return organizations.map((organization) => {
+        const totals = totalsByWorkspace.get(organization.id) ?? { sent: 0, bounced: 0 };
+        return {
+            id: organization.id,
+            name: organization.name,
+            sent: totals.sent,
+            bounced: totals.bounced,
+            bounceRate: totals.sent === 0
+                ? 0
+                : Math.round((totals.bounced / totals.sent) * 10_000) / 100,
+        };
+    }).sort((left, right) => right.bounceRate - left.bounceRate || left.name.localeCompare(right.name));
 }
 
 export async function getDashboardData(

@@ -9,6 +9,13 @@ export interface CampaignSendLimitDefaults {
     staffRatePerMinute: number;
 }
 
+export function usesCustomerMailHubLimits(
+    user: { accountType?: string; platformRole?: string | null } | null | undefined,
+): boolean {
+    return user?.accountType === "CUSTOMER" ||
+        (user?.accountType === "STAFF" && user.platformRole === "SUPER_ADMIN");
+}
+
 export function resolveCampaignSendLimits(
     settings: CampaignSendLimitSettings | null,
     isCustomerWorkspace: boolean,

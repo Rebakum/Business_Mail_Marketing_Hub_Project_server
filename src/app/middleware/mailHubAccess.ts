@@ -33,17 +33,16 @@ export function createRequireMailHubAccess() {
 
 export function createRequireMailHubOrganization(findMembership: MembershipLookup) {
     return async (req: Request, _res: Response, next: NextFunction, organizationId: string): Promise<void> => {
-        if (isSuperAdmin(req)) {
-            next();
-            return;
-        }
         if (!req.user || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(organizationId)) {
             next(new AppError(status.BAD_REQUEST, "Organization ID is invalid."));
             return;
         }
         try {
             if (!(await findMembership(req.user.userId, organizationId))) {
-                next(new AppError(status.NOT_FOUND, "Organization not found."));
+                next(new AppError(
+                    isSuperAdmin(req) ? status.FORBIDDEN : status.NOT_FOUND,
+                    isSuperAdmin(req) ? "This workspace is not available to this account." : "Organization not found.",
+                ));
                 return;
             }
             next();
@@ -51,6 +50,14 @@ export function createRequireMailHubOrganization(findMembership: MembershipLooku
             next(error);
         }
     };
+}
+
+export function denySuperAdminPersonalMailHubData(req: Request, _res: Response, next: NextFunction): void {
+    if (isSuperAdmin(req)) {
+        next(new AppError(status.FORBIDDEN, "Personal Mail Hub data is not available to platform administrators."));
+        return;
+    }
+    next();
 }
 
 export const requireMailHubAccess = createRequireMailHubAccess();

@@ -7,7 +7,10 @@ import {
     delayCampaignJobUntil,
     getCampaignThrottleUntil,
 } from "../src/app/module/mailHub/mailMarketing.limits";
-import { mailHubSettingsInputSchema } from "../src/app/module/mailHub/mailHubSettings.validation";
+import {
+    isCustomerMailHubLimitInputAllowed,
+    mailHubSettingsInputSchema,
+} from "../src/app/module/mailHub/mailHubSettings.validation";
 
 const organizationId = "00000000-0000-4000-8000-000000000001";
 const otherOrganizationId = "00000000-0000-4000-8000-000000000002";
@@ -78,6 +81,18 @@ test("Mail Hub settings validate nullable limits and supported bounds", () => {
     }
     assert.equal(mailHubSettingsInputSchema.safeParse({ ...validInput, extra: true }).success, false);
     assert.equal(mailHubSettingsInputSchema.safeParse({ ...validInput, verificationMode: "INVALID" }).success, false);
+});
+
+test("customers cannot set sending limits above configured defaults", () => {
+    const attemptedCustomerIncrease = mailHubSettingsInputSchema.parse({
+        ...validInput,
+        dailySendLimit: 200,
+        ratePerMinute: 5,
+    });
+    assert.equal(isCustomerMailHubLimitInputAllowed(attemptedCustomerIncrease, {
+        dailySendLimit: 100,
+        ratePerMinute: 5,
+    }), false);
 });
 
 test("Mail Hub settings are organization-scoped and reject another organization's mailbox", async () => {

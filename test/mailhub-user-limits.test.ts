@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveCampaignSendLimits } from "../src/app/module/mailHub/mailHubSendLimits";
+import {
+    resolveCampaignSendLimits,
+    usesCustomerMailHubLimits,
+} from "../src/app/module/mailHub/mailHubSendLimits";
 import {
     assertDirectSendQuotaAvailable,
     utcDayBounds,
 } from "../src/app/module/mailHub/mailHubUsage.service";
 import { AppError } from "../src/app/errorHelpers/AppError";
 
-test("customer campaign limits default to safe caps and cannot exceed global defaults", () => {
+test("customer campaign limits are capped by configured defaults", () => {
     const defaults = {
         customerDailySendLimit: 100,
         customerRatePerMinute: 5,
@@ -32,9 +35,16 @@ test("customer campaign limits default to safe caps and cannot exceed global def
         dailySendLimit: 30,
         ratePerMinute: 2,
     });
+    assert.deepEqual(resolveCampaignSendLimits({
+        dailySendLimit: 200,
+        ratePerMinute: 20,
+    }, true, defaults), {
+        dailySendLimit: 100,
+        ratePerMinute: 5,
+    });
 });
 
-test("Super Admin campaign limits preserve the prior nullable daily cap and rate fallback", () => {
+test("other staff campaign limits preserve the nullable daily cap and rate fallback", () => {
     assert.deepEqual(resolveCampaignSendLimits(null, false, {
         customerDailySendLimit: 100,
         customerRatePerMinute: 5,
@@ -42,6 +52,21 @@ test("Super Admin campaign limits preserve the prior nullable daily cap and rate
     }), {
         dailySendLimit: null,
         ratePerMinute: 60,
+    });
+});
+
+test("Super Admin personal workspaces use the same campaign limits as customer workspaces", () => {
+    const defaults = {
+        customerDailySendLimit: 100,
+        customerRatePerMinute: 5,
+        staffRatePerMinute: 60,
+    };
+    const superAdmin = { accountType: "STAFF", platformRole: "SUPER_ADMIN" };
+    assert.equal(usesCustomerMailHubLimits(superAdmin), true);
+    assert.equal(usesCustomerMailHubLimits({ accountType: "STAFF", platformRole: "EMPLOYEE" }), false);
+    assert.deepEqual(resolveCampaignSendLimits(null, usesCustomerMailHubLimits(superAdmin), defaults), {
+        dailySendLimit: 100,
+        ratePerMinute: 5,
     });
 });
 

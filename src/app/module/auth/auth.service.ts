@@ -6,7 +6,7 @@ import { prisma } from "@/app/lib/prisma";
 import { envVars } from "@/app/config/env";
 import { IRegisterUserPayload } from "@/app/validations/registration.validation";
 import status from "http-status";
-import { AccountType, UserStatus } from "../../../../prisma/generated/prisma/enums";
+import { AccountType, PlatformRole, UserStatus } from "../../../../prisma/generated/prisma/enums";
 import { tokenLifecycle } from "@/app/lib/tokenLifecycle";
 import { isAuthVerificationEmailConfigured } from "@/app/lib/authVerificationEmail";
 import {
@@ -61,7 +61,7 @@ const ensurePersonalWorkspace = createEnsurePersonalWorkspace({
 async function provisionPersonalWorkspace(
     userId: string,
     name: string,
-    flow: "REGISTER" | "LEGACY_LOGIN",
+    flow: "REGISTER" | "LEGACY_LOGIN" | "SUPER_ADMIN_ORGANIZATION_LISTING",
 ) {
     try {
         return await ensurePersonalWorkspace(userId, name);
@@ -424,6 +424,23 @@ export const AuthService = {
             ...tokens,
             token: authData.token, // Better-Auth's own session token, if you still want to set that cookie too
         };
+    },
+
+    async ensureSuperAdminPersonalWorkspace(userId: string) {
+        const user = await prisma.user.findFirst({
+            where: {
+                id: userId,
+                accountType: AccountType.STAFF,
+                platformRole: PlatformRole.SUPER_ADMIN,
+                status: UserStatus.ACTIVE,
+                isDeleted: false,
+            },
+            select: { id: true, name: true },
+        });
+        if (!user) {
+            throw new AppError(status.FORBIDDEN, "An active Super Admin account is required.");
+        }
+        return provisionPersonalWorkspace(user.id, user.name, "SUPER_ADMIN_ORGANIZATION_LISTING");
     },
 
     async refreshTokens(refreshToken: string | undefined) {

@@ -172,30 +172,42 @@ test("OWNER actors receive personal-workspace notifications while MEMBER-only ac
             user: {
                 isDeleted: false,
                 status: "ACTIVE",
-                accountType: "CUSTOMER",
-                platformRole: null,
+                OR: [
+                    { accountType: "CUSTOMER", platformRole: null },
+                    { accountType: "STAFF", platformRole: "SUPER_ADMIN" },
+                ],
             },
         });
     }
 });
 
-test("SUPER_ADMIN and cross-user targets do not receive workspace notifications", async (t) => {
-    let queriedWhere: unknown;
+test("SUPER_ADMIN owners and only the targeted user receive workspace notifications", async (t) => {
+    const superAdminId = "00000000-0000-4000-8000-000000000099";
+    const queries: Array<Record<string, unknown>> = [];
     replacePrismaMethod(t, prisma.membership, "findFirst", async (args: Parameters<typeof prisma.membership.findFirst>[0]) => {
-        queriedWhere = args?.where;
-        return null;
+        const where = args?.where as Record<string, unknown> | undefined;
+        if (!where) throw new Error("Expected membership lookup arguments.");
+        queries.push(where);
+        return where.userId === superAdminId ? { id: "super-admin-owner" } : null;
     });
+    replacePrismaMethod(t, prisma.notification, "createMany", async () => ({ count: 1 }));
 
     assert.equal(await createWorkspaceNotification({
-        userId: "00000000-0000-4000-8000-000000000099",
+        userId: superAdminId,
         organizationId,
         type: "CAMPAIGN_COMPLETED",
         dedupeKey: "campaign.finished.super-admin",
         resourceType: "campaign",
         resourceId: notificationId,
-    }), false);
-    assert.equal((queriedWhere as { user: { accountType: string; platformRole: null } }).user.accountType, "CUSTOMER");
-    assert.equal((queriedWhere as { user: { accountType: string; platformRole: null } }).user.platformRole, null);
+    }), true);
+    assert.deepEqual(queries[0].user, {
+        isDeleted: false,
+        status: "ACTIVE",
+        OR: [
+            { accountType: "CUSTOMER", platformRole: null },
+            { accountType: "STAFF", platformRole: "SUPER_ADMIN" },
+        ],
+    });
 
     assert.equal(await createWorkspaceNotification({
         userId: "00000000-0000-4000-8000-000000000098",
@@ -205,6 +217,7 @@ test("SUPER_ADMIN and cross-user targets do not receive workspace notifications"
         resourceType: "campaign",
         resourceId: notificationId,
     }), false);
+    assert.equal(queries[1].userId, "00000000-0000-4000-8000-000000000098");
 });
 
 test("campaign retry and summary notifications use stable campaign dedupe keys", async (t) => {

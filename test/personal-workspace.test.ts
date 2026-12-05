@@ -78,6 +78,18 @@ test("legacy users with an active workspace keep that organization", async () =>
     assert.equal(organizations.size, 1);
 });
 
+test("repeated personal-workspace provisioning creates only one owner workspace", async () => {
+    const { store, organizations, memberships } = createWorkspaceStore();
+    const ensureWorkspace = createEnsurePersonalWorkspace(store);
+
+    const first = await ensureWorkspace("super-admin", "Platform Admin");
+    const second = await ensureWorkspace("super-admin", "Platform Admin");
+
+    assert.equal(first.id, second.id);
+    assert.equal(organizations.size, 1);
+    assert.equal(memberships.get("super-admin")?.id, first.id);
+});
+
 test("forced workspace provisioning failure rolls back every signup record", async () => {
     const userId = "failed-signup-user";
     const email = "failed-signup@example.invalid";

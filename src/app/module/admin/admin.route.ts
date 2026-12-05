@@ -3,7 +3,6 @@ import { AdminController } from "./admin.controller";
 import { authenticate } from "@/app/middleware/authenticates";
 import {
     requireSuperAdmin,
-    requireSuperOrExec,
     requireAnyStaff,
 } from "@/app/middleware/requirePlatformRole";
 
@@ -28,7 +27,7 @@ router.post(
 router.post(
     "/employees",
     authenticate,
-    requireSuperOrExec,
+    requireSuperAdmin,
     AdminController.createEmployee
 );
 
@@ -48,7 +47,7 @@ router.get(
 router.get(
     "/employees",
     authenticate,
-    requireSuperOrExec,
+    requireSuperAdmin,
     AdminController.getAllEmployees
 );
 
@@ -72,6 +71,41 @@ router.patch(
     AdminController.updateMyProfile
 );
 
+router.get(
+    "/billing",
+    authenticate,
+    requireSuperAdmin,
+    AdminController.getBillingOverview
+);
+
+router.post(
+    "/billing/plans",
+    authenticate,
+    requireSuperAdmin,
+    AdminController.createPlan
+);
+
+router.patch(
+    "/billing/plans/:planId",
+    authenticate,
+    requireSuperAdmin,
+    AdminController.updatePlan
+);
+
+router.patch(
+    "/billing/plans/:planId/deactivate",
+    authenticate,
+    requireSuperAdmin,
+    AdminController.deactivatePlan
+);
+
+router.put(
+    "/billing/subscriptions/:organizationId",
+    authenticate,
+    requireSuperAdmin,
+    AdminController.setWorkspaceSubscription
+);
+
 // ────────────────────────────────────────────────────────────────────────────
 // User management actions
 // ────────────────────────────────────────────────────────────────────────────
@@ -84,21 +118,19 @@ router.delete(
     AdminController.deleteUser
 );
 
-// PATCH /api/v1/admin/users/:userId/suspend  →  SUPER_ADMIN or EXECUTIVE_ADMIN
-// (service enforces: Exec Admin can only suspend Employees)
+// PATCH /api/v1/admin/users/:userId/suspend  →  SUPER_ADMIN only
 router.patch(
     "/users/:userId/suspend",
     authenticate,
-    requireSuperOrExec,
+    requireSuperAdmin,
     AdminController.suspendUser
 );
 
-// PATCH /api/v1/admin/users/:userId/reinstate  →  SUPER_ADMIN or EXECUTIVE_ADMIN
-// (service enforces: Exec Admin can only reinstate Employees)
+// PATCH /api/v1/admin/users/:userId/reinstate  →  SUPER_ADMIN only
 router.patch(
     "/users/:userId/reinstate",
     authenticate,
-    requireSuperOrExec,
+    requireSuperAdmin,
     AdminController.reinstateUser
 );
 

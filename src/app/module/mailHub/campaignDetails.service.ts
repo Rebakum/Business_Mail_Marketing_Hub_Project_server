@@ -651,7 +651,12 @@ export async function getCampaignSummary(organizationId: string, campaignId: str
                 where: {
                     organizationId,
                     removedAt: null,
-                    user: { accountType: "CUSTOMER" },
+                    user: {
+                        OR: [
+                            { accountType: "CUSTOMER" },
+                            { accountType: "STAFF", platformRole: "SUPER_ADMIN" },
+                        ],
+                    },
                 },
                 select: { id: true },
             }),

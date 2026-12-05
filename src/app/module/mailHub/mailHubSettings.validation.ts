@@ -13,3 +13,13 @@ export const mailHubSettingsInputSchema = z.object({
 }).strict();
 
 export type MailHubSettingsInput = z.infer<typeof mailHubSettingsInputSchema>;
+
+export function isCustomerMailHubLimitInputAllowed(
+    input: MailHubSettingsInput,
+    defaults: { dailySendLimit: number; ratePerMinute: number },
+): boolean {
+    return input.dailySendLimit !== null &&
+        input.ratePerMinute !== null &&
+        input.dailySendLimit <= defaults.dailySendLimit &&
+        input.ratePerMinute <= defaults.ratePerMinute;
+}

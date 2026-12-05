@@ -4,6 +4,7 @@ import { AppError } from "../src/app/errorHelpers/AppError";
 import {
     createUnsubscribeToken,
     decryptUnsubscribeToken,
+    buildPlatformCreationDailySeries,
     assertCampaignQueueRequirements,
     campaignOrganizationScope,
     contactConsentFields,
@@ -56,6 +57,24 @@ test("dashboard metric failures fall back and identify only affected sections", 
     );
     assert.equal(value, 0);
     assert.deepEqual([...degradedMetrics], ["summary"]);
+});
+
+test("platform creation analytics fill missing dates with zero counts", () => {
+    assert.deepEqual(
+        buildPlatformCreationDailySeries(
+            [
+                { date: "2026-12-01", count: 2n },
+                { date: "2026-12-03", count: 1n },
+            ],
+            new Date("2026-12-01T00:00:00.000Z"),
+            3,
+        ),
+        [
+            { date: "2026-12-01", count: 2 },
+            { date: "2026-12-02", count: 0 },
+            { date: "2026-12-03", count: 1 },
+        ],
+    );
 });
 
 test("campaign dashboard separates recipient, queued, provider-submitted, and failed counts", () => {

@@ -1,6 +1,9 @@
 import { Router } from "express";
 import { authenticate } from "@/app/middleware/authenticates";
-import { requireMailHubAccess, requireMailHubOrganization } from "@/app/middleware/mailHubAccess";
+import {
+    requireMailHubAccess,
+    requireMailHubOrganization,
+} from "@/app/middleware/mailHubAccess";
 import { requireSuperAdmin } from "@/app/middleware/requirePlatformRole";
 import { createAuthRateLimiter } from "@/app/middleware/authRateLimiter";
 import { campaignTestRateLimit } from "@/app/middleware/campaignTestRateLimiter";
@@ -82,6 +85,9 @@ router.post(
 router.use(authenticate, requireMailHubAccess, mailHubRateLimit);
 router.get("/admin/campaign-queue", requireSuperAdmin, MailHubOperationsController.getCampaignQueue);
 router.get("/admin/platform-overview", requireSuperAdmin, MailHubOperationsController.getPlatformOverview);
+router.get("/admin/workspaces", requireSuperAdmin, MailHubOperationsController.getPlatformWorkspaces);
+router.get("/admin/workspaces/:workspaceId", requireSuperAdmin, MailHubOperationsController.getPlatformWorkspace);
+router.get("/admin/deliverability", requireSuperAdmin, MailHubOperationsController.getPlatformDeliverability);
 router.post("/admin/campaign-queue/pause", requireSuperAdmin, MailHubOperationsController.pauseCampaignQueue);
 router.post("/admin/campaign-queue/resume", requireSuperAdmin, MailHubOperationsController.resumeCampaignQueue);
 router.get("/notifications", NotificationController.list);
